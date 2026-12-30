@@ -1,0 +1,135 @@
+.brand {
+  margin: 0 0 var(--spark-space-4);
+  color: var(--spark-ivory);
+  font-size: 1.25rem;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spark-space-5);
+  padding-top: var(--spark-space-4);
+}
+
+.empty__card {
+  align-self: stretch;
+}
+
+.empty__card p {
+  color: var(--spark-muted);
+}
+
+.stage {
+  position: relative;
+  height: 15rem;
+}
+
+.stage__target {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: var(--spark-space-3);
+  border: 2px dashed var(--spark-border);
+  border-radius: var(--spark-radius-lg);
+  background: var(--spark-surface);
+  color: var(--spark-muted);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.stage__target:active {
+  background: var(--spark-surface-raised);
+}
+
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--spark-space-2);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spark-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choices legend {
+  margin-bottom: var(--spark-space-2);
+  padding: 0;
+  font-weight: 800;
+}
+
+.choices > .spark-btn {
+  flex: 1 1 auto;
+  padding-inline: var(--spark-space-3);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-1);
+  font-weight: 700;
+}
+
+.field input {
+  width: 100%;
+  min-height: var(--spark-touch);
+  padding: 0 var(--spark-space-3);
+  border: 1px solid var(--spark-border);
+  border-radius: var(--spark-radius-sm);
+  background: var(--spark-bg);
+  color: var(--spark-ivory);
+  font: inherit;
+}
+
+.sequence {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-1);
+  margin: 0;
+  padding-left: 2em;
+  color: var(--spark-muted);
+}
+
+.sequence [aria-current='step'] {
+  color: var(--spark-mint);
+  font-weight: 800;
+}
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spark-space-4) var(--spark-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gallery li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spark-space-2);
+  font-weight: 800;
+  text-align: center;
+}
+
+.gallery li:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  width: 50%;
+  justify-self: center;
+}

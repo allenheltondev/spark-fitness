@@ -1,9 +1,80 @@
-import { Placeholder } from '@spark/ui';
+import { AppShell, BottomNav, type NavItem } from '@spark/ui';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { CalendarIcon, ProgressIcon, SettingsIcon, TodayIcon } from './icons';
+import { CalendarScreen } from './screens/CalendarScreen';
+import { ProgressScreen } from './screens/ProgressScreen';
+import { SettingsScreen } from './screens/SettingsScreen';
+import { TodayScreen } from './screens/TodayScreen';
+import { TrainingContext } from './training';
 
-export function App() {
+// The dynamic import is dead code in production builds, so no playground chunk is emitted.
+const Playground = import.meta.env.DEV ? lazy(() => import('./playground/Playground')) : undefined;
+
+export const DESTINATIONS: readonly NavItem[] = [
+  { id: '/', label: 'Today', href: '/', icon: <TodayIcon /> },
+  { id: '/calendar', label: 'Calendar', href: '/calendar', icon: <CalendarIcon /> },
+  { id: '/progress', label: 'Progress', href: '/progress', icon: <ProgressIcon /> },
+  { id: '/settings', label: 'Settings', href: '/settings', icon: <SettingsIcon /> },
+];
+
+/** `children` adds routes, which later screens and tests use. */
+export function App({ children }: { children?: ReactNode }) {
+  const [trainingViews, setTrainingViews] = useState(0);
+  const enterTraining = useCallback(() => {
+    setTrainingViews((count) => count + 1);
+    return () => setTrainingViews((count) => count - 1);
+  }, []);
+  const { pathname } = useLocation();
+  const main = useRef<HTMLElement>(null);
+  const previousPath = useRef(pathname);
+  const activeId = DESTINATIONS.find(({ id }) =>
+    id === '/' ? pathname === '/' : pathname === id || pathname.startsWith(`${id}/`),
+  )?.id;
+
+  useEffect(() => {
+    const name = DESTINATIONS.find((item) => item.id === activeId)?.label;
+    document.title = name ? `${name} · Spark` : 'Spark';
+  }, [activeId]);
+
+  // Move screen reader and keyboard users to the new screen, but not on first load.
+  useEffect(() => {
+    if (previousPath.current === pathname) return;
+    previousPath.current = pathname;
+    main.current?.focus({ preventScroll: true });
+    document.documentElement.scrollTop = 0;
+  }, [pathname]);
+
   return (
-    <main>
-      <Placeholder title="Spark" />
-    </main>
+    <TrainingContext value={enterTraining}>
+      <AppShell
+        mainRef={main}
+        nav={
+          trainingViews === 0 && (
+            <BottomNav
+              items={DESTINATIONS}
+              activeId={activeId}
+              renderLink={({ href, children: content, ...props }) => (
+                <Link to={href} {...props}>
+                  {content}
+                </Link>
+              )}
+            />
+          )
+        }
+      >
+        <Suspense fallback={<p role="status">Loading…</p>}>
+          <Routes>
+            <Route path="/" element={<TodayScreen />} />
+            <Route path="/calendar" element={<CalendarScreen />} />
+            <Route path="/progress" element={<ProgressScreen />} />
+            <Route path="/settings" element={<SettingsScreen />} />
+            {Playground && <Route path="/playground" element={<Playground />} />}
+            {children}
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </AppShell>
+    </TrainingContext>
   );
 }

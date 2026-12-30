@@ -1,0 +1,336 @@
+:root {
+  color-scheme: dark;
+  --spark-bg: #06081f;
+  --spark-surface: #11153a;
+  --spark-surface-raised: #1b2052;
+  --spark-border: #454b8a;
+  --spark-ivory: #fff6e0;
+  --spark-muted: #bfbde6;
+  --spark-orange: #ff7a1a;
+  --spark-mint: #6ff2b4;
+  --spark-ink: #0b0d28;
+  --spark-space-1: 0.25rem;
+  --spark-space-2: 0.5rem;
+  --spark-space-3: 0.75rem;
+  --spark-space-4: 1rem;
+  --spark-space-5: 1.5rem;
+  --spark-space-6: 2rem;
+  --spark-radius-sm: 0.625rem;
+  --spark-radius-md: 1rem;
+  --spark-radius-lg: 1.375rem;
+  --spark-radius-pill: 999px;
+  --spark-type-caption: 0.8125rem;
+  --spark-type-body: 1rem;
+  --spark-type-lead: 1.125rem;
+  --spark-type-title: 1.5rem;
+  --spark-type-display: 2.5rem;
+  --spark-type-numeral: 4.5rem;
+  --spark-touch: 3rem;
+  --spark-safe-top: env(safe-area-inset-top, 0px);
+  --spark-safe-right: env(safe-area-inset-right, 0px);
+  --spark-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --spark-safe-left: env(safe-area-inset-left, 0px);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--spark-bg);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  /* Keeps keyboard focus clear of the sticky navigation. */
+  scroll-padding-bottom: 7rem;
+}
+
+body {
+  margin: 0;
+  color: var(--spark-ivory);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: var(--spark-type-body);
+  line-height: 1.45;
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  font-size: var(--spark-type-display);
+  font-style: italic;
+  font-weight: 850;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  font-size: var(--spark-type-title);
+  font-weight: 800;
+}
+
+h3 {
+  font-size: var(--spark-type-lead);
+  font-weight: 800;
+}
+
+p {
+  margin: 0;
+}
+
+:focus-visible,
+.spark-button:focus-visible {
+  outline: 3px solid var(--spark-mint) !important;
+  outline-offset: 2px;
+}
+
+.spark-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.spark-shell {
+  display: flex;
+  flex-direction: column;
+  max-width: 34rem;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+}
+
+.spark-shell__main {
+  flex: 1;
+  min-width: 0;
+  padding: calc(var(--spark-space-4) + var(--spark-safe-top))
+    calc(var(--spark-space-4) + var(--spark-safe-right)) var(--spark-space-5)
+    calc(var(--spark-space-4) + var(--spark-safe-left));
+}
+
+/* Focus lands here after navigation; a ring around the whole page is only noise. */
+.spark-shell__main:focus-visible {
+  outline: none !important;
+}
+
+.spark-shell--immersive .spark-shell__main {
+  padding-bottom: calc(var(--spark-space-5) + var(--spark-safe-bottom));
+}
+
+.spark-skip {
+  position: absolute;
+  z-index: 20;
+  top: calc(var(--spark-space-2) + var(--spark-safe-top));
+  left: var(--spark-space-2);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--spark-touch);
+  padding: 0 var(--spark-space-4);
+  border-radius: var(--spark-radius-pill);
+  background: var(--spark-ivory);
+  color: var(--spark-ink);
+  font-weight: 800;
+  transform: translateY(-300%);
+}
+
+.spark-skip:focus {
+  transform: none;
+}
+
+.spark-screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-4);
+}
+
+.spark-screen__eyebrow {
+  color: var(--spark-muted);
+  font-weight: 700;
+}
+
+.spark-nav {
+  position: sticky;
+  z-index: 10;
+  bottom: 0;
+  border-top: 1px solid var(--spark-border);
+  background: var(--spark-surface);
+  padding: var(--spark-space-2) calc(var(--spark-space-2) + var(--spark-safe-right))
+    calc(var(--spark-space-2) + var(--spark-safe-bottom))
+    calc(var(--spark-space-2) + var(--spark-safe-left));
+}
+
+.spark-nav ul {
+  display: grid;
+  /* Wraps to two rows instead of clipping labels at large text sizes. */
+  grid-template-columns: repeat(auto-fit, minmax(4.75rem, 1fr));
+  gap: var(--spark-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spark-nav__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  min-height: 3.5rem;
+  padding: var(--spark-space-1);
+  border-radius: var(--spark-radius-md);
+  color: var(--spark-muted);
+  font-size: var(--spark-type-caption);
+  font-weight: 750;
+  text-decoration: none;
+}
+
+/* Labels scale with the text size; icons stop growing so the bar stays short. */
+.spark-nav__item svg {
+  width: min(1.5rem, 32px);
+  height: min(1.5rem, 32px);
+}
+
+.spark-nav__item[aria-current='page'] {
+  background: var(--spark-orange);
+  color: var(--spark-ink);
+}
+
+.spark-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spark-space-2);
+  min-height: var(--spark-touch);
+  min-width: var(--spark-touch);
+  padding: var(--spark-space-2) var(--spark-space-5);
+  border: 2px solid transparent;
+  border-radius: var(--spark-radius-md);
+  font: inherit;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.08s ease, filter 0.08s ease;
+}
+
+.spark-btn:active:not(:disabled) {
+  transform: scale(0.97);
+  filter: brightness(0.92);
+}
+
+.spark-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.spark-btn--primary {
+  background: var(--spark-orange);
+  color: var(--spark-ink);
+  font-size: var(--spark-type-lead);
+}
+
+.spark-btn--secondary {
+  border-color: var(--spark-ivory);
+  background: transparent;
+  color: var(--spark-ivory);
+}
+
+.spark-btn--quiet {
+  border-color: var(--spark-border);
+  background: var(--spark-surface);
+  color: var(--spark-ivory);
+  font-weight: 700;
+}
+
+.spark-btn[aria-pressed='true'] {
+  border-color: var(--spark-mint);
+  background: var(--spark-mint);
+  color: var(--spark-ink);
+}
+
+.spark-btn--block {
+  width: 100%;
+}
+
+.spark-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-3);
+  padding: var(--spark-space-4);
+  border: 1px solid var(--spark-border);
+  border-radius: var(--spark-radius-lg);
+  background: var(--spark-surface);
+}
+
+.spark-numeral {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--spark-space-2);
+  margin: 0;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  font-weight: 850;
+  line-height: 1;
+}
+
+.spark-numeral__value {
+  font-size: var(--spark-type-numeral);
+  letter-spacing: -0.03em;
+}
+
+.spark-numeral__unit {
+  font-size: var(--spark-type-title);
+}
+
+.spark-numeral__label {
+  flex-basis: 100%;
+  color: var(--spark-muted);
+  font-size: var(--spark-type-caption);
+  font-weight: 700;
+}
+
+.spark-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-2);
+}
+
+.spark-progress__text {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--spark-space-3);
+  font-weight: 700;
+}
+
+.spark-progress__track {
+  height: 0.875rem;
+  overflow: hidden;
+  border: 1px solid var(--spark-border);
+  border-radius: var(--spark-radius-pill);
+  background: var(--spark-bg);
+}
+
+.spark-progress__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--spark-mint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
+}
