@@ -101,6 +101,11 @@
   stroke-width: 2;
 }
 
+.spark-chart--measured .spark-chart__point--noted .spark-chart__marker {
+  fill: var(--spark-surface);
+  stroke: var(--spark-series);
+}
+
 .spark-chart--estimated .spark-chart__marker {
   fill: var(--spark-surface);
   stroke: var(--spark-series);

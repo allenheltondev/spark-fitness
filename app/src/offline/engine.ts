@@ -1,6 +1,7 @@
 import {
   executionInput,
   flattenWorkout,
+  mergeBlockStarts,
   trainingStateOf,
   type ExecutionState,
   type Id,
@@ -197,7 +198,8 @@ export class OfflineEngine {
     const session = this.present(sessionId)?.session;
     if (session?.status !== 'active') return;
     const label = `${kind === 'complete' ? 'Finish of' : 'Leaving'} ${session.prescription.name}`;
-    this.add(sessionId, [{ change: { kind }, label, operationId }]);
+    const starts = this.session(sessionId)?.training?.blockStarts;
+    this.add(sessionId, [{ change: { kind, ...(starts && { blockStarts: [...starts] }) }, label, operationId }]);
   }
 
   /** Stores changes to a session, with the training state they lead to, and starts sending. */
@@ -427,15 +429,15 @@ export class OfflineEngine {
       case 'undo':
         return remote.undoSet(set(change.targetId), operation);
       case 'execution':
-        return remote.saveExecution(sessionId, revision, change.state, operation, at);
+        return remote.saveExecution(sessionId, revision, change.state, operation, at, change.blockStarts);
       case 'pause':
         return remote.pauseSession(sessionId, revision, operation, at);
       case 'resume':
         return remote.resumeSession(sessionId, revision, operation, at);
       case 'complete':
-        return remote.finishSession(sessionId, revision, operation, at);
+        return remote.finishSession(sessionId, revision, operation, at, change.blockStarts);
       case 'abandon':
-        return remote.leaveSession(sessionId, revision, operation, at);
+        return remote.leaveSession(sessionId, revision, operation, at, change.blockStarts);
       case 'mood':
         return remote.setMood(sessionId, revision, change.mood, operation);
     }
@@ -483,8 +485,10 @@ export class OfflineEngine {
       revision,
       ...(result && { result: { ...result, sessionId: session.id } }),
     });
+    const blockStarts = mergeBlockStarts(known?.training?.blockStarts, from.training?.blockStarts);
     const training = from.training && {
       ...from.training,
+      ...(blockStarts.length > 0 && { blockStarts }),
       sets: {
         ...known?.training?.sets,
         ...Object.fromEntries(Object.entries(from.training.sets).map(([targetId, set]) => [targetId, own(set)])),

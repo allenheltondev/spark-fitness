@@ -6,6 +6,7 @@ import { useAuth } from '../auth';
 import { AvailabilityCard } from '../settings/AvailabilityCard';
 import { EquipmentCard } from '../settings/EquipmentCard';
 import { MeasurementsCard } from '../settings/MeasurementsCard';
+import { McpKeysCard } from '../settings/McpKeysCard';
 import { NotesCard } from '../settings/NotesCard';
 import { UnitsCard } from '../settings/UnitsCard';
 import { useProfile, type ProfileState } from '../settings/useProfile';
@@ -39,6 +40,7 @@ export function SettingsScreen() {
             <MeasurementsCard api={api} profile={state.profile} />
           </>
         )}
+        {api && state.status !== 'loading' && <McpKeysCard api={api} />}
         {import.meta.env.DEV && (
           <Card title="Developer">
             <Link className={buttonClassName({ variant: 'quiet', block: true })} to="/playground">

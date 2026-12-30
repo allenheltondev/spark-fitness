@@ -4,7 +4,8 @@ import { Button, Dialog, Screen, VisuallyHidden } from '@spark/ui';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth';
-import { useComparables, useDataSource, useRecords, useSession, useViewMemory } from '../data';
+import { useComparables, useDataSource, useGhosts, useRecords, useSession, useViewMemory } from '../data';
+import { GhostStrip } from '../ghost';
 import { SyncNotice, useEngine } from '../offline';
 import { AdjustDrawer } from '../session/AdjustDrawer';
 import { describeResult, formatClock } from '../session/format';
@@ -211,6 +212,12 @@ function Live({ view, training, onEdit }: { view: SessionView; training: Trainin
       ? { display: comparable.value.performance.display, localDate: comparable.value.localDate }
       : undefined;
 
+  const ghosts = useGhosts(session.id).data?.blocks;
+  // The rest after a block shows how that block went, before the next one begins.
+  const lastStep = steps.find(({ targetId }) => targetId === state.lastTargetId);
+  const raced = restLeft > 0 && lastStep && lastStep.blockId !== step.blockId ? lastStep.blockId : step.blockId;
+  const ghost = ghosts?.find(({ blockId }) => blockId === raced)?.ghost;
+
   const [params, setParams] = useSearchParams();
   const planOpen = params.has('plan');
   const navigate = useNavigate();
@@ -240,7 +247,16 @@ function Live({ view, training, onEdit }: { view: SessionView; training: Trainin
     if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
   }, [stage, paused]);
 
-  const props = { training, step, block, now, heading, celebration, dispatch };
+  const props = {
+    training,
+    step,
+    block,
+    now,
+    heading,
+    celebration,
+    dispatch,
+    ghost: ghost && <GhostStrip key={raced} training={training} blockId={raced} ghost={ghost} />,
+  };
   const result = state.lastTargetId ? state.results[state.lastTargetId] : undefined;
   return (
     <>

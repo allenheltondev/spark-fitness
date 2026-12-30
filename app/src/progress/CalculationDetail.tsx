@@ -4,11 +4,23 @@ import { useState } from 'react';
 import { day, FORMULAS, instant } from './format';
 
 /** How one figure was worked out: method, inputs, what was left out and why. */
-export function CalculationDetail({ metric, title = 'How is this calculated?' }: { metric: Metric<unknown>; title?: string }) {
+export function CalculationDetail({
+  metric,
+  title = 'How is this calculated?',
+  counted = 'Qualifying sets',
+}: {
+  metric: Metric<unknown>;
+  title?: string;
+  /** What the sample size counts. */
+  counted?: string;
+}) {
   const [open, setOpen] = useState(false);
   const omitted = (metric as { exclusionsOmitted?: number }).exclusionsOmitted ?? 0;
-  const reasons = new Map<string, string[]>();
-  for (const { detail, source } of metric.exclusions) reasons.set(detail, [...(reasons.get(detail) ?? []), source.localDate]);
+  const reasons = new Map<string, { dates: string[]; noun: string }>();
+  for (const { detail, source } of metric.exclusions) {
+    const dates = [...(reasons.get(detail)?.dates ?? []), source.localDate];
+    reasons.set(detail, { dates, noun: source.targetId === null ? 'session' : 'set' });
+  }
   return (
     <Disclosure title={title} open={open} onToggle={() => setOpen(!open)}>
       <div className="calc">
@@ -27,7 +39,7 @@ export function CalculationDetail({ metric, title = 'How is this calculated?' }:
             </dd>
           </div>
           <div>
-            <dt>Qualifying sets</dt>
+            <dt>{counted}</dt>
             <dd>{metric.sampleSize}</dd>
           </div>
           <div>
@@ -40,9 +52,9 @@ export function CalculationDetail({ metric, title = 'How is this calculated?' }:
           <p className="muted">Nothing was left out.</p>
         ) : (
           <ul>
-            {[...reasons].map(([reason, dates]) => (
+            {[...reasons].map(([reason, { dates, noun }]) => (
               <li key={reason}>
-                {reason}: {dates.length} {dates.length === 1 ? 'set' : 'sets'}, latest {day(dates.sort().at(-1)!)}
+                {reason}: {dates.length} {dates.length === 1 ? noun : `${noun}s`}, latest {day(dates.sort().at(-1)!)}
               </li>
             ))}
           </ul>

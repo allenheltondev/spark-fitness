@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Spark. App hosting, HTTP API, optional MCP server and one DynamoDB table. See docs/deployment.md.
+Description: Spark. App hosting, HTTP API, MCP server and one DynamoDB table. See docs/deployment.md.
 
 Parameters:
   UserPoolId:
@@ -26,10 +26,6 @@ Parameters:
     Default: ''
     AllowedPattern: '^[a-z0-9.-]*$'
     Description: Host name inside that zone. Used only with HostedZoneId
-  McpCallbackUrls:
-    Type: CommaDelimitedList
-    Default: ''
-    Description: OAuth callback URLs of the coach's MCP client. Empty leaves out everything that serves MCP
   LogRetentionDays:
     Type: Number
     Default: 30
@@ -38,7 +34,6 @@ Parameters:
 Conditions:
   CreateAppClient: !Equals [!Ref AppClientId, '']
   HasCustomDomain: !Not [!Equals [!Ref HostedZoneId, '']]
-  HasMcp: !Not [!Equals [!Join ['', !Ref McpCallbackUrls], '']]
 
 Resources:
   AppClient:
@@ -193,52 +188,12 @@ Resources:
     Properties:
       RetentionInDays: !Ref LogRetentionDays
 
-  # --- MCP, only with McpCallbackUrls ---------------------------------------------------------------
+  # --- MCP ------------------------------------------------------------------------------------------
 
-  # The identifier is the public MCP URL. MCP clients send that URL as the OAuth `resource`, and Cognito then
-  # accepts only the custom scopes of the resource server with the same identifier. Each stage has its own URL,
-  # so two stages can share a pool. Its Ref is the URL.
-  McpResourceServer:
-    Type: AWS::Cognito::UserPoolResourceServer
-    Condition: HasMcp
-    Properties:
-      UserPoolId: !Ref UserPoolId
-      Identifier: !If [HasCustomDomain, !Sub 'https://${DomainName}/mcp', !Sub 'https://${Distribution.DomainName}/mcp']
-      Name: !Sub spark-${Stage}
-      Scopes:
-        - { ScopeName: read, ScopeDescription: Read your training plan and results }
-        - { ScopeName: plan, ScopeDescription: Change your upcoming training and profile }
-        - { ScopeName: sensitive, ScopeDescription: 'Read your notes, mood, goals, limits and body measurements' }
-
-  # The function trusts only this client, so the coach enters its ID in the MCP client.
-  McpClient:
-    Type: AWS::Cognito::UserPoolClient
-    Condition: HasMcp
-    Properties:
-      ClientName: !Sub spark-${Stage}-mcp
-      UserPoolId: !Ref UserPoolId
-      # MCP clients use PKCE in place of a secret.
-      GenerateSecret: false
-      AllowedOAuthFlowsUserPoolClient: true
-      AllowedOAuthFlows: [code]
-      AllowedOAuthScopes:
-        - !Sub ${McpResourceServer}/read
-        - !Sub ${McpResourceServer}/plan
-        - !Sub ${McpResourceServer}/sensitive
-      CallbackURLs: !Ref McpCallbackUrls
-      SupportedIdentityProviders: [COGNITO]
-      # No password flow: sign-in happens on Cognito's own page.
-      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
-      PreventUserExistenceErrors: ENABLED
-      EnableTokenRevocation: true
-      AccessTokenValidity: 60
-      IdTokenValidity: 60
-      RefreshTokenValidity: 30
-      TokenValidityUnits: { AccessToken: minutes, IdToken: minutes, RefreshToken: days }
-
+  # A function of its own, so that a slow tool call keeps its longer timeout and the app's API does not load
+  # the MCP SDK. It shares the API, and so /api/mcp on the app's domain.
   McpFunction:
     Type: AWS::Serverless::Function
-    Condition: HasMcp
     Metadata:
       SkipBuild: true
     Properties:
@@ -257,13 +212,22 @@ Resources:
         Variables:
           NODE_OPTIONS: --enable-source-maps
           TABLE_NAME: !Ref Table
-          USER_POOL_ID: !Ref UserPoolId
-          MCP_CLIENT_IDS: !Ref McpClient
-          MCP_RESOURCE_URL: !Ref McpResourceServer
+      # No authorizer: it accepts only the user pool's tokens, and this function accepts only MCP keys. Methods
+      # are listed one by one, because only a full match is sure to win over the app's /{proxy+} routes.
+      Events:
+        Post:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Method: POST, Path: /mcp, Auth: { Authorizer: NONE } }
+        # Both answer 405: there is no stream to open and no session to end.
+        Get:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Method: GET, Path: /mcp, Auth: { Authorizer: NONE } }
+        Delete:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Method: DELETE, Path: /mcp, Auth: { Authorizer: NONE } }
 
   McpFunctionRole:
     Type: AWS::IAM::Role
-    Condition: HasMcp
     Properties:
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
@@ -289,58 +253,10 @@ Resources:
 
   McpFunctionLogGroup:
     Type: AWS::Logs::LogGroup
-    Condition: HasMcp
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
     Properties:
       RetentionInDays: !Ref LogRetentionDays
-
-  # An API of its own, in plain resources. SAM writes function ARNs into the API it generates, and the function
-  # needs the public URL, which needs the distribution, which needs the API: a cycle. Here only the integration
-  # depends on the function.
-  McpApi:
-    Type: AWS::ApiGatewayV2::Api
-    Condition: HasMcp
-    Properties:
-      Name: !Sub spark-${Stage}-mcp
-      ProtocolType: HTTP
-
-  McpIntegration:
-    Type: AWS::ApiGatewayV2::Integration
-    Condition: HasMcp
-    Properties:
-      ApiId: !Ref McpApi
-      IntegrationType: AWS_PROXY
-      IntegrationUri: !Ref McpFunction.Alias
-      PayloadFormatVersion: '2.0'
-
-  # No authorizer. The function verifies every token itself, and its 401 has to name the OAuth metadata.
-  McpRoute:
-    Type: AWS::ApiGatewayV2::Route
-    Condition: HasMcp
-    Properties:
-      ApiId: !Ref McpApi
-      RouteKey: $default
-      AuthorizationType: NONE
-      Target: !Sub integrations/${McpIntegration}
-
-  McpStage:
-    Type: AWS::ApiGatewayV2::Stage
-    Condition: HasMcp
-    Properties:
-      ApiId: !Ref McpApi
-      StageName: $default
-      AutoDeploy: true
-      DefaultRouteSettings: { ThrottlingBurstLimit: 50, ThrottlingRateLimit: 20 }
-
-  McpInvokePermission:
-    Type: AWS::Lambda::Permission
-    Condition: HasMcp
-    Properties:
-      Action: lambda:InvokeFunction
-      FunctionName: !Ref McpFunction.Alias
-      Principal: apigateway.amazonaws.com
-      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${McpApi}/*
 
   # --- App hosting ----------------------------------------------------------------------------------
 
@@ -472,14 +388,6 @@ Resources:
             CustomOriginConfig:
               OriginProtocolPolicy: https-only
               OriginSSLProtocols: [TLSv1.2]
-          - !If
-            - HasMcp
-            - Id: mcp
-              DomainName: !Sub ${McpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}
-              CustomOriginConfig:
-                OriginProtocolPolicy: https-only
-                OriginSSLProtocols: [TLSv1.2]
-            - !Ref AWS::NoValue
         DefaultCacheBehavior:
           TargetOriginId: app
           ViewerProtocolPolicy: redirect-to-https
@@ -505,29 +413,6 @@ Resources:
             FunctionAssociations:
               - EventType: viewer-request
                 FunctionARN: !GetAtt ApiPrefixFunction.FunctionARN
-          - !If
-            - HasMcp
-            - PathPattern: /mcp
-              TargetOriginId: mcp
-              ViewerProtocolPolicy: https-only
-              AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
-              Compress: true
-              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
-              ResponseHeadersPolicyId: !Ref SecurityHeaders
-            - !Ref AWS::NoValue
-          # How an MCP client finds the authorization server. RFC 9728 fixes the path.
-          - !If
-            - HasMcp
-            - PathPattern: /.well-known/oauth-protected-resource*
-              TargetOriginId: mcp
-              ViewerProtocolPolicy: https-only
-              AllowedMethods: [GET, HEAD]
-              Compress: true
-              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
-              ResponseHeadersPolicyId: !Ref SecurityHeaders
-            - !Ref AWS::NoValue
 
   # CloudFront reads certificates only from us-east-1, so a custom domain needs the whole stack there.
   Certificate:
@@ -583,10 +468,5 @@ Outputs:
   FunctionName:
     Value: !Ref HttpFunction
   McpUrl:
-    Condition: HasMcp
-    Description: What a coach adds to an MCP client
-    Value: !Ref McpResourceServer
-  McpClientId:
-    Condition: HasMcp
-    Description: The client ID to enter there. Not a secret
-    Value: !Ref McpClient
+    Description: What an athlete enters in an AI assistant, with a key from the app's Settings
+    Value: !If [HasCustomDomain, !Sub 'https://${DomainName}/api/mcp', !Sub 'https://${Distribution.DomainName}/api/mcp']

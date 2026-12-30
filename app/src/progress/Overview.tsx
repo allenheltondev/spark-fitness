@@ -8,6 +8,7 @@ import { ErrorCard, Loading, StaleNotice } from '../screens/parts';
 import { shortDay } from './format';
 import { PhaseSelect } from './PhaseSelect';
 import { liftPath, Stats } from './RestDayStats';
+import { TrendSummary } from './Trends';
 
 export const NoHistory = () => (
   <EmptyState
@@ -46,6 +47,7 @@ export function Overview({ phaseId, onPhase }: { phaseId: Id | undefined; onPhas
           ) : (
             <>
               <Stats data={data} celebrate />
+              <TrendSummary />
               {others.length > 0 && (
                 <Card title="All other exercises">
                   <ul className="records">

@@ -12,9 +12,10 @@ import { day, GAP_NOTES, recordLabel, shortDay } from './format';
 import { PhaseSelect } from './PhaseSelect';
 import { RecordSpark } from './RecordSpark';
 import { SourceSheet, type Source } from './SourceSheet';
+import { LiftTrends } from './Trends';
 import './progress.css';
 
-export type View = 'estimated' | 'singles' | 'reps' | 'load';
+export type View = 'estimated' | 'singles' | 'reps' | 'load' | 'trends';
 
 export interface LiftState {
   lift: ExerciseId;
@@ -30,6 +31,7 @@ const VIEWS: { id: View; label: string }[] = [
   { id: 'singles', label: 'Singles' },
   { id: 'reps', label: 'Pin reps' },
   { id: 'load', label: 'Pin weight' },
+  { id: 'trends', label: 'Trends' },
 ];
 
 export function LiftDetail({ state, onChange }: { state: LiftState; onChange: (next: LiftState) => void }) {
@@ -111,14 +113,18 @@ export function LiftDetail({ state, onChange }: { state: LiftState; onChange: (n
               </select>
             </label>
           )}
-          <SeriesPanel
-            view={view}
-            data={data}
-            onSelect={setSource}
-            celebration={
-              overview && <RecordSpark records={overview.records.filter((r) => r.exercise.id === lift)} asOf={overview.asOf} />
-            }
-          />
+          {view === 'trends' ? (
+            <LiftTrends exercise={lift} phaseId={phaseId} supportsEstimate={supportsEstimate} onSelect={setSource} />
+          ) : (
+            <SeriesPanel
+              view={view}
+              data={data}
+              onSelect={setSource}
+              celebration={
+                overview && <RecordSpark records={overview.records.filter((r) => r.exercise.id === lift)} asOf={overview.asOf} />
+              }
+            />
+          )}
           {data.phases.length > 0 && (
             <PhaseSelect
               label="Dates"
@@ -128,7 +134,7 @@ export function LiftDetail({ state, onChange }: { state: LiftState; onChange: (n
               onChange={(next) => onChange({ ...state, phaseId: next })}
             />
           )}
-          <Bests data={data} onSelect={setSource} filtered={phaseId !== undefined} />
+          {view !== 'trends' && <Bests data={data} onSelect={setSource} filtered={phaseId !== undefined} />}
         </>
       )}
       {source && <SourceSheet source={source} exercise={lift} onClose={() => setSource(undefined)} />}
@@ -145,7 +151,7 @@ interface Shown {
   hint: string;
 }
 
-function shownSeries(view: View, data: ExerciseProgressDetail): Shown {
+function shownSeries(view: Exclude<View, 'trends'>, data: ExerciseProgressDetail): Shown {
   switch (view) {
     case 'estimated':
       return {
@@ -192,7 +198,7 @@ function SeriesPanel({
   onSelect,
   celebration,
 }: {
-  view: View;
+  view: Exclude<View, 'trends'>;
   data: ExerciseProgressDetail;
   onSelect: (source: Source) => void;
   celebration: ReactNode;

@@ -1,6 +1,6 @@
-import { SessionRecordSchema } from '@spark/domain';
+import { addDays, SessionRecordSchema } from '@spark/domain';
 import { describe, expect, it } from 'vitest';
-import { BENCH, benchBlock, input } from './fixtures/build';
+import { BENCH, benchBlock, input, lb, session } from './fixtures/build';
 import {
   bestSinglesSeries,
   estimatedStrengthSeries,
@@ -8,6 +8,7 @@ import {
   listRecords,
   pinnedRepsSeries,
   targetCandidate,
+  trendReport,
 } from './index';
 
 const block = input(benchBlock(), { asOf: '2026-03-01T00:00:00.000Z' });
@@ -31,6 +32,14 @@ describe('golden bench block', () => {
       }),
       'bench-target',
     ));
+  it('trends', () => {
+    // Twelve weeks of uneven gains, condensed like the records below.
+    const loads = [100, 105, 102.5, 110, 115, 112.5, 120, 125, 122.5, 130, 135, 140];
+    const sessions = loads.map((load, i) => session(`s${i + 1}`, addDays('2026-01-05', i * 7), [{ load: lb(load), reps: 6, effort: 'hard' }]));
+    const { strength } = trendReport(input(sessions, { asOf: '2026-03-23T23:00:00.000Z' }), { exercise: BENCH, mood: false }).exercise!;
+    const rows = (['trend', 'backtest', 'forecast'] as const).map((name) => ({ name, m: strength[name] })).map(({ name, m }) => ({ name, method: m.methodVersion, text: m.display?.text, value: m.value, limitations: m.limitations }));
+    return golden(rows, 'trends');
+  });
   it('records', () => {
     // Condensed: the metric envelope is already pinned by the files above.
     const rows = listRecords(block).items.map((r) => ({

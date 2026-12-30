@@ -9,6 +9,7 @@ import type { Id, Instant } from './primitives';
 import { correctResult, isPerformed, resultFromTarget } from './results';
 import type { SessionException } from './results';
 import {
+  BlockStartSchema,
   EffortSchema,
   MoodSchema,
   ReadinessSchema,
@@ -116,11 +117,14 @@ export type SkipSet = z.infer<typeof SkipSetSchema>;
 export const UndoSetSchema = mutationSchema(z.strictObject({}));
 export type UndoSet = z.infer<typeof UndoSetSchema>;
 
-export const SaveExecutionSchema = mutationSchema(z.strictObject({ state: ExecutionInputSchema, at }));
+/** Block starts the device recorded, so that one lost with a dropped cursor save still arrives. */
+const blockStarts = z.array(BlockStartSchema).max(20).optional();
+
+export const SaveExecutionSchema = mutationSchema(z.strictObject({ state: ExecutionInputSchema, at, blockStarts }));
 export type SaveExecution = z.infer<typeof SaveExecutionSchema>;
 export const PauseSessionSchema = mutationSchema(z.strictObject({ at }));
 export type PauseSession = z.infer<typeof PauseSessionSchema>;
-export const EndSessionSchema = mutationSchema(z.strictObject({ at, mood: MoodSchema.optional(), notes: NoteSchema.optional() }));
+export const EndSessionSchema = mutationSchema(z.strictObject({ at, mood: MoodSchema.optional(), notes: NoteSchema.optional(), blockStarts }));
 export type EndSession = z.infer<typeof EndSessionSchema>;
 export const AnnotateSessionSchema = mutationSchema(
   z.strictObject({

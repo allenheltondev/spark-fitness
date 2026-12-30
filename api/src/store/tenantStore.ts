@@ -13,7 +13,9 @@ import {
   timelineSort,
   keys,
   partitionOf,
+  lookupKey,
   type HistoryPosition,
+  type KeyLookup,
   type TimelinePosition,
   type KeyRange,
   type SortKey,
@@ -49,6 +51,8 @@ export interface NewRecord<T = unknown> {
   history?: HistoryPosition;
   /** Adds the record to the session timeline. A record can be in one index only. */
   timeline?: TimelinePosition;
+  /** DynamoDB removes the record some time after this, in epoch seconds. Readers must check the date themselves. */
+  expiresAt?: number;
 }
 
 export interface PageOptions {
@@ -74,6 +78,10 @@ export interface TenantTransaction {
   /** Add a record that never changes, such as one revision of a set result. Uses `data.revision`. */
   append(record: NewRecord): void;
   delete(key: SortKey, expectedRevision: number): void;
+  /** Lets the authenticator find an MCP key by its ID alone. The owner is always this athlete. */
+  addKeyLookup(keyId: Id, secretHash: string, expiresAt: number): void;
+  /** Fails the transaction if it is absent. Delete the athlete's own record of the key in the same one. */
+  deleteKeyLookup(keyId: Id): void;
 }
 
 export interface AthleteExport {
@@ -207,6 +215,11 @@ export function createTenantStore(
           put: (record, expectedRevision) => void writes.push(putWrite(pk, record, expectedRevision)),
           append: (record) => void writes.push(appendWrite(pk, record)),
           delete: (sk, revision) => void writes.push({ type: 'delete', key: { pk, sk }, condition: { state: 'revision', revision } }),
+          addKeyLookup: (keyId, secretHash, expiresAt) => {
+            const data: KeyLookup = { subject: principal.subject, secretHash };
+            writes.push({ type: 'put', item: { ...lookupKey(keyId), type: 'mcp-key-lookup', revision: 1, data, expiresAt }, condition: { state: 'absent' } });
+          },
+          deleteKeyLookup: (keyId) => void writes.push({ type: 'delete', key: lookupKey(keyId), condition: { state: 'revision', revision: 1 } }),
         });
         if (writes.length >= MAX_TRANSACTION_WRITES) {
           throw new Error(`One operation can write at most ${MAX_TRANSACTION_WRITES - 1} records`);
@@ -260,7 +273,7 @@ function payloadRevision(data: unknown): number | undefined {
   return typeof revision === 'number' ? revision : undefined;
 }
 
-function toItem(pk: string, { key, type, data, history, timeline }: NewRecord, revision: number): TableItem {
+function toItem(pk: string, { key, type, data, history, timeline, expiresAt }: NewRecord, revision: number): TableItem {
   return {
     pk,
     sk: key,
@@ -269,6 +282,7 @@ function toItem(pk: string, { key, type, data, history, timeline }: NewRecord, r
     data,
     ...(history && { gsi1pk: historyPartition(pk, history.exercise), gsi1sk: historySort(history) }),
     ...(timeline && { gsi1pk: timelinePartition(pk), gsi1sk: timelineSort(timeline) }),
+    ...(expiresAt !== undefined && { expiresAt }),
   };
 }
 

@@ -130,6 +130,10 @@ export function fakeApi(overrides: Partial<Record<keyof ApiClient, unknown>> = {
     skipWorkout: vi.fn(() => Promise.resolve({})),
     getSessionComparables: vi.fn((_: string): Promise<unknown> => Promise.resolve({ asOf: base.generatedAt, sets: [] })),
     getSessionRecords: vi.fn((_: string): Promise<unknown> => Promise.resolve({ sessionId: session.id, asOf: base.generatedAt, records: [] })),
+    mcpUrl: 'https://spark.test/api/mcp',
+    listMcpKeys: vi.fn((): Promise<unknown> => Promise.resolve([])),
+    // No trends unless a test brings them.
+    getTrends: vi.fn((): Promise<unknown> => Promise.reject(new ApiError({ kind: 'not-found' }, 'none'))),
     ...overrides,
   };
   return api as typeof api & ApiClient;

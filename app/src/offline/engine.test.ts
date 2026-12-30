@@ -570,3 +570,59 @@ describe('accounts', () => {
     expect(await indexedDB.databases()).toEqual([]);
   });
 });
+
+describe('block timing', () => {
+  const at = (seconds: number) => new Date(START + seconds * 1000).toISOString();
+
+  it('survives offline logging, a pause, a correction, a restart and a replay', async () => {
+    let phone = await launch();
+    const { sessionId, controller } = await begin(phone);
+    online = false;
+    tick(30);
+    controller.dispatch({ type: 'go-to', targetId: 'bench-1' });
+    tick(30);
+    controller.dispatch({ type: 'log' });
+    controller.dispatch({ type: 'pause' });
+    tick(60);
+    controller.dispatch({ type: 'resume' });
+    controller.dispatch({ type: 'correct', targetId: 'bench-1', actual: { reps: 4 } });
+    const starts = [
+      { blockId: 'squat-block', startedAt: at(0) },
+      { blockId: 'bench-block', startedAt: at(30) },
+    ];
+    await phone.terminate();
+
+    phone = await launch();
+    // The pause counts before the API has heard of it, and a correction keeps the set's own time.
+    const { view, state } = open(phone, sessionId).getSnapshot();
+    expect(view.session.blockStarts).toEqual(starts);
+    expect(view.session.pauses).toEqual([{ startedAt: at(60), endedAt: at(120) }]);
+    expect(state.results['bench-1']).toMatchObject({ reps: 4, completedAt: at(60) });
+
+    online = true;
+    server.script.lose = true;
+    await phone.engine.flush();
+    server.script.lose = false;
+    await phone.engine.flush();
+    expect(phone.engine.getStatus()).toMatchObject({ unsent: 0, problems: [] });
+    expect(server.view(sessionId).execution?.blockStarts).toEqual(starts);
+
+    open(phone, sessionId).dispatch({ type: 'finish' });
+    await phone.engine.flush();
+    expect(server.view(sessionId).session).toMatchObject({ status: 'completed', blockStarts: starts });
+  });
+
+  it('reaches the API with the finish when the cursor save was dropped', async () => {
+    const phone = await launch();
+    const { sessionId, controller } = await begin(phone);
+    server.script.before = (name) => {
+      if (name === 'execution') throw failure('not-found');
+    };
+    tick(20);
+    controller.dispatch({ type: 'go-to', targetId: 'plank-1' });
+    await phone.engine.flush();
+    controller.end('complete');
+    await phone.engine.flush();
+    expect(server.view(sessionId).session.blockStarts?.map(({ blockId }) => blockId)).toEqual(['squat-block', 'trunk']);
+  });
+});

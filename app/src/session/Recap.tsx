@@ -3,7 +3,8 @@ import { Spark } from '@spark/animations';
 import { deriveSessionExceptions, formatLoad, isPerformed, type Mood, type SessionView, type SetDifference, type SetTarget } from '@spark/domain';
 import { Button, Card, Numeral, Screen } from '@spark/ui';
 import { useNavigate } from 'react-router-dom';
-import { useAction, useRecords } from '../data';
+import { useAction, useGhosts, useRecords } from '../data';
+import { GhostRecap } from '../ghost';
 import { ActionError, sessionMinutes } from '../screens/parts';
 import { exerciseName, formatSeconds } from '../workout/format';
 import { WorkoutPreview } from '../workout/WorkoutPreview';
@@ -34,6 +35,7 @@ export function Recap({ view, training, onEdit }: { view: SessionView; training:
   const { state, steps, controller } = training;
   const navigate = useNavigate();
   const records = useRecords(session.id);
+  const ghosts = useGhosts(session.id);
   const results = Object.values(state.results);
   // The API's own rule, applied here so that a correction shows at once and without a connection.
   const { exceptions } = deriveSessionExceptions(session, results);
@@ -79,6 +81,7 @@ export function Recap({ view, training, onEdit }: { view: SessionView; training:
           </ul>
         )}
       </Card>
+      {ghosts.data && <GhostRecap training={training} ghosts={ghosts.data.blocks} />}
       <MoodChoice view={view} />
       <Button block onClick={() => void navigate('/')}>
         Done

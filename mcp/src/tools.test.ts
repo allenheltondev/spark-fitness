@@ -577,7 +577,7 @@ describe('target weights', () => {
     expect(await overHttp('/targets/candidates', { requests })).toBe(JSON.stringify(data));
     expect(data).toMatchObject({
       candidates: [
-        { candidate: { status: 'available', methodVersion: 'target-epley-inverse-v1' } },
+        { candidate: { status: 'available', methodVersion: 'target-epley-inverse-v2' } },
         { candidate: { basis: 'bodyweight' } },
         { candidate: { status: 'insufficient', value: null, missing: { code: 'no_observations' } } },
       ],

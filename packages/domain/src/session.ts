@@ -94,9 +94,23 @@ export const MoodSchema = z.strictObject({
 });
 export type Mood = z.infer<typeof MoodSchema>;
 
-/** When the athlete first reached a block. */
+/**
+ * When the athlete first reached a block: the start of its timing. It ends at the `completedAt` of
+ * its last performed set, which every result already carries, so corrections cannot leave it stale.
+ * Sessions stored before block timing have none.
+ */
 export const BlockStartSchema = z.strictObject({ blockId: IdSchema, startedAt: InstantSchema });
 export type BlockStart = z.infer<typeof BlockStartSchema>;
+
+/** One start per block, the earliest known, in the order reached. Merging is safe to repeat. */
+export function mergeBlockStarts(...lists: (readonly BlockStart[] | undefined)[]): BlockStart[] {
+  const earliest = new Map<string, BlockStart>();
+  for (const start of lists.flatMap((list) => list ?? [])) {
+    const known = earliest.get(start.blockId);
+    if (!known || Date.parse(start.startedAt) < Date.parse(known.startedAt)) earliest.set(start.blockId, start);
+  }
+  return [...earliest.values()].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+}
 
 /** active: resumable, even across midnight. completed: finished. abandoned: left without finishing. */
 export const SessionStatusSchema = z.enum(['active', 'completed', 'abandoned']);
@@ -124,7 +138,7 @@ export const SessionSchema = z
     prescription: WorkoutSchema,
     /** Moves and substitutions already in effect at start. `prescription` includes the substitutions. */
     planChanges: z.array(ScheduleExceptionSchema).max(300).optional(),
-    /** Copied from the execution state when the session ends. */
+    /** From the execution state and the device that ends the session. Kept when the session ends. */
     blockStarts: z.array(BlockStartSchema).max(20).optional(),
     readiness: ReadinessSchema.optional(),
     mood: MoodSchema.optional(),

@@ -1,5 +1,6 @@
 import {
   flattenWorkout,
+  markBlockStart,
   reduceTraining,
   type ActualSet,
   type Id,
@@ -64,8 +65,11 @@ export class TrainingController {
     const { view } = this.record;
     const saved = view.execution ?? this.engine.entriesOf(this.record.id).find(({ change }) => change.kind === 'execution');
     if (saved || view.session.status !== 'active') return;
-    const training = this.training();
-    this.engine.add(this.sessionId, [this.cursor(training.execution)], { training, at: training.at });
+    const at = this.now().toISOString();
+    const kept = this.training();
+    const state = markBlockStart(trainingState(view, kept, this.steps), at);
+    const training = { ...kept, ...(state.blockStarts && { blockStarts: state.blockStarts }) };
+    this.engine.add(this.sessionId, [this.cursor(training.execution, training.blockStarts)], { training, at: training.at });
   }
 
   private read(): TrainingSnapshot {
@@ -111,11 +115,18 @@ export class TrainingController {
     const { name } = view.session.prescription;
     const finishes = state.execution.stage === 'finished' && before.execution.stage !== 'finished';
     const moved = state.execution !== before.execution;
-    if (finishes) changes.push({ change: { kind: 'complete' }, label: `Finish of ${name}` });
-    else if (moved) changes.push(this.cursor(state.execution));
+    const blockStarts = state.blockStarts && [...state.blockStarts];
+    if (finishes) changes.push({ change: { kind: 'complete', ...(blockStarts && { blockStarts }) }, label: `Finish of ${name}` });
+    else if (moved) changes.push(this.cursor(state.execution, blockStarts));
     const at = now.toISOString();
     this.engine.add(this.sessionId, changes, {
-      training: { ...training, sets, lastTargetId: state.lastTargetId, ...(moved && { execution: state.execution, at }) },
+      training: {
+        ...training,
+        sets,
+        lastTargetId: state.lastTargetId,
+        ...(blockStarts && { blockStarts }),
+        ...(moved && { execution: state.execution, at }),
+      },
       at,
     });
   }
@@ -126,7 +137,7 @@ export class TrainingController {
     return step ? `${exerciseName(step.target.exercise)}, ${step.blockType === 'solo' ? 'set' : 'round'} ${step.round}` : 'A set';
   }
 
-  private cursor(state: LocalTraining['execution']) {
+  private cursor(state: LocalTraining['execution'], blockStarts?: LocalTraining['blockStarts']) {
     const blockId = state.stage === 'working' ? state.position.blockId : undefined;
     const reached = [
       ...(this.record.view.execution?.blockStarts ?? []).map((start) => start.blockId),
@@ -135,7 +146,8 @@ export class TrainingController {
       ),
     ];
     const milestone = blockId !== undefined && !reached.includes(blockId);
-    return { change: { kind: 'execution' as const, state, milestone }, label: 'Your place in the workout' };
+    const change = { kind: 'execution' as const, state, milestone, ...(blockStarts && { blockStarts: [...blockStarts] }) };
+    return { change, label: 'Your place in the workout' };
   }
 
   /** Finish again after a refused end, or leave without finishing. What was logged is kept. */

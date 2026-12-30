@@ -13,9 +13,10 @@ export type RejectionReason =
   | 'expired'
   | 'wrong_issuer'
   | 'wrong_client'
-  | 'wrong_audience'
   | 'wrong_token_use'
-  | 'invalid_claims';
+  | 'invalid_claims'
+  | 'unknown_key'
+  | 'wrong_secret';
 
 /** `reason` is for logs and tests. Never tell the caller which check failed. */
 export class UnauthenticatedError extends ServiceError {
@@ -25,11 +26,11 @@ export class UnauthenticatedError extends ServiceError {
   }
 }
 
-/** The signing keys could not be loaded, so the credential was neither accepted nor rejected. */
+/** The signing keys or the MCP key store could not be read, so the credential was neither accepted nor rejected. */
 export class AuthUnavailableError extends ServiceError {
   readonly code = 'auth_unavailable';
-  constructor() {
-    super('Credentials cannot be checked right now');
+  constructor(options?: ErrorOptions) {
+    super('Credentials cannot be checked right now', options);
   }
 }
 
@@ -38,7 +39,7 @@ export class ForbiddenError extends ServiceError {
   constructor(readonly permission: Permission | 'athlete') {
     super(
       permission === 'athlete'
-        ? 'Only the athlete can log training, from the Spark app'
+        ? 'Only the athlete can do this, from the Spark app'
         : `This request needs the ${permission} permission`,
     );
   }

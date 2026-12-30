@@ -52,7 +52,7 @@ interface RouteBase {
 export type Route =
   | (RouteBase & {
       permissions: readonly [Permission, ...Permission[]];
-      /** Training logs come from the athlete, so a delegated client gets 403 whatever its permissions. */
+      /** For training logs and MCP keys. Anyone but Spark's own client gets 403, whatever their permissions. */
       athleteOnly?: true;
       handle(context: RequestContext): Promise<JsonResult>;
     })

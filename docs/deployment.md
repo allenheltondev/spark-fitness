@@ -14,9 +14,9 @@ Staging is one shared stack that holds the newest pull request deploy, so two op
 
 ## What a stack holds
 
-`template.yaml` creates one stack per stage, `spark-staging` and `spark-production`: a private bucket and CloudFront distribution for the app, an HTTP API, a Lambda function, a DynamoDB table and Spark's Cognito app client. With `MCP_CALLBACK_URLS` it also holds the [MCP server](#mcp-for-coaches). It does not create the user pool.
+`template.yaml` creates one stack per stage, `spark-staging` and `spark-production`: a private bucket and CloudFront distribution for the app, an HTTP API, one Lambda function for the app and one for the [MCP server](#mcp-for-coaches), a DynamoDB table and Spark's Cognito app client. It does not create the user pool.
 
-The distribution serves the app and passes `/api/*` to the API, so there is no CORS. `/mcp` and its OAuth metadata go to the MCP server. Unknown app routes return `index.html`. API errors arrive unchanged. The content security policy allows only the app's own origin and Cognito; anything new, such as Spotify, must be added to `SecurityHeaders`.
+The distribution serves the app and passes `/api/*` to the API, so there is no CORS. `/api/mcp` is the MCP server. Unknown app routes return `index.html`. API errors arrive unchanged. The content security policy allows only the app's own origin and Cognito; anything new, such as Spotify, must be added to `SecurityHeaders`.
 
 Production is served at `spark.<zone>`. Staging has no hosted zone and uses its `cloudfront.net` address.
 
@@ -39,7 +39,6 @@ rsc-core must already be deployed there. CloudFormation reads the pool ID from i
 | `DOMAIN_NAME` | Variable | Optional | Replaces `spark.<zone>` |
 | `AWS_REGION` | Variable | Optional | `us-east-1` by default |
 | `APP_CLIENT_ID` | Variable | Optional | Uses an existing Spark client instead of creating one |
-| `MCP_CALLBACK_URLS` | Variable | Optional | Turns MCP on. Comma-separated OAuth callback URLs of the coach's MCP client |
 
 Limit the `Production` environment to the `main` branch. The workflow also refuses production commits that are not on `main`.
 
@@ -86,7 +85,6 @@ An outline for one stage, not yet tested. Replace `<STAGE>`, `<ACCOUNT>`, `<REGI
 | `logs:*` | `log-group:spark-<STAGE>-*` |
 | `cloudfront:*` | `*`. CloudFront names resources by generated ID |
 | `cognito-idp:CreateUserPoolClient`, `DescribeUserPoolClient`, `UpdateUserPoolClient`, `DeleteUserPoolClient` | `userpool/<POOL_ID>` |
-| With MCP: `cognito-idp:CreateResourceServer`, `DescribeResourceServer`, `UpdateResourceServer`, `DeleteResourceServer` | `userpool/<POOL_ID>` |
 | `ssm:GetParameters`, `GetParameter` | `parameter/readysetcloud/auth/*` |
 
 Production also needs:
@@ -99,7 +97,7 @@ Production also needs:
 
 The DynamoDB row covers every property that the template sets on the table: keys, index, encryption, deletion protection and TTL. CloudFormation's table handler may also read settings that the template leaves alone, such as Contributor Insights. If a deploy names another `Describe` or `Get` action, add it.
 
-Two limits to know. The Cognito actions cover the whole shared pool, so this role could change another application's client or resource server. `cloudfront:*` covers every distribution in the account. If either is unacceptable, create Spark's client by hand and set `APP_CLIENT_ID`, or use separate accounts.
+Two limits to know. The Cognito actions cover the whole shared pool, so this role could change another application's client. `cloudfront:*` covers every distribution in the account. If either is unacceptable, create Spark's client by hand and set `APP_CLIENT_ID`, or use separate accounts.
 
 A client made by hand needs no secret, the flows `ALLOW_USER_PASSWORD_AUTH` and `ALLOW_REFRESH_TOKEN_AUTH`, token revocation, user existence errors prevented, and an ID token expiry of 60 minutes or less. Never reuse another application's client. Setting `APP_CLIENT_ID` later deletes the client the stack made and signs everyone out.
 
@@ -126,7 +124,7 @@ A failed first deploy leaves the stack in `ROLLBACK_COMPLETE`. `stack.sh` delete
 
 ### Verify against the real pool
 
-The workflow checks that the app and `/api/health` answer, and that `/api/me` without a token answers 401. Tests use locally signed tokens and mocked Cognito responses, so a person must confirm the rest with test accounts:
+The workflow checks that the app and `/api/health` answer, that `/api/me` without a token answers 401, and that `/api/mcp` without a key gets the MCP server's own 401. Tests use locally signed tokens and mocked Cognito responses, so a person must confirm the rest with test accounts:
 
 1. Password sign-in succeeds, and `GET /api/me` returns that account's `sub`.
 2. The ID token has `token_use: id`, `aud` equal to Spark's client, and the issuer `https://cognito-idp.<region>.amazonaws.com/<pool>`. The API Gateway authorizer accepts only that issuer. The function also accepts Cognito's newer `issuer-cognito-idp` form.
@@ -141,30 +139,31 @@ Any account in the shared pool can sign in to Spark, including ones made for oth
 
 ## MCP for coaches
 
-MCP is off until `MCP_CALLBACK_URLS` is set in the GitHub environment. Set it to the callback URLs that the coach's MCP client documents, then redeploy. Cognito accepts `https://` addresses, and `http://localhost` and `http://127.0.0.1` on any port. The stack then adds a function, an HTTP API of its own, a Cognito resource server and a public OAuth client. Clearing the variable removes them all, and every coach loses access.
+Every stack serves MCP at `https://<app>/api/mcp`, the stack output `McpUrl`. In production that is `https://spark.readysetcloud.io/api/mcp`. There is nothing to turn on, and nothing to set up in Cognito.
 
-The outputs `McpUrl` (`https://<app>/mcp`) and `McpClientId` are what a coach enters. The client ID is not a secret.
+An AI assistant connects with a personal key. The athlete:
 
-**Scopes carry the MCP URL.** Tokens hold `https://<app>/mcp/read`, `…/plan` and `…/sensitive`, and the function maps them to `spark/read` and so on. A resource server named plain `spark` would not work. MCP clients must send the MCP URL as the OAuth `resource`, and Cognito [requires a URL there](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-define-resource-servers.html#cognito-user-pools-resource-binding) and reportedly refuses custom scopes that belong to any other resource server. It also lets both stages share a pool, and keeps a staging token from working in production. Changing the domain changes the scopes, so coaches must sign in again.
+1. Opens **Settings → MCP keys** in Spark, names a key and chooses what it may do. Reading training is always included. Changing plans and seeing private details, such as body weight, are separate choices.
+2. Copies the key. Spark shows it once and stores only a hash.
+3. Gives the assistant the address and the key, as the header `Authorization: Bearer <key>`. Settings has a configuration to paste. For Claude Code:
 
-**The pool must have:**
+~~~sh
+export SPARK_MCP_KEY='sparkmcp_…'
+claude mcp add --transport http spark https://spark.readysetcloud.io/api/mcp --header 'Authorization: Bearer ${SPARK_MCP_KEY}'
+~~~
 
-- A user pool domain, which serves Cognito's sign-in page. It belongs to rsc-core.
-- Managed login on that domain. Cognito supports `resource` only there, not on the classic hosted pages.
-- A managed login style for the new client. Without one Cognito may show an error page. Create it in the console, or run `aws cognito-idp create-managed-login-branding --user-pool-id <pool> --client-id <McpClientId> --use-cognito-provided-values`.
+The single quotes keep the key itself out of the saved configuration. An assistant that offers only a sign-in page, with no place for a header, cannot connect.
 
-**A person must prove, on staging, with the MCP client the coach will use:**
+A key acts for the athlete who made it and no one else. It lasts 90 days unless the athlete picks another life, up to 366 days. An athlete can hold five live keys. No key can create, list or revoke keys, log a workout, or call the rest of the API.
 
-1. The client accepts a client ID that you type in. The function trusts only `McpClientId`, so a client that insists on registering itself cannot connect.
-2. It finds `/.well-known/oauth-protected-resource/mcp`, and Cognito's endpoints from the issuer named there. The smoke check warns if `WWW-Authenticate` was lost on the way. Clients can manage without it, but not all do.
-3. Sign-in succeeds with the `resource` parameter and all three scopes. An `invalid_request` or `invalid_scope` error in the callback means that Cognito did not match the two.
-4. It sends a PKCE challenge. Cognito supports PKCE but does not insist on it.
-5. The access token has the athlete's `sub`, `client_id` equal to `McpClientId`, the scopes above, and `aud` equal to the MCP URL.
-6. Consent. Check whether Cognito lets the athlete refuse a scope. If it does not, everyone who signs in grants all three, `sensitive` included. To offer less, remove scopes from `McpClient` in the template.
-7. The connection survives an hour, when the access token expires. Refresh lasts 30 days.
-8. Two test accounts see only their own data, and the app's own ID token gets 401 from `/mcp`.
+**Cut off a key.** The athlete revokes it in Settings, and the next request fails. Disabling or signing out the Cognito user does not stop keys, because the MCP server does not ask Cognito. Without the athlete's help, delete the items `USER#<sub>` / `MCPKEY#<id>` and `MCPKEY#<id>` / `LOOKUP` from the table. Either one is enough. The function's log names the `keyId` of each request.
 
-To cut off a coach, sign the athlete out everywhere as described under [Revoke and rotate](#revoke-and-rotate), or clear `MCP_CALLBACK_URLS`. An issued access token works for up to an hour after a global sign-out.
+**A person must prove, on staging:**
+
+1. The smoke check passes, so `/api/mcp` reaches the MCP function and not the app's API.
+2. The assistant you will use connects with a key and completes a `get_coaching_brief`.
+3. After revoking the key, its next request gets 401.
+4. Two test accounts see only their own data.
 
 ## Deploy by hand
 
@@ -179,7 +178,7 @@ scripts/deploy/app.sh staging      # build, upload, invalidate
 scripts/deploy/smoke.sh staging
 ~~~
 
-Pass `DOMAIN_NAME`, `APP_CLIENT_ID` and `MCP_CALLBACK_URLS` too if the environment sets them. Leaving one out reverts it.
+Pass `DOMAIN_NAME` and `APP_CLIENT_ID` too if the environment sets them. Leaving one out reverts it.
 
 ## Roll back
 
@@ -206,12 +205,12 @@ A version includes its environment variables. The alias now differs from the sta
 
 An item that a faulty release overwrites or deletes is otherwise gone.
 
-**Removing a stack.** Empty the bucket first, including old versions. Deleting the stack also deletes Spark's Cognito clients, but keeps the table. A new stack creates an empty table, so import the old one if you need its data. To erase data for good, turn off deletion protection and delete the table by hand.
+**Removing a stack.** Empty the bucket first, including old versions. Deleting the stack also deletes Spark's Cognito client, but keeps the table. A new stack creates an empty table, so import the old one if you need its data. To erase data for good, turn off deletion protection and delete the table by hand.
 
 ## Revoke and rotate
 
-- **One athlete.** Disable the user or run `aws cognito-idp admin-user-global-sign-out`. Both affect every application in the shared pool. This stops refreshes. An issued ID token still works until it expires, because verification is offline.
-- **Everyone.** Replace the app client: create one by hand, set `APP_CLIENT_ID` and redeploy. The old client is deleted, and every earlier token fails.
+- **One athlete.** Disable the user or run `aws cognito-idp admin-user-global-sign-out`. Both affect every application in the shared pool. This stops refreshes. An issued ID token still works until it expires, because verification is offline. **Neither stops the athlete's MCP keys**; see [Cut off a key](#mcp-for-coaches).
+- **Everyone.** Replace the app client: create one by hand, set `APP_CLIENT_ID` and redeploy. The old client is deleted, and every earlier token fails. MCP keys keep working.
 - **Signing keys.** Cognito rotates them. The function fetches an unknown key on demand.
 - **Deploy access.** Remove the role's trust policy statement. No AWS keys are stored in GitHub.
 - The functions have no secrets of their own to rotate.

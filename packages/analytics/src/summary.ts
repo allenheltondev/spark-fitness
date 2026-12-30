@@ -236,7 +236,7 @@ function bestSession(sessions: readonly DatasetSession[]): DatasetSession | unde
   return BEST_FIRST.map((status) => sessions.find((session) => session.status === status)).find(Boolean);
 }
 
-function sessionRef(session: Session): SourceRef {
+export function sessionRef(session: Session): SourceRef {
   return {
     ref: session.id,
     sessionId: session.id,

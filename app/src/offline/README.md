@@ -12,6 +12,8 @@ The athlete trains against a copy on the phone. Every change is applied there fi
 
 Works without a connection: Today, a cached workout, starting, logging, correcting, undoing, pausing, finishing and the recap. Needs one: signing in, moving or skipping a workout, the profile and progress.
 
+Block start times are recorded here, when a block is first worked, and travel with the queued cursor, finish and leave. A block's finish is the time of its last set, so a correction cannot leave it stale. Ghost benchmarks are fetched when a workout is cached, and the race is computed on the phone by `ghostRace` from `@spark/analytics`, so it runs without a connection. Unsent pauses count at once.
+
 ## Replay
 
 The queue is sent on launch, on `online`, when the app becomes visible, after each change, and after a failure at 3, 10, 30 and then every 60 seconds. It runs on every page.

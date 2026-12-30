@@ -3,9 +3,11 @@ import {
   correctResult,
   deriveSessionExceptions,
   flattenWorkout,
+  mergeBlockStarts,
   startSession,
   summarizeSession,
   type ActualSet,
+  type BlockStart,
   type ExecutionInput,
   type ExecutionState,
   type Instant,
@@ -81,8 +83,11 @@ export function fakeRemote(now: () => Date) {
       sessions.set(id, next);
       return next;
     });
-  const end = (name: string, status: 'completed' | 'abandoned') => (id: string, revision: number, operation: Operation, at: Instant = nowText()) =>
-    changeSession(name, id, revision, operation, at, (session) => ({ ...session, status, endedAt: at }));
+  const end = (name: string, status: 'completed' | 'abandoned') => (id: string, revision: number, operation: Operation, at: Instant = nowText(), starts?: BlockStart[]) =>
+    changeSession(name, id, revision, operation, [at, starts], (session) => {
+      const blockStarts = mergeBlockStarts(session.blockStarts, executions.get(id)?.blockStarts, starts);
+      return { ...session, status, endedAt: at, ...(blockStarts.length > 0 && { blockStarts }) };
+    });
   const read = <T,>(load: () => T): Promise<T> =>
     Promise.resolve().then(() => {
       script.before?.('read', '');
@@ -104,6 +109,8 @@ export function fakeRemote(now: () => Date) {
     getCalendar: (from, to) => read(() => calendar(from, to, [entry()])),
     getWorkout: () => read(() => planned()),
     getWorkoutComparables: () => read(() => ({ asOf: nowText(), sets: [] })),
+    getWorkoutGhosts: () => read(() => ({ asOf: nowText(), blocks: [] })),
+    getGhosts: () => read(() => ({ asOf: nowText(), blocks: [] })),
     getSession: (id) => read(() => viewOf(id)),
     startWorkout: () => Promise.reject(new Error('Starts go through the queue')),
     startSession: (ref, { operationId, sessionId }, { at = nowText(), snapshot }) =>
@@ -131,9 +138,9 @@ export function fakeRemote(now: () => Date) {
       })),
     setMood: (id, revision, mood, operation) =>
       changeSession('mood', id, revision, operation, mood, ({ mood: _, ...session }) => ({ ...session, ...(mood && { mood }) }), true),
-    saveExecution: (id, revision, state: ExecutionInput, { operationId }, at) =>
-      once('execution', id, operationId, revision, [state, at], () => (requireActive(id), executions.get(id)?.revision ?? 0), () => {
-        const starts = executions.get(id)?.blockStarts ?? [];
+    saveExecution: (id, revision, state: ExecutionInput, { operationId }, at, reported) =>
+      once('execution', id, operationId, revision, [state, at, reported], () => (requireActive(id), executions.get(id)?.revision ?? 0), () => {
+        const starts = mergeBlockStarts(executions.get(id)?.blockStarts, reported);
         const blockId = state.stage === 'working' ? state.position.blockId : undefined;
         const blockStarts = blockId && !starts.some((start) => start.blockId === blockId) ? [...starts, { blockId, startedAt: at }] : starts;
         const next: ExecutionState = { ...state, schemaVersion: 1, sessionId: id, revision: revision + 1, updatedAt: at, blockStarts };

@@ -77,6 +77,33 @@ describe('LineChart', () => {
     expect(onSelect).toHaveBeenLastCalledWith('b');
   });
 
+  it('keeps the latest label of a falling line clear of the dates', () => {
+    const { container } = chart({ points: [{ ...points[2]!, date: '2030-02-20' }, { ...points[0]!, date: '2030-03-06' }] });
+    const label = Number(container.querySelector('.spark-chart__label')!.getAttribute('y'));
+    const dates = Math.max(...[...container.querySelectorAll('.spark-chart__tick')].map((tick) => Number(tick.getAttribute('y'))));
+    expect(dates - label).toBeGreaterThanOrEqual(13);
+  });
+
+  it('keeps a long label of a lone point inside the plot', () => {
+    const { container } = chart({ points: [{ ...points[2]!, text: '1286.2 lb·reps/min' }], gaps: [{ date: '2030-02-20', note: 'different work' }] });
+    // 18 characters of 7.8 px each, centred, in a plot of 340 px.
+    expect(Number(container.querySelector('.spark-chart__label')!.getAttribute('x'))).toBeLessThanOrEqual(340 - 70);
+  });
+
+  it('sets noted points apart in shape, words and table, and can name another kind of figure', () => {
+    const { container } = chart({
+      kind: 'measured',
+      kindLabel: 'From logged sets',
+      noteLabel: 'Flagged, not in the trend',
+      points: [points[0]!, { ...points[1]!, note: 'flagged' }],
+    });
+    expect(screen.getByRole('button', { name: /175 lb, from logged sets, flagged$/ })).toHaveClass('spark-chart__point--noted');
+    expect(screen.getByRole('button', { name: /170 lb, from logged sets$/ })).not.toHaveClass('spark-chart__point--noted');
+    expect(screen.getByText('Flagged, not in the trend')).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /Feb 27.*175 lb, flagged/ })).toBeInTheDocument();
+    expect(container).not.toHaveTextContent('Lifted');
+  });
+
   it('gives every value with date and unit in a table, which can be shown', () => {
     const onSelect = vi.fn();
     chart({ onSelect });

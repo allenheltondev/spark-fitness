@@ -23,10 +23,12 @@ export interface StageProps {
   heading: Ref<HTMLHeadingElement>;
   celebration: Celebration | undefined;
   dispatch: (event: TrainingEvent) => void;
+  /** The race for this block, if there is anything to say about one. */
+  ghost: ReactNode;
 }
 
 /** The set to do now. "Nailed it" is always one tap away, whatever the timer says. */
-export function WorkView({ training, step, block, now, heading, celebration, dispatch, lastTime, onAdjust }: StageProps & {
+export function WorkView({ training, step, block, now, heading, celebration, dispatch, ghost, lastTime, onAdjust }: StageProps & {
   lastTime: LastTime | undefined;
   onAdjust: () => void;
 }) {
@@ -51,6 +53,7 @@ export function WorkView({ training, step, block, now, heading, celebration, dis
           <SetDots steps={steps.filter(({ movementId }) => movementId === step.movementId)} state={state} current={step.targetId} />
         </p>
       </Heading>
+      {ghost}
       {timer?.kind === 'rest' && (
         <div className="last last--rest">
           <p role="status">Rest is done. Start when you are ready.</p>

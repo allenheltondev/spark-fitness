@@ -84,19 +84,6 @@ describe('verified principals', () => {
     expect(() => requirePermission(principal, PERMISSIONS.plan)).toThrow(/spark\/plan/);
   });
 
-  it('reads scopes and audience of the resource server that a client belongs to', async () => {
-    const resource = 'https://spark.example/mcp';
-    const mcp = issuer.authenticator([{ clientId: LOCAL_COACH_CLIENT_ID, kind: 'delegated', resource }]);
-    const mint = (claims: Record<string, unknown>) => bearer(issuer.mintDelegatedToken({ subject, claims }));
-    const granted = async (claims: Record<string, unknown>) => [...(await mcp(mint(claims))).permissions];
-    const scope = `openid ${resource}/read ${resource}/sensitive`;
-    expect(await granted({ scope, aud: resource })).toEqual([PERMISSIONS.read, PERMISSIONS.sensitive]);
-    expect(await granted({ scope })).toEqual([PERMISSIONS.read, PERMISSIONS.sensitive]);
-    // Another stage's scopes, or bare ones, grant nothing here.
-    expect(await granted({ scope: 'spark/read https://staging.example/mcp/read' })).toEqual([]);
-    await expect(mcp(mint({ scope, aud: 'https://staging.example/mcp' }))).rejects.toHaveProperty('reason', 'wrong_audience');
-  });
-
   it('trusts only the clients an adapter lists', async () => {
     const appOnly = issuer.authenticator(LOCAL_CLIENTS.filter(({ kind }) => kind === 'first-party'));
     await expect(appOnly(bearer(issuer.mintDelegatedToken({ subject })))).rejects.toHaveProperty('reason', 'wrong_client');

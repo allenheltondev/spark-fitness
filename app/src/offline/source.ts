@@ -9,7 +9,7 @@ import {
   type SessionView,
   type TodayView,
 } from '@spark/domain';
-import { ApiError, type ComparableSets, type OccurrenceRef } from '../api';
+import { ApiError, type ComparableSets, type OccurrenceRef, type SessionGhosts } from '../api';
 import { isRetryable, type DataSource, type RemoteSource } from '../data';
 import { limited, TimeoutError, type OfflineEngine } from './engine';
 import { presentCalendar, presentPlanned, presentToday, rollToday } from './present';
@@ -26,6 +26,8 @@ const keyOf = {
   /** For a workout that starts without a connection. */
   comparablesFor: ({ phaseId, occurrenceId }: OccurrenceRef) => `comparables-for:${phaseId}:${occurrenceId}`,
   comparables: (sessionId: Id) => `comparables:${sessionId}`,
+  ghostsFor: ({ phaseId, occurrenceId }: OccurrenceRef) => `ghosts-for:${phaseId}:${occurrenceId}`,
+  ghosts: (sessionId: Id) => `ghosts:${sessionId}`,
 };
 
 interface Schema<T> {
@@ -33,6 +35,7 @@ interface Schema<T> {
 }
 /** Typed by the API client, which does not check them either. */
 const Comparables: Schema<ComparableSets> = { parse: (data) => data as ComparableSets };
+const Ghosts: Schema<SessionGhosts> = { parse: (data) => data as SessionGhosts };
 
 /** Any failure to get an answer. A refusal is an answer. */
 const isUnreachable = (error: unknown) =>
@@ -89,15 +92,18 @@ export function createOfflineSource(remote: RemoteSource, engine: OfflineEngine,
       const { workout } = view;
       engine.keep({ key: keyOf.workout(workout), fetchedAt: time(), data: workout });
       once(keyOf.comparablesFor(workout) + revision(workout), () => remote.getWorkoutComparables(workout));
+      once(keyOf.ghostsFor(workout) + revision(workout), () => remote.getWorkoutGhosts(workout));
     }
     if (view.kind === 'resume') {
       const { id } = view.current.session;
       once(keyOf.comparables(id), () => remote.getComparables(id));
+      once(keyOf.ghosts(id), () => remote.getGhosts(id));
     }
     const { next } = view;
     if (next) {
       once(keyOf.workout(next) + revision(next), () => remote.getWorkout(next));
       once(keyOf.comparablesFor(next) + revision(next), () => remote.getWorkoutComparables(next));
+      once(keyOf.ghostsFor(next) + revision(next), () => remote.getWorkoutGhosts(next));
     }
   }
 
@@ -124,6 +130,37 @@ export function createOfflineSource(remote: RemoteSource, engine: OfflineEngine,
     return engine.present(sessionId)!;
   }
 
+  /**
+   * What earlier sessions say about this one. A session that began without a connection uses the copy
+   * fetched for its planned workout.
+   */
+  async function aboutSession<T>(
+    id: Id,
+    of: {
+      key: (sessionId: Id) => string;
+      plannedKey: (ref: OccurrenceRef) => string;
+      load: (sessionId: Id) => Promise<T>;
+      schema: Schema<T>;
+      nothing: () => T;
+    },
+  ): Promise<T> {
+    await engine.ready();
+    const sessionId = engine.resolveId(id);
+    const source = engine.session(sessionId)?.view.session.source;
+    const planned = async () => {
+      const cached = source && (await engine.readCached(of.plannedKey(source)));
+      return cached && known(of.schema, cached.data);
+    };
+    if (engine.isLocalOnly(sessionId)) return (await planned()) ?? of.nothing();
+    try {
+      return (await read(of.key(sessionId), () => of.load(sessionId), of.schema)).data;
+    } catch (error) {
+      const fallback = isUnreachable(error) ? await planned() : undefined;
+      if (!fallback) throw error;
+      return fallback;
+    }
+  }
+
   return {
     ...remote,
 
@@ -148,23 +185,22 @@ export function createOfflineSource(remote: RemoteSource, engine: OfflineEngine,
     },
     getSession,
 
-    async getComparables(id) {
-      await engine.ready();
-      const sessionId = engine.resolveId(id);
-      const source = engine.session(sessionId)?.view.session.source;
-      const planned = async () => {
-        const cached = source && (await engine.readCached(keyOf.comparablesFor(source)));
-        return cached && Comparables.parse(cached.data);
-      };
-      if (engine.isLocalOnly(sessionId)) return (await planned()) ?? { asOf: time(), sets: [] };
-      try {
-        return (await read(keyOf.comparables(sessionId), () => remote.getComparables(sessionId), Comparables)).data;
-      } catch (error) {
-        const fallback = isUnreachable(error) ? await planned() : undefined;
-        if (!fallback) throw error;
-        return fallback;
-      }
-    },
+    getComparables: (id) =>
+      aboutSession(id, {
+        key: keyOf.comparables,
+        plannedKey: keyOf.comparablesFor,
+        load: (sessionId) => remote.getComparables(sessionId),
+        schema: Comparables,
+        nothing: () => ({ asOf: time(), sets: [] }),
+      }),
+    getGhosts: (id) =>
+      aboutSession(id, {
+        key: keyOf.ghosts,
+        plannedKey: keyOf.ghostsFor,
+        load: (sessionId) => remote.getGhosts(sessionId),
+        schema: Ghosts,
+        nothing: () => ({ asOf: time(), blocks: [] }),
+      }),
     async getRecords(id) {
       await engine.ready();
       const sessionId = engine.resolveId(id);

@@ -1,4 +1,4 @@
-import type { ActualSet, ExecutionInput, Id, Instant, Mood, SessionView, SetResult, Workout } from '@spark/domain';
+import type { ActualSet, BlockStart, ExecutionInput, Id, Instant, Mood, SessionView, SetResult, Workout } from '@spark/domain';
 
 /** What the athlete did, in the terms of the API operation that records it. */
 export type Change =
@@ -7,8 +7,10 @@ export type Change =
   | { kind: 'correct'; targetId: Id; actual: ActualSet }
   | { kind: 'skip' | 'undo'; targetId: Id }
   /** `milestone`: the first position in a block, which tells the API when the block began. Never merged into a later one. */
-  | { kind: 'execution'; state: ExecutionInput; milestone: boolean }
-  | { kind: 'pause' | 'resume' | 'complete' | 'abandon' }
+  | { kind: 'execution'; state: ExecutionInput; milestone: boolean; blockStarts?: BlockStart[] | undefined }
+  | { kind: 'pause' | 'resume' }
+  /** Fixed when queued, so that every attempt sends the same. */
+  | { kind: 'complete' | 'abandon'; blockStarts?: BlockStart[] | undefined }
   /** `before` is the mood the choice was made on. */
   | { kind: 'mood'; mood: Mood | null; before: Mood | null };
 
@@ -46,6 +48,8 @@ export interface LocalTraining {
   /** Sets with unsent changes: revision and result, with no result once undone. */
   sets: Record<Id, { revision: number; result?: SetResult | undefined }>;
   lastTargetId?: Id | undefined;
+  /** When each block was first reached, as seen here. */
+  blockStarts?: readonly BlockStart[] | undefined;
 }
 
 export interface SessionRecord {

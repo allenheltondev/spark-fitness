@@ -652,6 +652,15 @@
     --train-spark-rest: 8rem;
   }
 
+  /* Under the figures, not beside them, where it would overlap. */
+  .move {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .move__state {
+    grid-column: 2;
+  }
+
   .rest__top {
     display: contents;
   }

@@ -1,5 +1,6 @@
 import type {
   ActualSet,
+  BlockStart,
   Calendar,
   ExecutionInput,
   ExecutionState,
@@ -15,7 +16,7 @@ import type {
   TodayView,
   WorkoutExceptions,
 } from '@spark/domain';
-import type { ApiClient, ComparableSets, OccurrenceRef, SessionRecords } from '../api';
+import type { ApiClient, ComparableSets, OccurrenceRef, SessionGhosts, SessionRecords } from '../api';
 
 /** One user action. Keep both IDs for every retry of it, so that a retry cannot apply twice. */
 export interface Operation {
@@ -48,6 +49,8 @@ export interface DataSource {
   setMood(sessionId: Id, revision: number, mood: Mood | null, operation: Operation): Promise<unknown>;
   /** The last comparable performance of every set in the session. */
   getComparables(sessionId: Id): Promise<ComparableSets>;
+  /** The athlete's earlier best run of each block, to race. */
+  getGhosts(sessionId: Id): Promise<SessionGhosts>;
   getExceptions(sessionId: Id): Promise<WorkoutExceptions>;
   getRecords(sessionId: Id): Promise<SessionRecords>;
   moveWorkout(workout: PlannedWorkout, toDate: LocalDate, operation: Operation): Promise<void>;
@@ -57,13 +60,21 @@ export interface DataSource {
 /** What only the offline layer calls, because each of these has to go through its queue. `at` is when it happened. */
 export interface RemoteSource extends DataSource {
   getWorkoutComparables(ref: OccurrenceRef): Promise<ComparableSets>;
+  getWorkoutGhosts(ref: OccurrenceRef): Promise<SessionGhosts>;
   startSession(ref: OccurrenceRef, operation: Operation, start: Pick<StartSession['payload'], 'at' | 'snapshot'>): Promise<Session>;
-  finishSession(sessionId: Id, revision: number, operation: Operation, at?: Instant): Promise<Session>;
-  leaveSession(sessionId: Id, revision: number, operation: Operation, at?: Instant): Promise<Session>;
+  finishSession(sessionId: Id, revision: number, operation: Operation, at?: Instant, blockStarts?: BlockStart[]): Promise<Session>;
+  leaveSession(sessionId: Id, revision: number, operation: Operation, at?: Instant, blockStarts?: BlockStart[]): Promise<Session>;
   pauseSession(sessionId: Id, revision: number, operation: Operation, at: Instant): Promise<Session>;
   resumeSession(sessionId: Id, revision: number, operation: Operation, at: Instant): Promise<Session>;
   setMood(sessionId: Id, revision: number, mood: Mood | null, operation: Operation): Promise<Session>;
-  saveExecution(sessionId: Id, revision: number, state: ExecutionInput, operation: Operation, at: Instant): Promise<ExecutionState>;
+  saveExecution(
+    sessionId: Id,
+    revision: number,
+    state: ExecutionInput,
+    operation: Operation,
+    at: Instant,
+    blockStarts?: BlockStart[],
+  ): Promise<ExecutionState>;
   /** The target as performed, unless `actual` says otherwise. */
   logSet(set: SetRef, actual: ActualSet | undefined, operation: Operation, at: Instant): Promise<SetResult>;
   correctSet(set: SetRef, actual: ActualSet, operation: Operation): Promise<SetResult>;
@@ -83,18 +94,18 @@ export function createApiDataSource(api: ApiClient): RemoteSource {
     getWorkout: (ref) => api.getWorkout(ref),
     getSession: (sessionId) => api.getSession(sessionId),
     startWorkout: async (workout, operation) => ({ sessionId: (await startSession(workout, operation, {})).id }),
-    finishSession: (sessionId, expectedRevision, { operationId }, at) =>
-      api.completeSession(sessionId, { operationId, expectedRevision, payload: at ? { at } : {} }),
-    leaveSession: (sessionId, expectedRevision, { operationId }, at) =>
-      api.abandonSession(sessionId, { operationId, expectedRevision, payload: at ? { at } : {} }),
+    finishSession: (sessionId, expectedRevision, { operationId }, at, blockStarts) =>
+      api.completeSession(sessionId, { operationId, expectedRevision, payload: { ...(at && { at }), ...(blockStarts && { blockStarts }) } }),
+    leaveSession: (sessionId, expectedRevision, { operationId }, at, blockStarts) =>
+      api.abandonSession(sessionId, { operationId, expectedRevision, payload: { ...(at && { at }), ...(blockStarts && { blockStarts }) } }),
     pauseSession: (sessionId, expectedRevision, { operationId }, at) =>
       api.pauseSession(sessionId, { operationId, expectedRevision, payload: { at } }),
     resumeSession: (sessionId, expectedRevision, { operationId }, at) =>
       api.resumeSession(sessionId, { operationId, expectedRevision, payload: { at } }),
     setMood: (sessionId, expectedRevision, mood, { operationId }) =>
       api.annotateSession(sessionId, { operationId, expectedRevision, payload: { mood } }),
-    saveExecution: (sessionId, expectedRevision, state, { operationId }, at) =>
-      api.saveExecution(sessionId, { operationId, expectedRevision, payload: { state, at } }),
+    saveExecution: (sessionId, expectedRevision, state, { operationId }, at, blockStarts) =>
+      api.saveExecution(sessionId, { operationId, expectedRevision, payload: { state, at, ...(blockStarts && { blockStarts }) } }),
     logSet: ({ sessionId, targetId, revision }, actual, { operationId }, at) =>
       api.logSet(sessionId, targetId, { operationId, expectedRevision: revision, payload: { ...(actual && { actual }), at } }),
     correctSet: ({ sessionId, targetId, revision }, actual, { operationId }) =>
@@ -104,6 +115,8 @@ export function createApiDataSource(api: ApiClient): RemoteSource {
     undoSet: ({ sessionId, targetId, revision }, { operationId }) =>
       api.undoSet(sessionId, targetId, { operationId, expectedRevision: revision, payload: {} }),
     getWorkoutComparables: (ref) => api.getWorkoutComparables(refOf(ref)),
+    getWorkoutGhosts: (ref) => api.getWorkoutGhosts(refOf(ref)),
+    getGhosts: (sessionId) => api.getSessionGhosts(sessionId),
     getComparables: (sessionId) => api.getSessionComparables(sessionId),
     getExceptions: (sessionId) => api.getWorkoutExceptions(sessionId),
     getRecords: (sessionId) => api.getSessionRecords(sessionId),

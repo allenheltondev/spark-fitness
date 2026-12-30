@@ -1,6 +1,7 @@
+import type { TrendReport } from '@spark/analytics';
 import type { ExerciseId, Id, SessionView } from '@spark/domain';
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useApi, type ApiClient, type ExerciseProgressDetail, type ExerciseProgressRequest, type ProgressOverview } from '../api';
+import { useApi, type ApiClient, type ExerciseProgressDetail, type ExerciseProgressRequest, type ProgressOverview, type TrendsRequest } from '../api';
 import { createQueryCache } from './cache';
 import { DataContext } from './context';
 
@@ -35,6 +36,9 @@ export const useProgressOverview = (phaseId?: Id): ProgressRead<ProgressOverview
 
 export const useExerciseProgress = (exercise: ExerciseId, query: ExerciseProgressRequest): ProgressRead<ExerciseProgressDetail> =>
   useRead(`progress-exercise:${exercise}:${JSON.stringify(query)}`, (api) => api.getExerciseProgress(exercise, query));
+
+export const useTrends = (query: TrendsRequest = {}): ProgressRead<TrendReport> =>
+  useRead(`progress-trends:${JSON.stringify(query)}`, (api) => api.getTrends(query));
 
 /** The session behind a chart point, with earlier revisions so corrections can be shown. */
 export const useSourceSession = (sessionId: Id): ProgressRead<SessionView> =>

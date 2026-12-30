@@ -18,9 +18,9 @@ npm run dev -w @spark/api -- --port 8787 --seed
 curl -s -X POST localhost:8787/__dev/token -d '{"athlete":"aurora"}'   # or borealis, or any new name
 ~~~
 
-For a coach's access token, add `"permissions":["spark/read"]`. To serve `/mcp` beside these routes on the same data, run `npm run dev:all -w @spark/mcp -- --port 8787 --seed`.
+To serve `/mcp` beside these routes on the same data, run `npm run dev:all -w @spark/mcp -- --port 8787 --seed`.
 
-This is the production router over a memory table. A throwaway key pair signs the tokens, and the real verifier checks them. It binds to 127.0.0.1 and refuses `NODE_ENV=production`. `--seed` loads two athletes in the middle of a two-week phase, with eight weeks of earlier lifting. Their record IDs overlap. Aurora has a workout today; Borealis rests today and trains tomorrow. `POST /__dev/reset` restores that state around the current clock; send `{"seed":false}` to start empty. Stopping the server discards data and tokens.
+This is the production router over a memory table. A throwaway key pair signs the tokens, and the real verifier checks them. It binds to 127.0.0.1 and refuses `NODE_ENV=production`. `--seed` loads two athletes in the middle of a two-week phase, with eight weeks of earlier lifting. Their record IDs overlap. Aurora has a workout today; Borealis rests today and trains tomorrow. `POST /__dev/reset` restores that state around the current clock; send `{"seed":false}` to start empty. Stopping the server discards data and tokens. `POST /__dev/mcp-key` with `{"athlete":"aurora","scopes":["read"]}` makes an MCP key; leave out `scopes` for all three.
 
 In tests, `startDevServer` accepts `table`, `issuer`, `clock` and `logger`, and returns the ones it uses. `mount` adds another adapter's handlers on the same port.
 
@@ -44,14 +44,14 @@ In tests, `startDevServer` accepts `table`, `issuer`, `clock` and `logger`, and 
 
 ## Store rules
 
-- **The partition comes from the principal.** No method accepts one, and `keys.*` rejects IDs containing `#`.
+- **The partition comes from the principal.** No method accepts one, and the owner in an MCP key's lookup item is always the principal too. `keys.*` rejects IDs containing `#`.
 - **Revisions.** `put(record, expectedRevision)` stores `expectedRevision + 1`; 0 creates. A stale write throws `RevisionConflictError` with `currentRevision`. `append` is for immutable records, such as each revision of a set.
 - **Operations.** Wrap each client mutation in `store.withIdempotency(operationId, payload, (tx) => …)`. Queued writes, the result and the operation record commit in one transaction. Put the action name and expected revision in `payload`. The callback may run again, so keep other side effects out. One operation writes at most 99 records, and DynamoDB limits an item to 400 KB, including the stored result.
 - **Retention.** Operation records expire after 90 days. A later retry then fails on its stale revision.
 - **Pages.** 1-100 items, 25 by default. A cursor holds only a position and a digest of the athlete and query. Another athlete's cursor answers 422.
 - **Indexes.** `history` lists a record by exercise and `timeline` lists it by time. Both are eventually consistent. Only the current revision of a performed set has `history`, so corrected and undone revisions never appear.
 - **Whole ranges.** `readAll` reads every page of a range.
-- **Exports** include every record type automatically, except operation records.
+- **Exports** include every record type automatically, except operation records and MCP keys.
 
 ## Stored records
 
@@ -65,6 +65,10 @@ In tests, `startDevServer` accepts `table`, `issuer`, `clock` and `logger`, and 
 | `RESULT#<session>#<set>` | The latest revision of that set. The only one in exercise history |
 | `EXEC#<session>` | Cursor and timer |
 | `METRIC#<kind>#<observed at>` | One body measurement with all its revisions, at most 50. The key holds the current observation date and the time of day it was entered, so correcting the date moves the record |
+| `MCPKEY#<key>` | One MCP key's label, scopes, dates and last use. DynamoDB deletes it some time after it expires |
+| `MCPKEYS` | Its revision rises with every new key, so two requests at once cannot both take the last place |
+
+One item is outside the athlete's partition: `MCPKEY#<key>` / `LOOKUP` holds a key's owner and the SHA-256 of its secret. A presented key names only itself, so the verifier starts there and needs no scan. It then reads the athlete's own record, and refuses the key if either is missing. A last use is written at most every five minutes, and a failure to write it is ignored.
 
 One publish can change 98 days, because it commits as a single transaction. A moved day counts twice.
 
@@ -108,6 +112,7 @@ A failed operation is not recorded, so its ID can be sent again. When two differ
 | Save execution | The execution state, 0 at first | Yes |
 | Pause, resume, annotate, complete, abandon | The session. Each change adds one | Yes |
 | Start | Always 0 | Before anything else in that session |
+| Create an MCP key | Always 0 | No |
 
 These are safe to repeat with a new operation ID and any revision, and change nothing the second time: complete a completed session, abandon an abandoned one, pause while paused, resume while running. Undoing an undone set also changes nothing, but needs its current revision.
 
@@ -120,6 +125,8 @@ For offline work:
 - **Finished elsewhere.** Starting a finished workout answers 422 `already_finished`.
 
 Logging starts at the target and applies `actual`; an empty payload is "Nailed it". Correcting starts at the last result, or at the target if the set was skipped or undone. In `actual`, null clears a field. Effort is stored only when sent. Changing the exercise clears the load unless one is sent.
+
+`blockStarts` on save execution, complete and abandon records when each block began. The earliest time per block is kept. Unknown blocks are ignored and times are held between the session's start and now, so this bookkeeping never fails a request.
 
 Execution state never logs a set or ends a session, not even at stage `finished`. Pausing a session does not pause its timer; save the timer with `PUT /sessions/{id}/execution`.
 
@@ -143,12 +150,15 @@ The local day comes from the profile's time zone, so both need a profile. A sess
 | `PATCH /phases/{phaseId}/workouts` | plan |
 | `GET /phases/{phaseId}/workouts/{occurrenceId}` | read |
 | `GET …/{occurrenceId}/comparables?targetId&exercise` | read |
+| `GET …/{occurrenceId}/ghost` | read. The best earlier run of each block, to race |
 | `POST …/{occurrenceId}/reschedule`, `/skip`, `/substitute` | plan |
 | `GET /sessions?from&to`, `GET /sessions/{sessionId}?revisions=true` | read |
 | `GET /sessions/{sessionId}/exceptions`, `/records`, `/comparables?targetId&exercise` | read |
+| `GET /sessions/{sessionId}/ghost` | read. As above, from runs before this session |
 | `GET /exercises/{exercise}/history?from&to` | read |
 | `GET /progress?phaseId` | read |
 | `GET /progress/records?exercise` | read |
+| `GET /progress/trends?exercise&phaseId&from&to` | read. Mood also needs sensitive |
 | `GET /progress/exercises/{exercise}?phaseId&from&to&pinReps&pinLoad` | read |
 | `GET /progress/exercises/{exercise}/history?…` | read |
 | `POST /sessions`, `PATCH /sessions/{sessionId}` | plan, athlete only |
@@ -159,8 +169,11 @@ The local day comes from the profile's time zone, so both need a profile. A sess
 | `POST /targets/candidates` | read |
 | `GET /metrics?kind`, `GET /metrics/latest-body-weight?on&asOf` | read, sensitive |
 | `POST /metrics`, `PATCH /metrics/{metricId}`, `POST /metrics/{metricId}/void` | plan, sensitive, athlete only |
+| `GET /mcp-keys`, `POST /mcp-keys`, `DELETE /mcp-keys/{keyId}` | all three, athlete only |
 
-Session, history and metric lists are newest first; `order=asc` reverses them. "Athlete only" means Spark's own client: a delegated one gets 403. Without `spark/sensitive`, reads leave out notes, mood, readiness and set feedback.
+Session, history and metric lists are newest first; `order=asc` reverses them. "Athlete only" means Spark's own client: a delegated one gets 403. MCP keys are not tokens, so all of these routes answer them with 401. Without `spark/sensitive`, reads leave out notes, mood, readiness and set feedback.
+
+`POST /mcp-keys` takes `label`, `scopes` (always including `read`) and optional `days`, 90 by default and at most 366. The answer holds the key once. A retry of the same operation returns `key: null` with the key's details, because the secret is not stored; revoke it and create another. A sixth live key answers 422 `key_limit`. `DELETE` needs no body, and answers the same for a key that is already gone.
 
 `PUT /profile` replaces the whole profile. A caller without `spark/sensitive` cannot see or send goals, restrictions and preferences, and the stored ones are kept.
 
@@ -191,6 +204,4 @@ Errors are `{"error":{"code","message","requestId"}}`.
 | `spark/plan` | Changes. Logging also needs Spark's own client |
 | `spark/sensitive` | Raw records and exports, which carry notes, mood, readiness and measurements |
 
-Spark's own client sends ID tokens and holds all three. A delegated client sends access tokens and holds the Cognito scopes it was granted. The HTTP function trusts only Spark's client; the MCP function trusts only its own, with `kind: 'delegated'`.
-
-A scope is `<resource server>/<name>`. The resource server is `spark` unless the trusted client sets `resource`. The deployed MCP client sets it to the MCP URL, so its tokens carry `https://…/mcp/read` for `spark/read`, and a token with another audience is refused.
+Spark's own client sends ID tokens and holds all three. The HTTP function trusts only that client. The MCP function trusts only [MCP keys](../mcp/README.md#keys), whose scopes `read`, `plan` and `sensitive` are these permissions. What a key changes is recorded as the coach's work. `TrustedClient` also knows a `delegated` kind, for access tokens with these scopes. Nothing deployed uses it.

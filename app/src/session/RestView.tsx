@@ -10,7 +10,7 @@ import { UpNext, type StageProps } from './WorkView';
 const TITLES = { set: 'Rest', transition: 'Switch moves', round: 'Round rest', block: 'Block rest', none: 'Rest' };
 
 /** Recovery, with an optional word about the set just done. Ignoring every control here is fine. */
-export function RestView({ training, step: next, block, now, heading, celebration, dispatch, timer, record }: StageProps & { timer: Timer; record: string | undefined }) {
+export function RestView({ training, step: next, block, now, heading, celebration, dispatch, ghost, timer, record }: StageProps & { timer: Timer; record: string | undefined }) {
   const { state, steps } = training;
   const remainingMs = timerRemainingMs(timer, now);
   const last = steps.find(({ targetId }) => targetId === state.lastTargetId);
@@ -38,6 +38,7 @@ export function RestView({ training, step: next, block, now, heading, celebratio
         {/* Says what Spark shows. It is a preview, not a call to start. */}
         <span className="ring__note">{previewing ? `Next: ${ENERGY_LABELS[next.target.energy].name}` : ''}</span>
       </TimerRing>
+      {ghost}
       <div className="rest__controls">
         <Button variant="secondary" onClick={() => dispatch({ type: 'extend-rest', seconds: 15 })}>
           +15 s

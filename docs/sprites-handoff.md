@@ -77,3 +77,7 @@ E2E_PORT=5182 npm run e2e -- e2e/issue-12-sprites.spec.ts
 ```
 
 Then look at the Playground (`npm run dev -w @spark/app`, `/playground`): "Sprite clips" and "All clip frames".
+
+## Ghost racer
+
+`app/src/ghost/GhostMark.tsx` is a placeholder: a 24 × 24 line-drawn ghost in the text colour, shown about 20 px wide on the race track and beside race notes. Replace it with art that reads at that size on midnight navy and needs no motion.

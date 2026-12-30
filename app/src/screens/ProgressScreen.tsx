@@ -7,7 +7,7 @@ import { NoHistory, Overview } from '../progress/Overview';
 import { Brand } from './Brand';
 import './screens.css';
 
-const VIEWS: readonly string[] = ['estimated', 'singles', 'reps', 'load'] satisfies View[];
+const VIEWS: readonly string[] = ['estimated', 'singles', 'reps', 'load', 'trends'] satisfies View[];
 
 /** `?lift=` opens one exercise; without it, the overview. The query string keeps the place across back and reload. */
 export function ProgressScreen() {

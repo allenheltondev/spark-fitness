@@ -17,22 +17,15 @@ health=$(get -f "$api/health")
 # Also shows that API errors reach the browser unchanged.
 status=$(get -o /dev/null -w '%{http_code}' "$api/me")
 [[ "$status" == 401 ]] || fail "$api/me without a token answered $status, not 401"
-echo "$app and $api answer"
-
-mcp=$(jq -r '.[] | select(.OutputKey == "McpUrl").OutputValue' <<<"$outputs")
-if [[ -n "$mcp" ]]; then
-  metadata="$app/.well-known/oauth-protected-resource/mcp"
-  resource=$(get -f "$metadata" | jq -r .resource)
-  [[ "$resource" == "$mcp" ]] || fail "$metadata names $resource, not $mcp"
-  headers=$(get -o /dev/null -D - -X POST "$mcp" -H 'content-type: application/json' -d '{}')
-  [[ "$headers" == HTTP/*' 401'* ]] || fail "$mcp without a token did not answer 401"
-  # MCP clients can also find the metadata by its path, so a renamed header is not fatal.
-  grep -qi '^www-authenticate: Bearer .*resource_metadata=' <<<"$headers" || echo "Warning: $mcp lost its WWW-Authenticate header on the way" >&2
-  echo "$mcp answers"
-fi
+# Only the MCP function's 401 mentions its keys. The app's own routes also answer 401, from another function.
+mcp=$(output McpUrl)
+answer=$(get -w '\n%{http_code}' -X POST "$mcp" -H 'content-type: application/json' -d '{}')
+[[ "$answer" == *$'\n401' ]] || fail "$mcp without a key answered ${answer##*$'\n'}, not 401"
+[[ "$answer" == *sparkmcp_* ]] || fail "$mcp is answered by something other than the MCP server"
+echo "$app, $api and $mcp answer"
 
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "url=$app" >>"$GITHUB_OUTPUT"; fi
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   # shellcheck disable=SC2016 # Markdown code quotes, not a command.
-  printf '### Spark %s\n\n- App: %s\n- API: %s\n- Commit: `%s`\n' "$stage" "$app" "$api" "$(git rev-parse HEAD)" >>"$GITHUB_STEP_SUMMARY"
+  printf '### Spark %s\n\n- App: %s\n- API: %s\n- MCP: %s\n- Commit: `%s`\n' "$stage" "$app" "$api" "$mcp" "$(git rev-parse HEAD)" >>"$GITHUB_STEP_SUMMARY"
 fi

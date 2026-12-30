@@ -216,3 +216,9 @@
 .headline > .spark-numeral {
   flex: 1 1 8rem;
 }
+
+.trend {
+  font-size: var(--spark-type-lead);
+  font-weight: 800;
+}
+

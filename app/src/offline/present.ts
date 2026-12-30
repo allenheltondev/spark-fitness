@@ -4,6 +4,7 @@ import {
   flattenWorkout,
   isPerformed,
   localDateInZone,
+  mergeBlockStarts,
   settleTraining,
   summarizeSession,
   trainingStateOf,
@@ -12,6 +13,7 @@ import {
   type CalendarEntry,
   type Instant,
   type PlannedWorkout,
+  type Session,
   type SessionRecap,
   type SessionView,
   type SetResult,
@@ -33,7 +35,9 @@ export function trainingState(view: SessionView, training: LocalTraining | undef
     if (result) results[targetId] = result;
     else delete results[targetId];
   }
-  return settleTraining({ execution: training.execution, results, revisions, lastTargetId: training.lastTargetId }, steps);
+  const blockStarts = mergeBlockStarts(server.blockStarts, training.blockStarts);
+  const { execution, lastTargetId } = training;
+  return settleTraining({ execution, results, revisions, lastTargetId, ...(blockStarts.length > 0 && { blockStarts }) }, steps);
 }
 
 /** Two answers of the API may arrive out of order. Takes the newer version of every part. */
@@ -65,11 +69,15 @@ export function withResult(view: SessionView, result: SetResult): SessionView {
 
 /** The session as the athlete left it, whether or not the API knows yet. */
 export function presentSession({ view, training }: SessionRecord, entries: readonly Entry[]): SessionView {
-  const { results, revisions } = trainingState(view, training, flattenWorkout(view.session.prescription));
+  const { results, revisions, blockStarts } = trainingState(view, training, flattenWorkout(view.session.prescription));
   let { session } = view;
+  if (blockStarts) session = { ...session, blockStarts: [...blockStarts] };
   for (const { change, status, at } of entries) {
     if (status !== 'pending') continue;
+    // A pause counts from the tap, connected or not: timers and ghost races read it.
+    if ((change.kind === 'pause' || change.kind === 'resume') && session.status === 'active') session = withPause(session, change.kind, at);
     if ((change.kind === 'complete' || change.kind === 'abandon') && session.status === 'active') {
+      session = withPause(session, 'resume', at);
       session = { ...session, status: change.kind === 'complete' ? 'completed' : 'abandoned', endedAt: later(at, session.startedAt) };
     }
     if (change.kind === 'mood') {
@@ -81,6 +89,16 @@ export function presentSession({ view, training }: SessionRecord, entries: reado
 }
 
 const later = (a: Instant, b: Instant) => (Date.parse(a) > Date.parse(b) ? a : b);
+
+/** The API's own rules: pausing twice or resuming a running session changes nothing. */
+function withPause(session: Session, kind: 'pause' | 'resume', at: Instant): Session {
+  const pauses = session.pauses ?? [];
+  const last = pauses.at(-1);
+  const open = last !== undefined && last.endedAt === undefined;
+  if (open !== (kind === 'resume')) return session;
+  const next = open ? [...pauses.slice(0, -1), { ...last, endedAt: later(at, last.startedAt) }] : [...pauses, { startedAt: at }];
+  return { ...session, pauses: next };
+}
 
 /** The same performance, whoever recorded it and when. */
 export function sameResult(a: SetResult | null, b: SetResult | null): boolean {

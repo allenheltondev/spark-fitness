@@ -11,12 +11,18 @@ export interface ChartPoint {
   value: number;
   /** Already rounded and with its unit, such as `180 lb`. */
   text: string;
+  /** Sets this point apart, such as `flagged`. Drawn hollow and read out. */
+  note?: string | undefined;
 }
 
 export interface LineChartProps {
   /** Such as `Estimated strength`. Names the chart for screen readers. */
   title: string;
   kind: SeriesKind;
+  /** Replaces the usual words for the kind, for a figure that is neither a lift nor an estimate of one. */
+  kindLabel?: string;
+  /** Explains the hollow points in the legend. */
+  noteLabel?: string;
   /** Such as `Estimated max (lb)`. */
   axisLabel: string;
   /** Oldest first, at most one per date and session. */
@@ -68,7 +74,7 @@ export function LineChart(props: LineChartProps) {
   return <Plot key={`${title}:${kind}`} {...props} />;
 }
 
-function Plot({ title, kind, axisLabel, points, gaps = [], integer, onSelect }: LineChartProps) {
+function Plot({ title, kind, kindLabel = KIND_LABELS[kind], noteLabel, axisLabel, points, gaps = [], integer, onSelect }: LineChartProps) {
   const [ref, { width, em }] = useMetrics();
   const [active, setActive] = useState<number | null>(null);
   const [table, setTable] = useState(false);
@@ -82,7 +88,11 @@ function Plot({ title, kind, axisLabel, points, gaps = [], integer, onSelect }: 
   const left = Math.ceil(Math.max(...scale.ticks.map((tick) => String(tick).length)) * char + em * 0.6);
   const right = HIT / 2 + 4;
   const top = Math.round(em * 2.4);
-  const bottom = Math.round(em * 2);
+  // The latest label goes on the side the line does not come from. Under a low point it needs room above the dates.
+  const latest = points.at(-1)!;
+  const below = (points.at(-2)?.value ?? -Infinity) > latest.value;
+  const low = ((latest.value - scale.min) / (scale.max - scale.min)) * (height - top - em * 2) < em * 2;
+  const bottom = Math.round(em * (below && low ? 3.7 : 2));
   const plotWidth = Math.max(40, width - left - right);
   const plotHeight = height - top - bottom;
 
@@ -151,9 +161,11 @@ function Plot({ title, kind, axisLabel, points, gaps = [], integer, onSelect }: 
   };
 
   const shown = points[current]!;
-  const latest = points.at(-1)!;
-  // The label goes on the side the line does not come from.
-  const below = (points.at(-2)?.value ?? -Infinity) > latest.value;
+  // Large text can leave no room beside the axis. The readout below the plot gives the same value.
+  const labelFits = points.length === 1 || latest.text.length * char <= Math.min(width - 2, x(latest.date) + HIT / 2) - left;
+  // Centred over a lone point, but inside the plot when a gap pushes the point to one side.
+  const half = (latest.text.length * char) / 2;
+  const loneLabel = half * 2 > width ? x(latest.date) : Math.max(half, Math.min(width - half, x(latest.date)));
   const summary =
     points.length === 1
       ? `${title}: one value, ${latest.text} on ${fullDate(latest.date)}.`
@@ -168,8 +180,16 @@ function Plot({ title, kind, axisLabel, points, gaps = [], integer, onSelect }: 
             <path className="spark-chart__line" d="M0 7H28" />
             <Marker kind={kind} x={14} y={7} r={4} />
           </svg>
-          {KIND_LABELS[kind]}
+          {kindLabel}
         </span>
+        {noteLabel && points.some(({ note }) => note) && (
+          <span className="spark-chart__legend spark-chart__point--noted">
+            <svg width="14" height="14" aria-hidden="true">
+              <Marker kind={kind} x={7} y={7} r={4} />
+            </svg>
+            {noteLabel}
+          </span>
+        )}
         {gaps.length > 0 && <span className="spark-chart__legend">× No value that day; the line breaks</span>}
       </figcaption>
       <div className="spark-chart__plot" ref={ref}>
@@ -229,11 +249,11 @@ function Plot({ title, kind, axisLabel, points, gaps = [], integer, onSelect }: 
               ref={(node) => {
                 nodes.current[i] = node;
               }}
-              className="spark-chart__point"
+              className={point.note ? 'spark-chart__point spark-chart__point--noted' : 'spark-chart__point'}
               data-index={i}
               role="button"
               tabIndex={i === current ? 0 : -1}
-              aria-label={`${fullDate(point.date)}: ${point.text}, ${kind === 'estimated' ? 'estimated' : 'lifted'}${onSelect ? '. Show sets' : ''}`}
+              aria-label={`${fullDate(point.date)}: ${point.text}, ${kindLabel === KIND_LABELS[kind] ? (kind === 'estimated' ? 'estimated' : 'lifted') : kindLabel.toLowerCase()}${point.note ? `, ${point.note}` : ''}${onSelect ? '. Show sets' : ''}`}
               onFocus={() => setActive(i)}
               onKeyDown={(event) => move(event, i)}
             >
@@ -242,15 +262,17 @@ function Plot({ title, kind, axisLabel, points, gaps = [], integer, onSelect }: 
               <Marker kind={kind} x={x(point.date)} y={y(point.value)} r={i === current ? 6 : 5} />
             </g>
           ))}
-          <text
-            className="spark-chart__label"
-            aria-hidden="true"
-            x={points.length === 1 ? x(latest.date) : Math.min(width - 2, x(latest.date) + HIT / 2)}
-            y={below ? y(latest.value) + em * 1.9 : Math.max(em * 1.1, y(latest.value) - em)}
-            textAnchor={points.length === 1 ? 'middle' : 'end'}
-          >
-            {latest.text}
-          </text>
+          {labelFits && (
+            <text
+              className="spark-chart__label"
+              aria-hidden="true"
+              x={points.length === 1 ? loneLabel : Math.min(width - 2, x(latest.date) + HIT / 2)}
+              y={below ? y(latest.value) + em * 1.9 : Math.max(em * 1.1, y(latest.value) - em)}
+              textAnchor={points.length === 1 ? 'middle' : 'end'}
+            >
+              {latest.text}
+            </text>
+          )}
         </svg>
       </div>
       <p id={summaryId} className="spark-visually-hidden">
@@ -258,12 +280,15 @@ function Plot({ title, kind, axisLabel, points, gaps = [], integer, onSelect }: 
       </p>
       <p className="spark-chart__readout" aria-live="polite">
         <strong>{shown.text}</strong>
-        <span>{fullDate(shown.date)}</span>
+        <span>
+          {fullDate(shown.date)}
+          {shown.note && ` · ${shown.note}`}
+        </span>
       </p>
       <Button variant="quiet" aria-pressed={table} onClick={() => setTable(!table)}>
         {table ? 'Hide table' : 'Show as table'}
       </Button>
-      <ChartTable title={title} kind={kind} points={points} gaps={gaps} visible={table} {...(onSelect && { onSelect })} />
+      <ChartTable title={title} kindLabel={kindLabel} points={points} gaps={gaps} visible={table} {...(onSelect && { onSelect })} />
     </figure>
   );
 }
@@ -271,24 +296,25 @@ function Plot({ title, kind, axisLabel, points, gaps = [], integer, onSelect }: 
 /** Every value in text. Read by screen readers whether or not it is shown. */
 function ChartTable({
   title,
-  kind,
+  kindLabel,
   points,
   gaps,
   visible,
   onSelect,
-}: Pick<LineChartProps, 'title' | 'kind' | 'points' | 'onSelect'> & {
+}: Pick<LineChartProps, 'title' | 'points' | 'onSelect'> & {
+  kindLabel: string;
   gaps: NonNullable<LineChartProps['gaps']>;
   visible: boolean;
 }) {
   const rows = [
-    ...points.map((point) => ({ key: point.key, date: point.date, text: point.text, point: true })),
+    ...points.map((point) => ({ key: point.key, date: point.date, text: point.note ? `${point.text}, ${point.note}` : point.text, point: true })),
     ...gaps.map((gap, i) => ({ key: `gap-${i}`, date: gap.date, text: `No value: ${gap.note}`, point: false })),
   ].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   return (
     <div className={visible ? 'spark-chart__table' : 'spark-visually-hidden'}>
       <table>
         <caption>
-          {title}, {KIND_LABELS[kind].toLowerCase()}
+          {title}, {kindLabel.toLowerCase()}
         </caption>
         <thead>
           <tr>

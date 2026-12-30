@@ -44,6 +44,8 @@ export const useSession = (sessionId: string) => useQuery(`session:${sessionId}`
 /** Earlier sessions only, so the answer holds for the whole session. */
 export const useComparables = (sessionId: string) =>
   useQuery(`comparables:${sessionId}`, (source) => source.getComparables(sessionId), true);
+export const useGhosts = (sessionId: string) =>
+  useQuery(`ghosts:${sessionId}`, (source) => source.getGhosts(sessionId), true);
 /** Null reads nothing. */
 export const useRecords = (sessionId: string | null) =>
   useQuery(sessionId && `records:${sessionId}`, (source) => source.getRecords(sessionId!));

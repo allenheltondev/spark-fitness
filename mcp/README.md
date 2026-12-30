@@ -1,12 +1,12 @@
 # @spark/mcp
 
-A Streamable HTTP MCP server for one athlete's coach. It verifies each request with `@spark/api`'s authenticator and calls the same services and analytics as the HTTP API. It holds no rules or formulas of its own.
+A Streamable HTTP MCP server for one athlete's coach. It turns each request's key into its owner and calls the same services and analytics as the HTTP API. It holds no rules or formulas of its own.
 
-**Not validated:** no real MCP client has completed an OAuth sign-in against the shared rsc-core user pool. See [MCP for coaches](../docs/deployment.md#mcp-for-coaches).
+**Not validated:** no real assistant has connected to a deployed stack with a key. See [MCP for coaches](../docs/deployment.md#mcp-for-coaches).
 
 ## Tools and resource
 
-Every connection needs `spark/read`.
+Every key has `spark/read`.
 
 | Name | Permission | Use |
 |---|---|---|
@@ -23,6 +23,7 @@ Every connection needs `spark/read`.
 | `get_body_metrics` | `spark/sensitive` | Body weight or one circumference, paged, and the latest body weight |
 | `get_target_weights` | `spark/read` | A load to consider for up to 20 movements and set schemes, with evidence and review flags |
 | `evaluate_workout` | `spark/read` | Dry run of `publish_phase` or `update_workouts`, plus `diagnostics` on loads, effort, rest and time. Writes nothing |
+| `get_trends` | `spark/read` | Trends over 12 weeks: estimated strength with its backtest and any forecast, density and pace of one exercise. Mood needs `spark/sensitive` |
 | `publish_phase` | `spark/plan` | Create a phase or replace its upcoming days |
 | `update_workouts` | `spark/plan` | Replace the prescription of named upcoming days |
 | `reschedule_workout` | `spark/plan` | Move one workout |
@@ -34,8 +35,8 @@ Logging a workout or a measurement is for the athlete and has no tool.
 
 ## Behavior
 
-- **Discovery** lists only what the token may use, so an assistant doesn't plan around a tool that will fail. This is safe because every request carries its own identity. Calls check permission again: a hidden tool answers `forbidden`.
-- **Identity** comes from the token. No tool takes an athlete ID, and unknown top-level arguments are ignored. Unknown fields inside a phase, workout or profile are errors.
+- **Discovery** lists only what the key may use, so an assistant doesn't plan around a tool that will fail. This is safe because every request carries its own identity. Calls check permission again: a hidden tool answers `forbidden`.
+- **Identity** comes from the key. No tool takes an athlete ID, and unknown top-level arguments are ignored. Unknown fields inside a phase, workout or profile are errors.
 - **Results** carry `structuredContent` and the same JSON as text after a short summary, because clients differ in which one the model sees. There is no `outputSchema`.
 - **Failures** are tool results with `isError` and `structuredContent.error`: `code`, `message`, and where they apply `issues`, `currentRevision` and `remediation`. Codes: `validation_failed`, `revision_conflict`, `operation_conflict`, `not_found`, `forbidden`, `busy`, `result_too_large`, `internal`.
 - **Writes** need `expectedRevision` and `operationId`. Repeating a request returns the first result. After `revision_conflict`, reread, reconcile, and send a new `operationId`.
@@ -43,20 +44,23 @@ Logging a workout or a measurement is for the athlete and has no tool.
 - **Diagnostics** from `evaluate_workout` never affect `valid`: a plan can be publishable and still ask for a load the athlete cannot make. Address their errors too. Checks that need body weight say so to a caller without `spark/sensitive`.
 - **Metrics** are what `@spark/analytics` returns, with two additions: the limitation about private body weight, and `exclusionsOmitted` on a figure with over 20 exclusions, which keeps the newest 20.
 
+## Keys
+
+A key is `sparkmcp_<id>.<secret>`: 8 random bytes in hex, then 32 in base64url. The athlete makes it in the app under Settings, over [`/mcp-keys`](../api/README.md#routes). Spark stores a SHA-256 of the secret and compares it in constant time. No tool creates, lists or revokes keys.
+
+Keys are the only credential. Spark's own ID token is refused here: it holds every permission, and what it wrote would count as the athlete's work instead of the coach's.
+
 ## HTTP
 
 | Route | Access |
 |---|---|
-| `POST /mcp` | Bearer access token |
-| `GET /.well-known/oauth-protected-resource` and `…/mcp` | Public OAuth metadata |
+| `POST /mcp`, deployed as `/api/mcp` | `Authorization: Bearer sparkmcp_…` |
 
-There are no sessions and no streams, so `GET` and `DELETE /mcp` answer 405. Every request gets a new server and transport. A missing or bad token answers 401 with `WWW-Authenticate` and the metadata URL. A token without `spark/read` answers 403 `insufficient_scope`. Logs hold request IDs, timings, tool names and outcomes, never tokens, arguments or identity.
+There are no sessions and no streams, so `GET` and `DELETE /mcp` answer 405. Every request gets a new server and transport. A missing or bad key answers 401 with `WWW-Authenticate: Bearer`, and only the log says why. If the table cannot be read the answer is 503, so an assistant does not discard a good key. Logs hold request IDs, key IDs, timings, tool names and outcomes, never keys, arguments or identity.
 
 | Variable | Meaning |
 |---|---|
-| `TABLE_NAME`, `USER_POOL_ID` | As for the HTTP function |
-| `MCP_CLIENT_IDS` | Comma-separated delegated Cognito clients. Never Spark's own app client |
-| `MCP_RESOURCE_URL` | Public URL of `/mcp`. Also the Cognito resource server, so the scopes to request are `<this URL>/read`, `/plan` and `/sensitive` |
+| `TABLE_NAME` | As for the HTTP function |
 | `ALLOWED_ORIGINS` | Optional browser origins. Any other `Origin` is refused; clients that send none pass |
 
 ## Local development
@@ -64,12 +68,14 @@ There are no sessions and no streams, so `GET` and `DELETE /mcp` answer 405. Eve
 ```sh
 npm run dev -w @spark/mcp                                 # http://127.0.0.1:8788/mcp, seeded
 npm run dev:all -w @spark/mcp -- --port 8787 --seed       # the same server, with your own port and seed
-curl -s http://127.0.0.1:8788/__dev/token -d '{"athlete":"aurora","permissions":["spark/read"]}'
+curl -s http://127.0.0.1:8788/__dev/mcp-key -d '{"athlete":"borealis","scopes":["read"]}'
 ```
 
-One process serves the API's routes and `/mcp` from one memory table, so a set logged in the app shows up here. It keeps two synthetic athletes, `aurora` and `borealis`. `permissions` selects a coach's scopes; without it you get the app's own token, which `/mcp` refuses. `/__dev/clock` and `/__dev/reset` act on both, as [api/README.md](../api/README.md#local-server) describes. Send the token as `Authorization: Bearer …` from any MCP client that accepts a fixed header. OAuth discovery locally names a fictional pool, so signing in does not work.
+One process serves the API's routes and `/mcp` from one memory table, so a set logged in the app shows up here. It keeps two synthetic athletes, `aurora` and `borealis`. With `--seed` it prints a key for Aurora at the start. `/__dev/mcp-key` makes more; leave out `scopes` for all three. You can also run the app against it and use Settings. `/__dev/clock` and `/__dev/reset` act on both, as [api/README.md](../api/README.md#local-server) describes. A reset revokes every key.
 
-In tests, `startDevStack({ seed, now, port, … })` starts the same server and returns its `url`, `table`, `issuer` and `clock`. `createDevMcpHandler({ table, issuer, clock, logger })` returns the MCP handler alone.
+The repository's [.mcp.json](../.mcp.json) connects Claude Code to port 8787. Export the printed `SPARK_MCP_KEY` first. Set `SPARK_MCP_URL` to use another address.
+
+In tests, `startDevStack({ seed, now, port, … })` starts the same server and returns its `url`, `table`, `issuer`, `clock` and `createKey(athlete, scopes)`. `createDevMcpHandler({ table, clock, logger })` returns the MCP handler alone.
 
 ```sh
 npm test -w @spark/mcp        # the SDK's client over loopback HTTP
@@ -81,4 +87,4 @@ npm run coach -w @spark/mcp   # after editing COACH.md; a test fails until you d
 
 ## Connecting a real coach
 
-[docs/deployment.md](../docs/deployment.md#mcp-for-coaches) covers turning MCP on, what the user pool needs and what a person must still prove. After that, a coach adds the `/mcp` URL and the client ID to their MCP client, the athlete signs in and grants access, and the assistant starts with `get_coaching_brief`.
+The athlete creates a key and gives it to the assistant with the address; [docs/deployment.md](../docs/deployment.md#mcp-for-coaches) has the steps and what a person must still prove. The assistant starts with `get_coaching_brief`.

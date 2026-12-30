@@ -69,7 +69,7 @@ function dryRun(store: TenantStore): TenantStore {
   return {
     ...store,
     putItem: () => Promise.reject(new Error('A dry run writes nothing')),
-    withIdempotency: async (_operationId, _payload, run) => run({ put: discard, append: discard, delete: discard }),
+    withIdempotency: async (_operationId, _payload, run) => run({ put: discard, append: discard, delete: discard, addKeyLookup: discard, deleteKeyLookup: discard }),
   };
 }
 
