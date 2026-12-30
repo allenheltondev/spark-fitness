@@ -1,0 +1,119 @@
+{
+  "status": "available",
+  "value": {
+    "points": [
+      {
+        "sessionId": "week-4",
+        "localDate": "2026-02-23",
+        "performedAt": "2026-02-23T17:06:00.000Z",
+        "value": 185,
+        "display": {
+          "value": 185,
+          "text": "185 lb"
+        },
+        "performance": {
+          "status": "completed",
+          "load": {
+            "value": 185,
+            "unit": "lb",
+            "basis": "total"
+          },
+          "recordedLoad": {
+            "value": 185,
+            "unit": "lb",
+            "basis": "total"
+          },
+          "totalLoad": {
+            "value": 185,
+            "unit": "lb"
+          },
+          "reps": 1,
+          "durationSeconds": null,
+          "distance": null,
+          "effort": "maxed",
+          "flags": [],
+          "display": "185 lb × 1"
+        },
+        "source": {
+          "ref": "week-4/t3@1",
+          "sessionId": "week-4",
+          "localDate": "2026-02-23",
+          "targetId": "t3",
+          "resultId": "t3",
+          "revision": 1,
+          "performedAt": "2026-02-23T17:06:00.000Z"
+        }
+      }
+    ],
+    "gaps": [
+      {
+        "sessionId": "week-1",
+        "localDate": "2026-02-02",
+        "reason": "no_qualifying_set"
+      },
+      {
+        "sessionId": "week-2",
+        "localDate": "2026-02-09",
+        "reason": "no_qualifying_set"
+      },
+      {
+        "sessionId": "week-3",
+        "localDate": "2026-02-16",
+        "reason": "skipped"
+      }
+    ]
+  },
+  "display": {
+    "value": 185,
+    "text": "Latest 185 lb on 2026-02-23, 1 session"
+  },
+  "method": "best-single",
+  "methodVersion": "best-single-v1",
+  "unit": "lb",
+  "basis": "total",
+  "asOf": "2026-03-01T00:00:00.000Z",
+  "sampleSize": 1,
+  "sourceIds": [
+    {
+      "ref": "week-4/t3@1",
+      "sessionId": "week-4",
+      "localDate": "2026-02-23",
+      "targetId": "t3",
+      "resultId": "t3",
+      "revision": 1,
+      "performedAt": "2026-02-23T17:06:00.000Z"
+    }
+  ],
+  "exclusions": [
+    {
+      "reason": "skipped",
+      "detail": "The set was skipped",
+      "source": {
+        "ref": "week-3/t1@1",
+        "sessionId": "week-3",
+        "localDate": "2026-02-16",
+        "targetId": "t1",
+        "resultId": "t1",
+        "revision": 1,
+        "performedAt": "2026-02-16T17:02:00.000Z"
+      }
+    },
+    {
+      "reason": "skipped",
+      "detail": "The set was skipped",
+      "source": {
+        "ref": "week-3/t2@1",
+        "sessionId": "week-3",
+        "localDate": "2026-02-16",
+        "targetId": "t2",
+        "resultId": "t2",
+        "revision": 1,
+        "performedAt": "2026-02-16T17:04:00.000Z"
+      }
+    }
+  ],
+  "limitations": [
+    "Not compared with other variants: Paused bench press.",
+    "Only one session has data, so there is no trend."
+  ]
+}

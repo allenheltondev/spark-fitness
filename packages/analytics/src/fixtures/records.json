@@ -1,0 +1,65 @@
+[
+  {
+    "id": "bench.flat.barbell.paused|1-heaviest-load",
+    "kind": "lifted",
+    "text": "155 lb",
+    "method": "lifted-record-v1",
+    "set": "week-1/t3@1",
+    "performance": "155 lb × 5",
+    "beat": null
+  },
+  {
+    "id": "bench.flat.barbell.paused|2-load-at-reps|0005",
+    "kind": "lifted",
+    "text": "155 lb",
+    "method": "lifted-record-v1",
+    "set": "week-1/t3@1",
+    "performance": "155 lb × 5",
+    "beat": null
+  },
+  {
+    "id": "bench.flat.barbell|1-heaviest-load",
+    "kind": "lifted",
+    "text": "185 lb",
+    "method": "lifted-record-v1",
+    "set": "week-4/t3@1",
+    "performance": "185 lb × 1",
+    "beat": "week-2/t2@2 150 lb × 4"
+  },
+  {
+    "id": "bench.flat.barbell|2-load-at-reps|0001",
+    "kind": "lifted",
+    "text": "185 lb",
+    "method": "lifted-record-v1",
+    "set": "week-4/t3@1",
+    "performance": "185 lb × 1",
+    "beat": null
+  },
+  {
+    "id": "bench.flat.barbell|2-load-at-reps|0004",
+    "kind": "lifted",
+    "text": "150 lb",
+    "method": "lifted-record-v1",
+    "set": "week-2/t2@2",
+    "performance": "150 lb × 4",
+    "beat": null
+  },
+  {
+    "id": "bench.flat.barbell|2-load-at-reps|0005",
+    "kind": "lifted",
+    "text": "145 lb",
+    "method": "lifted-record-v1",
+    "set": "week-1/t1@1",
+    "performance": "145 lb × 5",
+    "beat": null
+  },
+  {
+    "id": "bench.flat.barbell|4-estimated-max",
+    "kind": "estimated",
+    "text": "170 lb",
+    "method": "epley-v1",
+    "set": "week-2/t2@2",
+    "performance": "150 lb × 4",
+    "beat": "week-1/t1@1 145 lb × 5"
+  }
+]

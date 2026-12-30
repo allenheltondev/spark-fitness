@@ -1,0 +1,265 @@
+{
+  "status": "available",
+  "value": {
+    "points": [
+      {
+        "sessionId": "week-1",
+        "localDate": "2026-02-02",
+        "performedAt": "2026-02-02T17:02:00.000Z",
+        "value": 169.16666666666666,
+        "display": {
+          "value": 169.2,
+          "text": "169.2 lb"
+        },
+        "performance": {
+          "status": "completed",
+          "load": {
+            "value": 145,
+            "unit": "lb",
+            "basis": "total"
+          },
+          "recordedLoad": {
+            "value": 145,
+            "unit": "lb",
+            "basis": "total"
+          },
+          "totalLoad": {
+            "value": 145,
+            "unit": "lb"
+          },
+          "reps": 5,
+          "durationSeconds": null,
+          "distance": null,
+          "effort": "hard",
+          "flags": [],
+          "display": "145 lb × 5"
+        },
+        "source": {
+          "ref": "week-1/t1@1",
+          "sessionId": "week-1",
+          "localDate": "2026-02-02",
+          "targetId": "t1",
+          "resultId": "t1",
+          "revision": 1,
+          "performedAt": "2026-02-02T17:02:00.000Z"
+        }
+      },
+      {
+        "sessionId": "week-2",
+        "localDate": "2026-02-09",
+        "performedAt": "2026-02-09T17:04:00.000Z",
+        "value": 170,
+        "display": {
+          "value": 170,
+          "text": "170 lb"
+        },
+        "performance": {
+          "status": "completed",
+          "load": {
+            "value": 150,
+            "unit": "lb",
+            "basis": "total"
+          },
+          "recordedLoad": {
+            "value": 150,
+            "unit": "lb",
+            "basis": "total"
+          },
+          "totalLoad": {
+            "value": 150,
+            "unit": "lb"
+          },
+          "reps": 4,
+          "durationSeconds": null,
+          "distance": null,
+          "effort": "hard",
+          "flags": [],
+          "display": "150 lb × 4"
+        },
+        "source": {
+          "ref": "week-2/t2@2",
+          "sessionId": "week-2",
+          "localDate": "2026-02-09",
+          "targetId": "t2",
+          "resultId": "t2",
+          "revision": 2,
+          "performedAt": "2026-02-09T17:04:00.000Z"
+        }
+      },
+      {
+        "sessionId": "week-4",
+        "localDate": "2026-02-23",
+        "performedAt": "2026-02-23T17:02:00.000Z",
+        "value": 169.16666666666666,
+        "display": {
+          "value": 169.2,
+          "text": "169.2 lb"
+        },
+        "performance": {
+          "status": "completed",
+          "load": {
+            "value": 145,
+            "unit": "lb",
+            "basis": "total"
+          },
+          "recordedLoad": {
+            "value": 65.77089365,
+            "unit": "kg",
+            "basis": "total"
+          },
+          "totalLoad": {
+            "value": 145,
+            "unit": "lb"
+          },
+          "reps": 5,
+          "durationSeconds": null,
+          "distance": null,
+          "effort": "hard",
+          "flags": [],
+          "display": "145 lb × 5"
+        },
+        "source": {
+          "ref": "week-4/t1@1",
+          "sessionId": "week-4",
+          "localDate": "2026-02-23",
+          "targetId": "t1",
+          "resultId": "t1",
+          "revision": 1,
+          "performedAt": "2026-02-23T17:02:00.000Z"
+        }
+      }
+    ],
+    "gaps": [
+      {
+        "sessionId": "week-3",
+        "localDate": "2026-02-16",
+        "reason": "skipped"
+      }
+    ]
+  },
+  "display": {
+    "value": 169.2,
+    "text": "Latest 169.2 lb on 2026-02-23, 3 sessions"
+  },
+  "method": "epley",
+  "methodVersion": "epley-v1",
+  "unit": "lb",
+  "basis": "total",
+  "asOf": "2026-03-01T00:00:00.000Z",
+  "sampleSize": 4,
+  "sourceIds": [
+    {
+      "ref": "week-1/t1@1",
+      "sessionId": "week-1",
+      "localDate": "2026-02-02",
+      "targetId": "t1",
+      "resultId": "t1",
+      "revision": 1,
+      "performedAt": "2026-02-02T17:02:00.000Z"
+    },
+    {
+      "ref": "week-2/t2@2",
+      "sessionId": "week-2",
+      "localDate": "2026-02-09",
+      "targetId": "t2",
+      "resultId": "t2",
+      "revision": 2,
+      "performedAt": "2026-02-09T17:04:00.000Z"
+    },
+    {
+      "ref": "week-4/t1@1",
+      "sessionId": "week-4",
+      "localDate": "2026-02-23",
+      "targetId": "t1",
+      "resultId": "t1",
+      "revision": 1,
+      "performedAt": "2026-02-23T17:02:00.000Z"
+    }
+  ],
+  "exclusions": [
+    {
+      "reason": "warmup",
+      "detail": "Warm-up set",
+      "source": {
+        "ref": "week-2/t1@1",
+        "sessionId": "week-2",
+        "localDate": "2026-02-09",
+        "targetId": "t1",
+        "resultId": "t1",
+        "revision": 1,
+        "performedAt": "2026-02-09T17:02:00.000Z"
+      }
+    },
+    {
+      "reason": "effort_unknown",
+      "detail": "Effort was not rated",
+      "source": {
+        "ref": "week-2/t3@1",
+        "sessionId": "week-2",
+        "localDate": "2026-02-09",
+        "targetId": "t3",
+        "resultId": "t3",
+        "revision": 1,
+        "performedAt": "2026-02-09T17:06:00.000Z"
+      }
+    },
+    {
+      "reason": "skipped",
+      "detail": "The set was skipped",
+      "source": {
+        "ref": "week-3/t1@1",
+        "sessionId": "week-3",
+        "localDate": "2026-02-16",
+        "targetId": "t1",
+        "resultId": "t1",
+        "revision": 1,
+        "performedAt": "2026-02-16T17:02:00.000Z"
+      }
+    },
+    {
+      "reason": "skipped",
+      "detail": "The set was skipped",
+      "source": {
+        "ref": "week-3/t2@1",
+        "sessionId": "week-3",
+        "localDate": "2026-02-16",
+        "targetId": "t2",
+        "resultId": "t2",
+        "revision": 1,
+        "performedAt": "2026-02-16T17:04:00.000Z"
+      }
+    },
+    {
+      "reason": "form_breakdown",
+      "detail": "Form broke down",
+      "source": {
+        "ref": "week-4/t2@1",
+        "sessionId": "week-4",
+        "localDate": "2026-02-23",
+        "targetId": "t2",
+        "resultId": "t2",
+        "revision": 1,
+        "performedAt": "2026-02-23T17:04:00.000Z"
+      }
+    },
+    {
+      "reason": "single",
+      "detail": "A single is a measured result, not an estimate",
+      "source": {
+        "ref": "week-4/t3@1",
+        "sessionId": "week-4",
+        "localDate": "2026-02-23",
+        "targetId": "t3",
+        "resultId": "t3",
+        "revision": 1,
+        "performedAt": "2026-02-23T17:06:00.000Z"
+      }
+    }
+  ],
+  "limitations": [
+    "An estimate from submaximal sets, not a lifted maximum.",
+    "Assumes no reps in reserve, so it can read low for sets rated Hard.",
+    "Does not predict repeated sets.",
+    "Not compared with other variants: Paused bench press."
+  ]
+}
