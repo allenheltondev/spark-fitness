@@ -84,7 +84,6 @@ An outline for one stage, not yet tested. Replace `<STAGE>`, `<ACCOUNT>`, `<REGI
 | `iam:PassRole` | The same roles, with `iam:PassedToService` set to `lambda.amazonaws.com` |
 | `iam:CreateServiceLinkedRole` | `role/aws-service-role/ops.apigateway.amazonaws.com/*` |
 | `logs:*` | `log-group:spark-<STAGE>-*` |
-| `logs:DescribeLogGroups`, `CreateLogDelivery`, `GetLogDelivery`, `UpdateLogDelivery`, `DeleteLogDelivery`, `ListLogDeliveries`, `PutResourcePolicy`, `DescribeResourcePolicies` | `*`, for API access logs |
 | `cloudfront:*` | `*`. CloudFront names resources by generated ID |
 | `cognito-idp:CreateUserPoolClient`, `DescribeUserPoolClient`, `UpdateUserPoolClient`, `DeleteUserPoolClient` | `userpool/<POOL_ID>` |
 | With MCP: `cognito-idp:CreateResourceServer`, `DescribeResourceServer`, `UpdateResourceServer`, `DeleteResourceServer` | `userpool/<POOL_ID>` |

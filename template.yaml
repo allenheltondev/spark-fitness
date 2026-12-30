@@ -106,11 +106,6 @@ Resources:
             JwtConfiguration:
               issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}
               audience: [!If [CreateAppClient, !Ref AppClient, !Ref AppClientId]]
-      AccessLogSettings:
-        DestinationArn: !GetAtt ApiLogGroup.Arn
-        # No path, query, address or identity: those can hold record IDs and cursors.
-        Format: >-
-          {"requestId":"$context.requestId","route":"$context.routeKey","status":"$context.status","ms":"$context.responseLatency"}
 
   HttpFunction:
     Type: AWS::Serverless::Function
@@ -192,13 +187,6 @@ Resources:
                 Resource: !GetAtt HttpFunctionLogGroup.Arn
 
   HttpFunctionLogGroup:
-    Type: AWS::Logs::LogGroup
-    DeletionPolicy: Delete
-    UpdateReplacePolicy: Delete
-    Properties:
-      RetentionInDays: !Ref LogRetentionDays
-
-  ApiLogGroup:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
@@ -344,10 +332,6 @@ Resources:
       StageName: $default
       AutoDeploy: true
       DefaultRouteSettings: { ThrottlingBurstLimit: 50, ThrottlingRateLimit: 20 }
-      AccessLogSettings:
-        DestinationArn: !GetAtt ApiLogGroup.Arn
-        Format: >-
-          {"requestId":"$context.requestId","route":"mcp","status":"$context.status","ms":"$context.responseLatency"}
 
   McpInvokePermission:
     Type: AWS::Lambda::Permission
