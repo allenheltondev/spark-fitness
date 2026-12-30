@@ -13,6 +13,7 @@ export type RejectionReason =
   | 'expired'
   | 'wrong_issuer'
   | 'wrong_client'
+  | 'wrong_audience'
   | 'wrong_token_use'
   | 'invalid_claims';
 
@@ -34,8 +35,12 @@ export class AuthUnavailableError extends ServiceError {
 
 export class ForbiddenError extends ServiceError {
   readonly code = 'forbidden';
-  constructor(readonly permission: Permission) {
-    super(`This request needs the ${permission} permission`);
+  constructor(readonly permission: Permission | 'athlete') {
+    super(
+      permission === 'athlete'
+        ? 'Only the athlete can log training, from the Spark app'
+        : `This request needs the ${permission} permission`,
+    );
   }
 }
 
@@ -53,6 +58,9 @@ export class RevisionConflictError extends ServiceError {
     super('The record changed since it was read');
   }
 }
+
+/** The caller's `expectedRevision` is out of date, as opposed to losing a race that a rerun can settle. */
+export class StaleRevisionError extends RevisionConflictError {}
 
 export class OperationConflictError extends ServiceError {
   readonly code = 'operation_conflict';

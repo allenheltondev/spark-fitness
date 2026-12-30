@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LoadSchema } from './load';
 
 export const ValidationIssueSchema = z.strictObject({
   /** Such as `workouts[0].blocks[1].movements[0].sets[2].restSeconds`. Empty for the payload itself. */
@@ -10,6 +11,19 @@ export const ValidationIssueSchema = z.strictObject({
   remediation: z.string(),
 });
 export type ValidationIssue = z.infer<typeof ValidationIssueSchema>;
+
+/**
+ * Coaching advice about a proposed plan. An error means the athlete cannot do the set as written. Unlike
+ * a `ValidationIssue`, it never stops a publish: the coach decides.
+ */
+export const PlanDiagnosticSchema = ValidationIssueSchema.extend({
+  severity: z.enum(['error', 'warning', 'info']),
+  /** The nearest load at or below the prescribed one that the equipment can make. */
+  suggestedLoad: LoadSchema.optional(),
+});
+export type PlanDiagnostic = z.infer<typeof PlanDiagnosticSchema>;
+
+export const hasErrors = (issues: readonly Pick<PlanDiagnostic, 'severity'>[]): boolean => issues.some(({ severity }) => severity === 'error');
 
 /** `issues` holds only warnings when `ok` is true. */
 export type ValidationResult<T> =

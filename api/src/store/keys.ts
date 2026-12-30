@@ -24,8 +24,14 @@ const revision = (value: number) => String(RevisionSchema.max(999_999).parse(val
 export const keys = {
   profile: () => key('PROFILE'),
   phase: (phaseId: Id) => key('PHASE', id(phaseId)),
-  day: (localDate: LocalDate, dayId: Id) => key('DAY', date(localDate), id(dayId)),
+  /** By effective date. The phase is part of the key because occurrence IDs are unique only within one. */
+  day: (localDate: LocalDate, phaseId: Id, occurrenceId: Id) => key('DAY', date(localDate), id(phaseId), id(occurrenceId)),
   session: (sessionId: Id) => key('SESSION', id(sessionId)),
+  /** Marks an unfinished session. Deleted when the session ends. */
+  active: (sessionId: Id) => key('ACTIVE', id(sessionId)),
+  execution: (sessionId: Id) => key('EXEC', id(sessionId)),
+  /** The latest revision of one set. `setResult` keeps every revision. */
+  currentResult: (sessionId: Id, resultId: Id) => key('RESULT', id(sessionId), id(resultId)),
   setResult: (sessionId: Id, resultId: Id, resultRevision: number) =>
     key('SET', id(sessionId), id(resultId), revision(resultRevision)),
   metric: (kind: Id, time: Instant) => key('METRIC', id(kind), instant(time)),
@@ -42,6 +48,9 @@ export const ranges = {
     to: key('DAY', date(to), END),
   }),
   sessions: () => prefix('SESSION'),
+  active: () => prefix('ACTIVE'),
+  /** The latest revision of every set in one session. */
+  sessionResults: (sessionId: Id) => prefix('RESULT', id(sessionId)),
   sets: () => prefix('SET'),
   /** Every revision of every set in one session. */
   sessionSets: (sessionId: Id) => prefix('SET', id(sessionId)),
@@ -65,6 +74,12 @@ export interface HistoryPosition {
   revision: number;
 }
 
+/** Where a session appears in the timeline. */
+export interface TimelinePosition {
+  at: Instant;
+  sessionId: Id;
+}
+
 export const partitionOf = (subject: Id) => `USER#${id(subject)}`;
 
 export const historyPartition = (partition: string, exercise: ExerciseId) =>
@@ -74,6 +89,10 @@ export const historyPartition = (partition: string, exercise: ExerciseId) =>
 export const historySort = (position: HistoryPosition) =>
   key(instant(position.at), id(position.sessionId), id(position.resultId), revision(position.revision));
 
+export const timelinePartition = (partition: string) => `${partition}#SESSIONS`;
+export const timelineSort = (position: TimelinePosition) => key(instant(position.at), id(position.sessionId));
+
+/** Bounds for both indexes. */
 export const historyRange = (from?: Instant, to?: Instant): KeyRange => ({
   from: (from ? instant(from) : ' ') as SortKey,
   to: `${to ? instant(to) : ''}${END}` as SortKey,

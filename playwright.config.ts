@@ -5,6 +5,8 @@ const baseURL = `http://127.0.0.1:${port}`;
 const isCI = Boolean(process.env.CI);
 
 export default defineConfig({
+  // Several specs start their own API and app servers on ports derived from E2E_PORT.
+  workers: 1,
   testDir: 'e2e',
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,

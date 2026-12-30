@@ -3,7 +3,7 @@ import { EXERCISES_BY_ID } from './catalog';
 import type { Exercise, ExerciseId, ExerciseLookup } from './exercise';
 import type { Load } from './load';
 import { PhaseDraftSchema, PhaseSchema, phaseEndDate, phaseWeekNumber } from './phase';
-import type { Phase, PhaseDraft } from './phase';
+import type { Phase, PhaseDraft, Substitution } from './phase';
 import { SessionRecordSchema } from './session';
 import type { SessionRecord, SetResult } from './session';
 import { localDateInZone } from './time';
@@ -216,7 +216,8 @@ function checkPhase(check: Checker, phase: PhaseDraft) {
         "Reference an ID from the phase's schedule",
       );
     }
-    const key = `${exception.type}:${exception.occurrenceId}`;
+    const substitution = exception.type === 'substituted' ? exception : undefined;
+    const key = `${exception.type}:${exception.occurrenceId}:${substitution?.movementId ?? ''}`;
     if (exceptionKeys.has(key)) {
       check.error(
         path,
@@ -234,6 +235,13 @@ function checkPhase(check: Checker, phase: PhaseDraft) {
         'Confirm the date with the athlete',
       );
     }
+  });
+
+  phase.exceptions.forEach((exception, i) => {
+    if (exception.type !== 'substituted') return;
+    const occurrence = phase.schedule.find(({ id }) => id === exception.occurrenceId);
+    const workout = occurrence && workouts.get(occurrence.workoutId);
+    if (workout) checkSubstitution(check, workout, exception, ['exceptions', i]);
   });
 
   phase.recoveryDays.forEach((date, i) => requireInPhase(date, ['recoveryDays', i]));
@@ -265,6 +273,45 @@ function checkPhase(check: Checker, phase: PhaseDraft) {
       );
     }
   });
+}
+
+function checkSubstitution(
+  check: Checker,
+  workout: Workout,
+  { movementId, from, to, load }: Pick<Substitution, 'movementId' | 'from' | 'to' | 'load'>,
+  path: Path,
+) {
+  const movement = workout.blocks.flatMap((block): Movement[] => block.movements).find(({ id }) => id === movementId);
+  if (!movement) {
+    check.error([...path, 'movementId'], 'unknown_movement', `The workout has no movement "${movementId}"`, 'Use a movement ID from the workout');
+    return;
+  }
+  if (movement.exercise !== from) {
+    check.error([...path, 'from'], 'exercise_mismatch', `The movement is ${movement.exercise}`, `Use "${movement.exercise}"`);
+  }
+  const exercise = check.exercise(to, [...path, 'to']);
+  if (!exercise) return;
+  if (load) check.basis(exercise, load, [...path, 'load', 'basis']);
+  const kinds = new Set(movement.sets.map((target) => targetMeasure(target).kind));
+  for (const kind of kinds) {
+    if (!exercise.measures.includes(kind)) {
+      check.error([...path, 'to'], 'unsupported_measure', `${to} is not measured by ${kind}`, `Choose an exercise measured by ${kind}`);
+    }
+  }
+  if (!movement.substitutions?.includes(to)) {
+    check.warn([...path, 'to'], 'unlisted_substitution', `${to} is not a listed substitution for ${movement.exercise}`, 'Confirm that it suits the athlete');
+  }
+}
+
+/** Issues in one proposed swap, with paths relative to it. */
+export function validateSubstitution(
+  workout: Workout,
+  substitution: Pick<Substitution, 'movementId' | 'from' | 'to' | 'load'>,
+  context: ValidationContext = {},
+): ValidationIssue[] {
+  const check = new Checker(context.exercises ?? EXERCISES_BY_ID);
+  checkSubstitution(check, workout, substitution, []);
+  return check.issues;
 }
 
 function findTarget(workout: Workout, targetId: string): { movement: Movement; target: SetTarget } | undefined {

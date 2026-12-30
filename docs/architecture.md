@@ -6,7 +6,7 @@ React/Vite PWA on S3 and CloudFront → API Gateway → Lambda services → Dyna
 
 Use @readysetcloud/ui/auth with Spark's app client in the shared Cognito pool. Verify credentials and intended audience or client, issuer, expiry and token use before resolving sub. MCP needs delegated authorization mapped to that same subject and separate read, planning and sensitive-data permissions. A supplied athlete ID never selects a partition. Validate the chosen client's authorization flow in a proof of concept.
 
-Partition by USER#<sub>. Sort by PROFILE, PHASE#<id>, DAY#<local-date>#<id>, SESSION#<id>, SET#<session>#<id>#<revision> and METRIC#<kind>#<time>. Exercise history index uses user plus exercise variant and time plus set ID. Scope cursors and idempotency records to the principal. Keep raw observations and rebuild derived views after corrections. Bound page sizes. Avoid tokens and sensitive fields in logs.
+Partition by USER#<sub>. Sort by PROFILE, PHASE#<id>, DAY#<local-date>#<phase>#<occurrence>, SESSION#<id>, SET#<session>#<id>#<revision> and METRIC#<kind>#<time>. Each DAY holds its own copy of the workout, so PHASE stays small. RESULT, ACTIVE and EXEC hold the current set results, unfinished sessions and execution state; see [api/README.md](../api/README.md#stored-records). Exercise history index uses user plus exercise variant and time plus set ID, and holds current results only. The same index lists sessions by start time. Scope cursors and idempotency records to the principal. Keep raw observations and rebuild derived views after corrections. Bound page sizes. Avoid tokens and sensitive fields in logs.
 
 ## Contracts
 
@@ -16,7 +16,7 @@ Version payloads. Use stable IDs, UTC instants, local calendar dates and IANA zo
 {"schemaVersion":1,"id":"s3","exercise":"bench.flat.barbell","load":{"value":100,"unit":"lb","basis":"total"},"reps":5,"restSeconds":120,"targetRpe":8,"energy":"determined"}
 ~~~
 
-- Phase holds start date, duration, weekly emphasis, schedule, revision and exceptions. One occurrence can move independently.
+- Phase holds start date, duration, weekly emphasis, schedule, revision and exceptions. One occurrence can move independently. Republishing keeps started days, past days and the athlete's own changes.
 - Workout holds ordered blocks with solo, superset or circuit type, rounds, movement order and transition or round rest. Targets can vary by set. Support reps, duration or distance, plus explicit equipment and substitutions.
 - Session snapshots the prescription at start. Each result links target ID, actual movement, load, reps or elapsed time, completion status, optional effort and feedback. Corrections supersede prior results. Keep readiness and mood optional.
 - Session state tracks block, round, movement, set, timer deadline and paused remainder. Persist each transition locally. Use absolute deadlines, recompute on resume and avoid auto-crediting work. Queue mutations by subject with operation IDs. A retry returns the same result. Surface conflicting revisions without silent overwrite. Clear private state on sign-out after handling unsynced changes.

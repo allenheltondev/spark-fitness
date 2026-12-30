@@ -2,7 +2,7 @@ import { validateSchema } from '@spark/domain';
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import type { z } from 'zod';
 import type { Authenticate } from '../auth/authenticator';
-import { requirePermission, type Permission, type Principal } from '../auth/principal';
+import { actorOf, requirePermission, type Permission, type Principal } from '../auth/principal';
 import {
   AuthUnavailableError,
   ForbiddenError,
@@ -16,6 +16,7 @@ import {
   ValidationFailedError,
 } from '../errors';
 import type { Logger } from '../log';
+import type { ServiceContext } from '../services/operations';
 import type { Table } from '../store/table';
 import { createTenantStore, type PageOptions, type TenantStore } from '../store/tenantStore';
 
@@ -30,6 +31,8 @@ export interface RequestContext {
   params: Readonly<Record<string, string>>;
   query: Readonly<Record<string, string | undefined>>;
   now: Date;
+  /** Time and actor for services that change data. */
+  service: ServiceContext;
   /** Parsed JSON body, checked against the schema. Failures answer 422 with field paths. */
   body: <S extends z.ZodType>(schema: S) => z.output<S>;
   /** `limit`, `cursor` and `order=desc` from the query string. */
@@ -47,7 +50,12 @@ interface RouteBase {
   path: string;
 }
 export type Route =
-  | (RouteBase & { permissions: readonly [Permission, ...Permission[]]; handle(context: RequestContext): Promise<JsonResult> })
+  | (RouteBase & {
+      permissions: readonly [Permission, ...Permission[]];
+      /** Training logs come from the athlete, so a delegated client gets 403 whatever its permissions. */
+      athleteOnly?: true;
+      handle(context: RequestContext): Promise<JsonResult>;
+    })
   | (RouteBase & { public: true; handle(): Promise<JsonResult> });
 
 export interface RouterOptions {
@@ -95,13 +103,17 @@ export function createRouter(options: RouterOptions): HttpHandler {
     const { route, params } = match;
     if ('public' in route) throw new NotFoundError();
     for (const permission of route.permissions) requirePermission(principal, permission);
+    const actor = actorOf(principal);
+    if (route.athleteOnly && actor !== 'athlete') throw new ForbiddenError('athlete');
     const query = event.queryStringParameters ?? {};
+    const time = now();
     const result = await route.handle({
       principal,
       store: createTenantStore(options.table, principal, { now }),
       params,
       query,
-      now: now(),
+      now: time,
+      service: { now: time, actor },
       body: (schema) => parseBody(event, schema),
       page: () => parsePage(query),
     });
@@ -221,7 +233,10 @@ function failure(error: unknown, requestId: string): APIGatewayProxyStructuredRe
   );
 }
 
-/** API Gateway answers CORS itself when deployed and replaces these. They serve the local server. */
+/**
+ * For the local server, where the app runs on another port. Deployed, the app and API share an origin
+ * behind CloudFront, no route answers a preflight and `isAllowedOrigin` matches no site.
+ */
 function corsHeaders(origin: string | undefined, isAllowed: RouterOptions['isAllowedOrigin']): Record<string, string> {
   if (!origin || !isAllowed(origin)) return { vary: 'origin' };
   return {

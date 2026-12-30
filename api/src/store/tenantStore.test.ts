@@ -2,13 +2,12 @@ import { AthleteProfileSchema, fixtures, PhaseSchema, SetResultSchema } from '@s
 import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createLocalIssuer } from '../auth/localIssuer';
-import { seedAthlete } from '../dev/seed';
 import { OperationConflictError, RevisionConflictError } from '../errors';
 import { keys, ranges } from './keys';
 import { createMemoryTable } from './memoryTable';
 import type { Table } from './table';
 import { createTenantStore, MAX_PAGE_SIZE, type Page, type PageOptions, type TenantStore } from './tenantStore';
-import { createStubbedDynamoTable } from './testing';
+import { createStubbedDynamoTable, seedRaw } from './testing';
 
 const { ATHLETE_AURORA: A, ATHLETE_BOREALIS: B } = fixtures;
 const issuer = createLocalIssuer();
@@ -39,8 +38,8 @@ describe.each([
     table = createTable();
     a = createTenantStore(table, await principalFor(A.subject));
     b = createTenantStore(table, await principalFor(B.subject));
-    await seedAthlete(a, A);
-    await seedAthlete(b, B);
+    await seedRaw(a, A);
+    await seedRaw(b, B);
   });
 
   it('reads only the caller’s record when IDs overlap', async () => {
@@ -205,15 +204,15 @@ describe('keys', () => {
   it('refuses IDs that could reach another key', () => {
     expect(() => keys.phase('a#b')).toThrow();
     expect(() => keys.setResult('s', '', 1)).toThrow();
-    expect(() => keys.day('2026-13-01', 'day-1')).toThrow();
+    expect(() => keys.day('2026-13-01', 'phase-1', 'day-1')).toThrow();
   });
 
   it('sorts revisions numerically and keeps days inside inclusive bounds', () => {
     expect(keys.setResult('s', 'a', 10) > keys.setResult('s', 'a', 9)).toBe(true);
     const { from, to } = ranges.daysBetween('2026-01-05', '2026-01-07');
     const inside = (key: string) => key >= from && key <= to;
-    expect([keys.day('2026-01-05', 'x'), keys.day('2026-01-07', 'zz')].every(inside)).toBe(true);
-    expect([keys.day('2026-01-04', 'x'), keys.day('2026-01-08', 'a')].some(inside)).toBe(false);
+    expect([keys.day('2026-01-05', 'x', 'day-1'), keys.day('2026-01-07', 'zz', 'day-1')].every(inside)).toBe(true);
+    expect([keys.day('2026-01-04', 'x', 'day-1'), keys.day('2026-01-08', 'a', 'day-1')].some(inside)).toBe(false);
     // One session ID being the start of another must not mix their sets.
     const sets = ranges.sessionSets('session-1');
     expect(keys.setResult('session-10', 'a', 1) <= sets.to && keys.setResult('session-10', 'a', 1) >= sets.from).toBe(false);

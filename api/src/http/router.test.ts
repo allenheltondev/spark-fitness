@@ -1,8 +1,9 @@
 import { AthleteProfileSchema, fixtures } from '@spark/domain';
+import type { Phase } from '@spark/domain';
 import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createLocalIssuer } from '../auth/localIssuer';
-import { PERMISSIONS } from '../auth/principal';
+import { PERMISSIONS, type Permission } from '../auth/principal';
 import { seedAthlete } from '../dev/seed';
 import { createLogger } from '../log';
 import { createMemoryTable } from '../store/memoryTable';
@@ -17,6 +18,9 @@ const issuer = createLocalIssuer();
 const authenticate = issuer.authenticator();
 const tokenA = issuer.mintAppToken({ subject: A.subject });
 const tokenB = issuer.mintAppToken({ subject: B.subject });
+
+/** Workouts are stored with their days. */
+const headerOf = ({ workouts: _, ...header }: Phase) => header;
 
 let table: Table;
 let router: HttpHandler;
@@ -128,10 +132,10 @@ describe('isolation', () => {
   it('exports and lists only the caller’s records', async () => {
     const a = (await call('GET', '/export', { token: tokenA })).body as unknown as { records: { data: unknown }[] };
     const b = (await call('GET', '/export', { token: tokenB })).body as unknown as { records: { data: unknown }[] };
-    expect(a.records.map(({ data }) => data)).toEqual(expect.arrayContaining([A.phase, ...A.record.results]));
-    expect(b.records.map(({ data }) => data)).toEqual(expect.arrayContaining([B.phase, ...B.record.results]));
+    expect(a.records.map(({ data }) => data)).toEqual(expect.arrayContaining([headerOf(A.phase), ...A.record.results]));
+    expect(b.records.map(({ data }) => data)).toEqual(expect.arrayContaining([headerOf(B.phase), ...B.record.results]));
     expect(a.records).toHaveLength(b.records.length);
-    expect((await call('GET', '/records/phase', { token: tokenB })).body).toMatchObject({ items: [{ data: B.phase }] });
+    expect((await call('GET', '/records/phase', { token: tokenB })).body).toMatchObject({ items: [{ data: headerOf(B.phase) }] });
   });
 
   it('refuses another athlete’s cursor and pages that are too large', async () => {
@@ -186,6 +190,93 @@ describe('profile updates', () => {
     const response = await put(tokenA, 'op-1', 1, { ...input, timeZone: 'Mars/Olympus' });
     expect(response.status).toBe(422);
     expect(response.body.error.issues).toMatchObject([{ path: 'payload.timeZone', severity: 'error' }]);
+  });
+});
+
+describe('plan and session routes', () => {
+  const NEW = 'synthetic-sub-newcomer';
+  const token = issuer.mintAppToken({ subject: NEW });
+  const { revision: _, ...draft } = A.phase;
+  let operation = 0;
+  const send = (method: string, path: string, expectedRevision: number, payload: unknown, as = token) =>
+    call(method, path, { token: as, body: { operationId: `op-${++operation}`, expectedRevision, payload } });
+  const get = (path: string, query: Record<string, string> = {}, as = token) => call('GET', path, { token: as, query });
+
+  beforeEach(async () => {
+    await put(token, 'profile', 0, { ...input, timeZone: 'America/Chicago' });
+  });
+
+  it('runs a plan from dry run to records', async () => {
+    expect((await call('POST', '/phases/evaluate', { token, body: { payload: draft } })).body).toMatchObject({ valid: true, currentRevision: 0 });
+    expect((await get('/phases/phase-1')).status).toBe(404);
+    expect((await send('PUT', '/phases/phase-1', 0, draft)).body).toMatchObject({ phaseId: 'phase-1', revision: 1 });
+    expect((await get('/phases')).body.items).toHaveLength(1);
+    const move = await send('POST', '/phases/phase-1/workouts/day-6/reschedule', 1, { toDate: '2026-01-20' });
+    expect(move.body).toMatchObject({ workout: { date: '2026-01-20', phaseRevision: 2 }, issues: [{ code: 'date_outside_phase' }] });
+    expect((await get('/today')).body).toMatchObject({ kind: 'workout', workout: { occurrenceId: 'day-6' } });
+    expect((await get('/workouts', { date: '2026-01-20' })).body.items).toHaveLength(1);
+    expect((await get('/calendar', { from: '2026-01-16', to: '2026-01-20' })).body.days).toHaveLength(5);
+
+    const start = { sessionId: 'session-1', phaseId: 'phase-1', occurrenceId: 'day-6' };
+    expect((await send('POST', '/sessions', 0, start)).body).toMatchObject({ created: true, session: { status: 'active' } });
+    expect((await send('PUT', '/sessions/session-1/sets/bench-1', 0, {})).body).toMatchObject({ reps: 5, revision: 1 });
+    expect((await send('PATCH', '/sessions/session-1/sets/bench-1', 1, { actual: { reps: 4 } })).body).toMatchObject({ reps: 4, revision: 2 });
+    expect((await send('POST', '/sessions/session-1/sets/bench-2/skip', 0, {})).body).toMatchObject({ status: 'skipped' });
+    expect((await send('POST', '/sessions/session-1/sets/bench-2/undo', 1, {})).body).toMatchObject({ status: 'voided' });
+    const position = { blockId: 'bench-block', round: 2, movementId: 'bench', targetId: 'bench-2' };
+    expect((await send('PUT', '/sessions/session-1/execution', 0, { state: { stage: 'working', position } })).body).toMatchObject({ position });
+    expect((await send('POST', '/sessions/session-1/pause', 1, {})).body).toMatchObject({ revision: 2 });
+    expect((await send('POST', '/sessions/session-1/resume', 2, {})).body).toMatchObject({ revision: 3 });
+    expect((await send('PATCH', '/sessions/session-1', 3, { notes: 'Fine' })).body).toMatchObject({ revision: 4 });
+    expect((await send('POST', '/sessions/session-1/complete', 4, {})).body).toMatchObject({ status: 'completed' });
+    expect((await send('POST', '/sessions/session-1/abandon', 5, {})).status).toBe(422);
+
+    expect((await get('/sessions')).body.items).toMatchObject([{ id: 'session-1', status: 'completed' }]);
+    expect((await get('/sessions/session-1', { revisions: 'true' })).body.revisions).toHaveLength(4);
+    expect((await get('/sessions/session-1/exceptions')).body.exceptions).toHaveLength(1);
+    expect((await get('/sessions/session-1/comparables', { targetId: 'bench-1' })).body).toMatchObject({ sets: [{ comparable: { status: 'insufficient' } }] });
+    expect((await get('/phases/phase-1/workouts/day-4/comparables', { targetId: 'bench-1' })).body).toMatchObject({ sets: [{ comparable: { status: 'available' } }] });
+    expect((await get('/sessions/session-1/records')).body).toMatchObject({ sessionId: 'session-1' });
+    expect((await get('/exercises/bench.flat.barbell/history')).body.items).toMatchObject([{ reps: 4 }]);
+    // The seeded athletes have the same phase and session IDs, and none of this.
+    expect((await get('/sessions/session-1', {}, tokenA)).body).toMatchObject({ session: { localDate: A.record.session.localDate } });
+    expect((await get('/phases/phase-1', {}, tokenB)).body).toEqual(B.phase);
+  });
+
+  it('reports conflicts and invalid input with the documented bodies', async () => {
+    await send('PUT', '/phases/phase-1', 0, draft);
+    const stale = await send('PUT', '/phases/phase-1', 0, draft);
+    expect(stale).toMatchObject({ status: 409, body: { error: { code: 'revision_conflict', currentRevision: 1 } } });
+    const broken = await send('PUT', '/phases/phase-1', 1, { ...draft, startDate: 'soon' });
+    expect(broken).toMatchObject({ status: 422, body: { error: { issues: [{ path: 'startDate' }] } } });
+    expect((await send('PUT', '/phases/other', 1, draft)).body.error.issues).toMatchObject([{ path: 'id' }]);
+    expect((await get('/calendar', { from: 'x', to: '2026-01-20' })).body.error.issues?.[0]?.path).toBe('from');
+    expect((await get('/workouts')).status).toBe(422);
+    expect((await get('/phases/a%23b')).body.error.issues?.[0]?.path).toBe('phaseId');
+    expect((await get('/sessions/nope')).status).toBe(404);
+    expect((await get('/sessions', { limit: '0' })).status).toBe(422);
+    expect((await get('/exercises/bench/history')).status).toBe(422);
+    const extra = await send('PUT', '/sessions/session-1/sets/bench-1', 0, { effort: 'hard' }, tokenA);
+    expect(extra.body.error.issues).toMatchObject([{ path: 'payload.effort' }]);
+  });
+
+  it('lets a delegated coach plan but never log', async () => {
+    const coach = (...permissions: Permission[]) => issuer.mintDelegatedToken({ subject: A.subject, permissions });
+    const reader = coach(PERMISSIONS.read);
+    const planner = coach(PERMISSIONS.read, PERMISSIONS.plan);
+    for (const path of ['/today', '/phases', '/phases/phase-1', '/sessions', '/sessions/session-1', '/sessions/session-1/exceptions']) {
+      expect((await get(path, {}, reader)).status, path).toBe(200);
+      expect((await get(path, {}, coach(PERMISSIONS.plan))).status, path).toBe(403);
+    }
+    expect((await call('POST', '/phases/evaluate', { token: reader, body: { payload: draft } })).status).toBe(200);
+    const move = ['POST', '/phases/phase-1/workouts/day-6/reschedule', 1, { toDate: '2026-01-21' }] as const;
+    expect((await send(...move, reader)).status).toBe(403);
+    expect((await send(...move, planner)).body).toMatchObject({ workout: { exceptions: [{ by: 'coach' }] } });
+    for (const { method, path } of routes.filter((route) => 'athleteOnly' in route)) {
+      const response = await send(method, path, 0, {}, planner);
+      expect(response, path).toMatchObject({ status: 403, body: { error: { code: 'forbidden' } } });
+    }
+    expect(routes.filter((route) => 'athleteOnly' in route)).toHaveLength(14); // Eleven session writes and three measurement writes.
   });
 });
 

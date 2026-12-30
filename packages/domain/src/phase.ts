@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ExerciseIdSchema } from './exercise';
+import { LoadSchema } from './load';
 import {
   IdSchema,
   InstantSchema,
@@ -27,17 +28,34 @@ export type PhaseWeek = z.infer<typeof PhaseWeekSchema>;
 export const OccurrenceSchema = z.strictObject({ id: IdSchema, workoutId: IdSchema, date: LocalDateSchema });
 export type Occurrence = z.infer<typeof OccurrenceSchema>;
 
+/** Who asked for a change. Republishing keeps the athlete's changes and replaces the coach's. */
+export const ActorSchema = z.enum(['athlete', 'coach']);
+export type Actor = z.infer<typeof ActorSchema>;
+
 const exceptionBase = {
   occurrenceId: IdSchema,
+  by: ActorSchema.optional().describe('Set by the server from verified credentials'),
   reason: NoteSchema.optional(),
   recordedAt: InstantSchema.optional(),
 };
-/** At most one of each type per occurrence: a workout can be moved and then skipped. */
+/**
+ * At most one move and one skip per occurrence, and one substitution per movement. The prescribed
+ * workout keeps its original movement; `applySubstitutions` gives the version to perform.
+ */
 export const ScheduleExceptionSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...exceptionBase, type: z.literal('moved'), toDate: LocalDateSchema }),
   z.strictObject({ ...exceptionBase, type: z.literal('skipped') }),
+  z.strictObject({
+    ...exceptionBase,
+    type: z.literal('substituted'),
+    movementId: IdSchema,
+    from: ExerciseIdSchema.describe('The prescribed exercise'),
+    to: ExerciseIdSchema,
+    load: LoadSchema.optional().describe('For every set. Omit when the athlete picks the load'),
+  }),
 ]);
 export type ScheduleException = z.infer<typeof ScheduleExceptionSchema>;
+export type Substitution = Extract<ScheduleException, { type: 'substituted' }>;
 
 export const BenchmarkSchema = z.strictObject({
   id: IdSchema,

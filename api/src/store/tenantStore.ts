@@ -9,9 +9,12 @@ import {
   historyPartition,
   historyRange,
   historySort,
+  timelinePartition,
+  timelineSort,
   keys,
   partitionOf,
   type HistoryPosition,
+  type TimelinePosition,
   type KeyRange,
   type SortKey,
 } from './keys';
@@ -26,6 +29,7 @@ import {
 
 export const DEFAULT_PAGE_SIZE = 25;
 export const MAX_PAGE_SIZE = 100;
+const SCAN_PAGE_SIZE = 500;
 /** Long enough for a phone to come back online. After it, stale revisions still stop a double write. */
 export const OPERATION_TTL_DAYS = 90;
 
@@ -43,6 +47,8 @@ export interface NewRecord<T = unknown> {
   data: T;
   /** Adds the record to exercise history. */
   history?: HistoryPosition;
+  /** Adds the record to the session timeline. A record can be in one index only. */
+  timeline?: TimelinePosition;
 }
 
 export interface PageOptions {
@@ -83,9 +89,16 @@ export interface TenantStore {
   putItem(record: NewRecord, expectedRevision: number): Promise<void>;
   /** Pages through `ranges.*`. */
   queryByPrefix<S extends z.ZodType>(range: KeyRange, schema: S, options?: PageOptions): Promise<Page<z.output<S>>>;
-  /** All set revisions of one exercise variant by performance time. Eventually consistent. */
+  /** Every record in a range, read page by page. For ranges bounded by one athlete's training. */
+  readAll<S extends z.ZodType>(range: KeyRange, schema: S): Promise<StoredRecord<z.output<S>>[]>;
+  /** Records with a `history` position for one exercise variant, by performance time. Eventually consistent. */
   queryHistory<S extends z.ZodType>(
     exercise: ExerciseId,
+    schema: S,
+    options?: PageOptions & { from?: Instant; to?: Instant },
+  ): Promise<Page<z.output<S>>>;
+  /** Records with a `timeline` position. Eventually consistent. */
+  queryTimeline<S extends z.ZodType>(
     schema: S,
     options?: PageOptions & { from?: Instant; to?: Instant },
   ): Promise<Page<z.output<S>>>;
@@ -144,6 +157,18 @@ export function createTenantStore(
     };
   }
 
+  async function scan<S extends z.ZodType>(range: KeyRange, schema: S): Promise<StoredRecord<z.output<S>>[]> {
+    const records: StoredRecord<z.output<S>>[] = [];
+    let after: TableQuery['after'];
+    for (;;) {
+      const { items, more } = await table.query({ pk, ...range, limit: SCAN_PAGE_SIZE, ...(after && { after }) });
+      records.push(...items.map((item) => toRecord(item, schema)));
+      const last = items.at(-1);
+      if (!more || !last) return records;
+      after = { sk: last.sk };
+    }
+  }
+
   const store: TenantStore = {
     async getItem(key, schema) {
       const item = await table.get({ pk, sk: key });
@@ -158,6 +183,11 @@ export function createTenantStore(
 
     queryHistory: (exercise, schema, { from, to, ...options } = {}) =>
       page({ index: 'gsi1', pk: historyPartition(pk, exercise), ...historyRange(from, to) }, schema, options),
+
+    readAll: scan,
+
+    queryTimeline: (schema, { from, to, ...options } = {}) =>
+      page({ index: 'gsi1', pk: timelinePartition(pk), ...historyRange(from, to) }, schema, options),
 
     async withIdempotency<T>(operationId: Id, payload: unknown, run: (tx: TenantTransaction) => T | Promise<T>) {
       const key = keys.operation(operationId);
@@ -201,17 +231,7 @@ export function createTenantStore(
 
     async exportAll() {
       const records: StoredRecord[] = [];
-      for (const range of EXPORT_RANGES) {
-        let cursor: string | undefined;
-        do {
-          const next: Page<unknown> = await page({ pk, ...range }, z.unknown(), {
-            limit: MAX_PAGE_SIZE,
-            ...(cursor && { cursor }),
-          });
-          records.push(...next.items);
-          cursor = next.nextCursor;
-        } while (cursor);
-      }
+      for (const range of EXPORT_RANGES) records.push(...(await scan(range, z.unknown())));
       return { schemaVersion: SCHEMA_VERSION, exportedAt: now().toISOString(), records };
     },
   };
@@ -240,7 +260,7 @@ function payloadRevision(data: unknown): number | undefined {
   return typeof revision === 'number' ? revision : undefined;
 }
 
-function toItem(pk: string, { key, type, data, history }: NewRecord, revision: number): TableItem {
+function toItem(pk: string, { key, type, data, history, timeline }: NewRecord, revision: number): TableItem {
   return {
     pk,
     sk: key,
@@ -248,6 +268,7 @@ function toItem(pk: string, { key, type, data, history }: NewRecord, revision: n
     revision,
     data,
     ...(history && { gsi1pk: historyPartition(pk, history.exercise), gsi1sk: historySort(history) }),
+    ...(timeline && { gsi1pk: timelinePartition(pk), gsi1sk: timelineSort(timeline) }),
   };
 }
 

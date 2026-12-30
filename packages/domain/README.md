@@ -8,11 +8,17 @@ The single source of Spark's contracts. Every schema is exported as `XSchema` wi
 | `load`, `measure` | `Load`, conversion, comparison, `resolveTotalLoad`, display rounding, distances |
 | `exercise`, `catalog` | Variant identity, equipment, `comparabilityKey`, `EXERCISE_CATALOG`, `getExercise` |
 | `workout`, `steps` | Set targets, solo, superset and circuit blocks, `flattenWorkout` |
+| `duration` | `estimateWorkoutSeconds`, `estimateWorkoutMinutes` |
+| `targets` | Request for target weights |
 | `phase` | Phase, draft, schedule exceptions, benchmarks, `resolveSchedule` |
 | `session`, `results` | Snapshot, set results, corrections, `resolveEffectiveResults`, `deriveSessionExceptions` |
 | `execution` | Resumable position and timer, mutation envelope |
-| `profile` | Time zone and preferred unit; #14 extends it |
-| `validation`, `validate` | `ValidationIssue`, `validatePhase`, `validatePhaseDraft`, `validateWorkout`, `validateSessionRecord` |
+| `executionMachine` | `reduceTraining`: what each training event does to the position, timer and results. Also `timerRemainingMs`, `trainingStateOf` |
+| `plan` | Views and requests for phases, calendar and Today, `applySubstitutions`, `occurrenceStatus` |
+| `logging` | Views and requests for sessions and sets, `applyActual`, `summarizeSession` |
+| `profile` | Time zone, units, equipment and increments, availability, private free text, `feasibleLoads`, `roundDownToIncrement` |
+| `metrics` | Body weight and measurements, corrections, length conversion |
+| `validation`, `validate` | `ValidationIssue`, `PlanDiagnostic`, `validatePhase`, `validatePhaseDraft`, `validateWorkout`, `validateSessionRecord` |
 | `fixtures` | Two synthetic athletes with overlapping IDs, plus builders |
 
 ## Decisions
@@ -23,10 +29,21 @@ The single source of Spark's contracts. Every schema is exported as `XSchema` wi
 - **Rest.** Set rest runs alongside transition or round rest, and the longer applies. Solo blocks use set rest only. The final step has none.
 - **Load.** `per-hand` is one implement; the exercise's `implementCount` gives the total. `bodyweight` is the change from body weight, negative when assisted. One exercise uses one unit throughout a phase. Results may use another unit.
 - **Rounding.** Convert and compare unrounded. Only `roundForDisplay`, `formatWeight` and `formatLoad` round, to 0.1.
-- **Schedule changes are exceptions.** `schedule` keeps original dates. Read effective dates from `resolveSchedule`.
+- **Schedule changes are exceptions.** `schedule` keeps original dates. Read effective dates from `resolveSchedule` and the workout to perform from `applySubstitutions`. `by` says whether the athlete or the coach made the change.
+- **Views tolerate new fields.** Stored contracts and requests reject unknown fields. Response views (`…View`, `…Summary`, `Calendar`, `TodayView`) ignore them, so an older app survives an API update.
+- **Training transitions are pure.** `reduceTraining` takes the time as input. Time alone never logs a set: an expired interval still waits for the athlete. An expired rest keeps its timer at stage `working`, so a screen can say that rest is done.
+- **Block starts.** Execution state records when each block was first reached, and an ended session keeps that as `blockStarts`. Both are optional, because older records lack them.
 - **Corrections add revisions.** A result keeps its `id` (use the target ID) and takes the next `revision`. The highest revision recorded by `asOf` counts. Undo writes status `voided`, which returns the slot to unlogged.
 - **`completed` means performed, not on target.** Four reps of a prescribed five is `completed`; the shortfall is derived. `partial` is a set the athlete marked as cut short. Both are real observations (`isPerformed`).
 - **Missing is unknown.** Effort is never defaulted. Unlogged sets are listed apart from exceptions.
 - **No athlete ID appears in any payload.** Identity comes from verified credentials.
 
 The catalog is fixed in code. To add a movement, add an entry; never change what an existing ID means. Validators accept another lookup through `{ exercises }`.
+
+## Profile and body metrics
+
+- **Loadings** are written in the unit on the implement: `steps` (dumbbells, stacks), `plates` (bar plus pairs) or `fixed` (kettlebells). `roundDownToIncrement` never rounds up and says why when nothing fits.
+- **Sensitive** profile fields are `SENSITIVE_PROFILE_FIELDS` (goals, restrictions, preferences). Every body metric is sensitive.
+- **As entered.** A metric keeps the value and unit typed. `metricInUnit` converts for display only, so switching units back shows the original.
+- **Corrections** add revisions under one `id`; `voided` removes the entry. `resolveEffectiveMetrics` takes an `asOf` instant, `latestBodyWeight` also a local date.
+- There are no photo or wearable fields, and unknown fields are errors.

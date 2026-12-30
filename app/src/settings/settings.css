@@ -1,0 +1,189 @@
+.settings__form,
+.settings__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-3);
+  min-width: 0;
+}
+
+.settings__item {
+  margin: 0;
+  padding: var(--spark-space-3);
+  border: 1px solid var(--spark-border);
+  border-radius: var(--spark-radius-md);
+}
+
+.settings__item legend,
+.settings__choice legend {
+  padding: 0 var(--spark-space-1);
+  font-weight: 800;
+}
+
+.settings__form .field,
+.spark-card .field {
+  min-width: 0;
+}
+
+.spark-card .field input,
+.spark-card .field select,
+.spark-card .field textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--spark-touch);
+  padding: var(--spark-space-2) var(--spark-space-3);
+  border: 1px solid var(--spark-border);
+  border-radius: var(--spark-radius-sm);
+  background: var(--spark-bg);
+  color: var(--spark-ivory);
+  font: inherit;
+}
+
+.spark-card .field textarea {
+  resize: vertical;
+}
+
+.spark-card .field [aria-invalid='true'] {
+  border: 2px solid var(--spark-orange);
+}
+
+/* Side by side while there is room, stacked at large text sizes. */
+.settings__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--spark-space-2);
+}
+
+.settings__row > .field {
+  flex: 1 1 5.5rem;
+}
+
+.settings__row > .spark-btn {
+  align-self: flex-end;
+  padding-inline: var(--spark-space-3);
+}
+
+.settings__choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spark-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.settings__choice legend {
+  margin-bottom: var(--spark-space-2);
+  padding: 0;
+}
+
+.settings__choice label,
+.settings__check {
+  display: flex;
+  align-items: center;
+  gap: var(--spark-space-2);
+  min-height: var(--spark-touch);
+  font-weight: 700;
+}
+
+.settings__choice label {
+  flex: 1 1 7rem;
+  padding: var(--spark-space-2) var(--spark-space-3);
+  border: 1px solid var(--spark-border);
+  border-radius: var(--spark-radius-sm);
+}
+
+.settings__choice label:has(:checked) {
+  border-color: var(--spark-mint);
+}
+
+.settings__choice input,
+.settings__check input {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  accent-color: var(--spark-mint);
+}
+
+.spark-card .settings__hint {
+  color: var(--spark-muted);
+  font-size: var(--spark-type-caption);
+  font-weight: 600;
+}
+
+.settings__error {
+  color: var(--spark-orange);
+  font-weight: 700;
+}
+
+.settings__notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-2);
+  padding: var(--spark-space-3);
+  border: 2px solid var(--spark-orange);
+  border-radius: var(--spark-radius-md);
+  font-weight: 700;
+}
+
+.settings__status {
+  color: var(--spark-mint);
+  font-weight: 800;
+}
+
+.settings__status:empty {
+  position: absolute;
+}
+
+.settings__history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings__history li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-2);
+  padding-top: var(--spark-space-3);
+  border-top: 1px solid var(--spark-border);
+}
+
+.settings__value {
+  font-size: var(--spark-type-title);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spark-space-2);
+}
+
+.settings__actions > .spark-btn {
+  flex: 1 1 8rem;
+}
+
+/* A message needs the whole row to stay readable. */
+.settings__row > .field:has(.settings__error) {
+  flex-basis: 100%;
+}
+
+/* At large text sizes, nested padding and long words would otherwise clip values and split headings. */
+.settings__form .settings__item {
+  padding: min(var(--spark-space-3), 3vw);
+}
+
+.spark-card .settings__item .field select {
+  padding-inline: min(var(--spark-space-3), 2vw);
+}
+
+.settings__form h2,
+.spark-card:has(.settings__form) > h2 {
+  font-size: min(var(--spark-type-title), 9vw);
+}
