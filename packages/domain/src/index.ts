@@ -26,4 +26,5 @@ export * from './validation';
 export * from './validate';
 export * from './plan';
 export * from './logging';
+export * from './executionMachine';
 export * as fixtures from './fixtures';

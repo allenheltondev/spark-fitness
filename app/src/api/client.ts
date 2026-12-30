@@ -1,6 +1,7 @@
 import type { AthleteRecord, ComparablePerformance, Metric } from '@spark/analytics';
 import {
   AthleteProfileSchema,
+  BodyMetricSchema,
   CalendarSchema,
   ChangedWorkoutSchema,
   ExecutionStateSchema,
@@ -19,6 +20,10 @@ import {
   ValidationIssueSchema,
   type AnnotateSession,
   type AthleteProfile,
+  type CorrectMetric,
+  type LogMetric,
+  type MetricKind,
+  type VoidMetric,
   type CorrectSet,
   type EndSession,
   type EvaluatePhase,
@@ -238,6 +243,21 @@ export function createApiClient({ baseUrl, getAccessToken, fetch: send = (...arg
       mutate('POST', `${sessionPath(sessionId)}/abandon`, mutation, (body) => SessionSchema.parse(body)),
     annotateSession: (sessionId: Id, mutation: AnnotateSession) =>
       mutate('PATCH', sessionPath(sessionId), mutation, (body) => SessionSchema.parse(body)),
+
+    // Body measurements
+    /** By observation date, newest first unless `order` is `asc`. */
+    listBodyMetrics: (kind: MetricKind, page: PageRequest = {}) => get('/metrics', paged(BodyMetricSchema), { kind, ...page }),
+    getLatestBodyWeight: (on: LocalDate) =>
+      get(
+        '/metrics/latest-body-weight',
+        (body) => BodyMetricSchema.nullable().parse((body as { metric: unknown }).metric),
+        { on },
+      ),
+    logBodyMetric: (mutation: LogMetric) => mutate('POST', '/metrics', mutation, (body) => BodyMetricSchema.parse(body)),
+    correctBodyMetric: (metricId: Id, mutation: CorrectMetric) =>
+      mutate('PATCH', `/metrics/${part(metricId)}`, mutation, (body) => BodyMetricSchema.parse(body)),
+    voidBodyMetric: (metricId: Id, mutation: VoidMetric) =>
+      mutate('POST', `/metrics/${part(metricId)}/void`, mutation, (body) => BodyMetricSchema.parse(body)),
   };
 }
 

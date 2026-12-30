@@ -1,9 +1,12 @@
 export { AppShell, type AppShellProps } from './AppShell';
 export { BottomNav, type BottomNavProps, type NavItem, type NavLinkProps } from './BottomNav';
 export { Button, buttonClassName, type ButtonProps } from './Button';
+export { Dialog, type DialogProps } from './Dialog';
+export { Disclosure, type DisclosureProps } from './Disclosure';
 export { Card, type CardProps } from './Card';
 export { Numeral, type NumeralProps } from './Numeral';
 export { ProgressBar, type ProgressBarProps } from './ProgressBar';
 export { Screen, type ScreenProps } from './Screen';
+export { Tag, type TagProps } from './Tag';
 export { colors, cssVar, radii, space, TOUCH_TARGET, type } from './tokens';
 export { VisuallyHidden } from './VisuallyHidden';

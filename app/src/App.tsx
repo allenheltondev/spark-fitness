@@ -1,12 +1,16 @@
 import { AppShell, BottomNav, type NavItem } from '@spark/ui';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { SignInScreen, useAuth } from './auth';
+import { SignInScreen, useAuth, useBeforeSignOut } from './auth';
+import { DataProvider } from './data';
 import { CalendarIcon, ProgressIcon, SettingsIcon, TodayIcon } from './icons';
 import { CalendarScreen } from './screens/CalendarScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { TodayScreen } from './screens/TodayScreen';
+import { TrainScreen } from './screens/TrainScreen';
+import { WorkoutScreen } from './screens/WorkoutScreen';
+import { trainingStore } from './session/useTraining';
 import { TrainingContext } from './training';
 
 // The dynamic import is dead code in production builds, so no playground chunk is emitted.
@@ -39,7 +43,11 @@ export function App({ children }: { children?: ReactNode }) {
     );
   }
   // A different athlete gets a new tree, so no screen state carries over.
-  return <SignedInShell key={subject}>{children}</SignedInShell>;
+  return (
+    <DataProvider key={subject}>
+      <SignedInShell>{children}</SignedInShell>
+    </DataProvider>
+  );
 }
 
 function SignedInShell({ children }: { children?: ReactNode }) {
@@ -48,6 +56,9 @@ function SignedInShell({ children }: { children?: ReactNode }) {
     setTrainingViews((count) => count + 1);
     return () => setTrainingViews((count) => count - 1);
   }, []);
+  const { subject } = useAuth();
+  // Unsent work stays on the device under this athlete's key until they sign in again.
+  useBeforeSignOut(useCallback(async () => void (await trainingStore().clearSent(subject ?? '')), [subject]));
   const { pathname } = useLocation();
   const main = useRef<HTMLElement>(null);
   const previousPath = useRef(pathname);
@@ -90,6 +101,8 @@ function SignedInShell({ children }: { children?: ReactNode }) {
           <Routes>
             <Route path="/" element={<TodayScreen />} />
             <Route path="/calendar" element={<CalendarScreen />} />
+            <Route path="/calendar/workout/:phaseId/:occurrenceId" element={<WorkoutScreen />} />
+            <Route path="/train/:sessionId" element={<TrainScreen />} />
             <Route path="/progress" element={<ProgressScreen />} />
             <Route path="/settings" element={<SettingsScreen />} />
             {Playground && <Route path="/playground" element={<Playground />} />}

@@ -11,6 +11,7 @@ The single source of Spark's contracts. Every schema is exported as `XSchema` wi
 | `phase` | Phase, draft, schedule exceptions, benchmarks, `resolveSchedule` |
 | `session`, `results` | Snapshot, set results, corrections, `resolveEffectiveResults`, `deriveSessionExceptions` |
 | `execution` | Resumable position and timer, mutation envelope |
+| `executionMachine` | `reduceTraining`: what each training event does to the position, timer and results. Also `timerRemainingMs`, `trainingStateOf` |
 | `plan` | Views and requests for phases, calendar and Today, `applySubstitutions`, `occurrenceStatus` |
 | `logging` | Views and requests for sessions and sets, `applyActual`, `summarizeSession` |
 | `profile` | Time zone, units, equipment and increments, availability, private free text, `feasibleLoads`, `roundDownToIncrement` |
@@ -28,6 +29,7 @@ The single source of Spark's contracts. Every schema is exported as `XSchema` wi
 - **Rounding.** Convert and compare unrounded. Only `roundForDisplay`, `formatWeight` and `formatLoad` round, to 0.1.
 - **Schedule changes are exceptions.** `schedule` keeps original dates. Read effective dates from `resolveSchedule` and the workout to perform from `applySubstitutions`. `by` says whether the athlete or the coach made the change.
 - **Views tolerate new fields.** Stored contracts and requests reject unknown fields. Response views (`…View`, `…Summary`, `Calendar`, `TodayView`) ignore them, so an older app survives an API update.
+- **Training transitions are pure.** `reduceTraining` takes the time as input. Time alone never logs a set: an expired interval still waits for the athlete. An expired rest keeps its timer at stage `working`, so a screen can say that rest is done.
 - **Block starts.** Execution state records when each block was first reached, and an ended session keeps that as `blockStarts`. Both are optional, because older records lack them.
 - **Corrections add revisions.** A result keeps its `id` (use the target ID) and takes the next `revision`. The highest revision recorded by `asOf` counts. Undo writes status `voided`, which returns the slot to unlogged.
 - **`completed` means performed, not on target.** Four reps of a prescribed five is `completed`; the shortfall is derived. `partial` is a set the athlete marked as cut short. Both are real observations (`isPerformed`).
