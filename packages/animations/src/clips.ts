@@ -42,7 +42,7 @@ export const POSED_MANIFEST: ClipManifest = {
   ],
 };
 
-/** Generated atlas cells use this size. `scripts/sprites/build.mjs` renders to it. */
+/** Default cell dimensions for full-size illustrated sheets. */
 export const SPRITE_SHEET = { frameWidth: 242, frameHeight: 264, columns: 4 } as const;
 
 type SpriteOptions = Pick<ClipDefinition, 'states' | 'frames' | 'fps'> &
@@ -65,7 +65,7 @@ function sprite(id: string, label: string, options: SpriteOptions): ClipDefiniti
   };
 }
 
-// Illustrated sheets retain the same 11:12 canvas and ground line at a smaller download size.
+// Compact sheets retain the same 11:12 canvas and ground line at a smaller download size.
 function illustrated(id: string, label: string, options: Omit<SpriteOptions, 'frames'>, frames = 16): ClipDefinition {
   const clip = sprite(id, label, { ...options, frames });
   return { ...clip, atlas: { ...clip.atlas!, frameWidth: 165, frameHeight: 180 } };

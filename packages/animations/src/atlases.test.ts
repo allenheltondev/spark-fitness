@@ -4,7 +4,6 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { ART_IDS } from './art/frames';
 import { DEFAULT_MANIFEST } from './clips';
 import { validateManifest } from './manifest';
 import { defaultClip } from './selection';
@@ -53,6 +52,12 @@ function readPng(path: string) {
   return {
     width,
     height,
+    rgba: (x: number, y: number) => {
+      const i = (y * width + x) * bpp;
+      if (colorType === 6) return pixels.readUInt32BE(i);
+      const entry = pixels[i]!;
+      return chunks.get('PLTE')![0]!.readUIntBE(entry * 3, 3) * 256 + (alpha![entry] ?? 255);
+    },
     opaque: (x: number, y: number, threshold = 8) => {
       const i = (y * width + x) * bpp;
       return (colorType === 6 ? pixels[i + 3]! : (alpha![pixels[i]!] ?? 255)) > threshold;
@@ -68,8 +73,27 @@ describe('committed sprite atlases', () => {
   it('has an atlas for every clip and no strays', () => {
     const ids = clips.map((clip) => clip.id);
     expect(readdirSync(`${PUBLIC}/sprites`).sort()).toEqual(ids.map((id) => `${id}.png`).sort());
-    // Generated art is dropped per clip as hand-made art replaces it.
-    expect(ids).toEqual(expect.arrayContaining(ART_IDS));
+  });
+
+  it('starts and ends the hammock glance on the sleeping frame', () => {
+    const frame = (id: string, index: number) => {
+      const { src, frameWidth, frameHeight, columns } = clips.find((clip) => clip.id === id)!.atlas!;
+      const png = readPng(`${PUBLIC}${src}`);
+      const left = (index % columns) * frameWidth;
+      const top = Math.floor(index / columns) * frameHeight;
+      const rgba = Buffer.alloc(frameWidth * frameHeight * 4);
+      for (let y = 0; y < frameHeight; y++) {
+        for (let x = 0; x < frameWidth; x++) {
+          rgba.writeUInt32BE(png.rgba(left + x, top + y), (y * frameWidth + x) * 4);
+        }
+      }
+      return rgba;
+    };
+    const sleeping = frame('rest-hammock', 0);
+    const glance = clips.find(({ id }) => id === 'rest-hammock-side-eye')!;
+    for (const index of [0, glance.frames - 1]) {
+      expect(frame(glance.id, index).equals(sleeping), `frame ${index}`).toBe(true);
+    }
   });
 
   it('gives every energy an ambient clip, and an animated clip for each moment', () => {
