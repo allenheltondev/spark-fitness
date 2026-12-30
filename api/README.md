@@ -72,6 +72,8 @@ One publish can change 98 days, because it commits as a single transaction. A mo
 
 `GET /phases/{id}` returns the phase as a coach edits it. Remove `revision` and `updatedAt`, change it, dry-run it with `POST /phases/evaluate`, then `PUT` it with the revision you read. The dry run applies every publish rule and writes nothing. Issue paths for both are relative to the draft.
 
+The dry run also returns `diagnostics`: the loads, effort, rest and time of days still ahead, checked against the athlete's equipment and history. Each has a path, a severity (`error`, `warning` or `info`), a code, a remediation and sometimes a `suggestedLoad`. They are advice. They never affect `valid` or stop a publish, so address their errors first. Errors come first, at most 200 are returned, and `diagnosticsOmitted` counts the rest. `null` means that the draft was too broken to check. [@spark/analytics](../packages/analytics/README.md#plan-checks) lists the codes and thresholds. Substitutions are not checked.
+
 A republish merges as follows. Anything the draft asked for and did not get comes back as a warning, and `summary` lists what changed.
 
 1. A day with a session stays as it was, and so does a day that has passed. The draft may leave them out.
@@ -150,12 +152,15 @@ The local day comes from the profile's time zone, so both need a profile. A sess
 | `PUT /sessions/{sessionId}/execution` | plan, athlete only |
 | `PUT` (log) and `PATCH` (correct) `/sessions/{sessionId}/sets/{targetId}` | plan, athlete only |
 | `POST /sessions/{sessionId}/sets/{targetId}/skip`, `/undo` | plan, athlete only |
+| `POST /targets/candidates` | read |
 | `GET /metrics?kind`, `GET /metrics/latest-body-weight?on&asOf` | read, sensitive |
 | `POST /metrics`, `PATCH /metrics/{metricId}`, `POST /metrics/{metricId}/void` | plan, sensitive, athlete only |
 
 Session, history and metric lists are newest first; `order=asc` reverses them. "Athlete only" means Spark's own client: a delegated one gets 403. Without `spark/sensitive`, reads leave out notes, mood, readiness and set feedback.
 
 `PUT /profile` replaces the whole profile. A caller without `spark/sensitive` cannot see or send goals, restrictions and preferences, and the stored ones are kept.
+
+`POST /targets/candidates` takes `{"requests":[{"exercise","sets","reps","restSeconds","targetRpe"}]}`, 1 to 20 of them, with `repsInReserve` in place of `targetRpe` if you prefer. It is a POST only because of the body: it writes nothing. `candidates` follows the order of the requests. [Target weights](../packages/analytics/README.md#target-weights) gives the rules.
 
 **Body weight stays private in analytics too.** A bodyweight total minus its load is the athlete's weight. `loadAnalyticsInput(store, now, { sensitive })` therefore includes body weights only for a sensitive caller. For others `totalLoad` is null, and `explainPrivateTotals` adds a limitation saying that body weight is private. The answer is the same whether or not a weight is recorded. Pass `sensitive` from the verified permissions, and wrap every new analytics result.
 

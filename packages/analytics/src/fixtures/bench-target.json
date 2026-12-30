@@ -1,0 +1,289 @@
+{
+  "exercise": "bench.flat.barbell",
+  "scheme": {
+    "sets": 3,
+    "reps": 5,
+    "restSeconds": 120,
+    "targetRpe": 8,
+    "repsInReserve": 2
+  },
+  "steps": [
+    {
+      "code": "estimate",
+      "detail": "Estimated from 145 lb × 5 on 2026-02-23",
+      "load": 169.16666666666666,
+      "display": "169.2 lb"
+    },
+    {
+      "code": "reserve",
+      "detail": "5 reps with 2 in reserve, as 7 reps in the inverted estimate",
+      "load": 137.16216216216216,
+      "display": "137.2 lb"
+    },
+    {
+      "code": "extra_sets",
+      "detail": "5% off for 2 more sets, because one set does not show that the rest will follow",
+      "load": 130.30405405405403,
+      "display": "130.3 lb"
+    },
+    {
+      "code": "increment",
+      "detail": "Down to a load the barbell can make",
+      "load": 130,
+      "display": "130 lb"
+    }
+  ],
+  "implementLoad": {
+    "value": 130,
+    "unit": "lb"
+  },
+  "estimate": {
+    "value": 169.16666666666666,
+    "display": "169.2 lb",
+    "localDate": "2026-02-23",
+    "ageDays": 5,
+    "source": {
+      "ref": "week-4/t1@1",
+      "sessionId": "week-4",
+      "localDate": "2026-02-23",
+      "targetId": "t1",
+      "resultId": "t1",
+      "revision": 1,
+      "performedAt": "2026-02-23T17:02:00.000Z"
+    }
+  },
+  "comparison": {
+    "sessionId": "week-4",
+    "localDate": "2026-02-23",
+    "sets": {
+      "planned": 2,
+      "completed": 2,
+      "missed": 0,
+      "skipped": 0,
+      "unlogged": 0
+    },
+    "completedAll": false,
+    "restSeconds": 60,
+    "rest": "longer",
+    "performances": [
+      {
+        "plannedReps": 5,
+        "performance": {
+          "status": "completed",
+          "load": {
+            "value": 145,
+            "unit": "lb",
+            "basis": "total"
+          },
+          "recordedLoad": {
+            "value": 65.77089365,
+            "unit": "kg",
+            "basis": "total"
+          },
+          "totalLoad": {
+            "value": 145,
+            "unit": "lb"
+          },
+          "reps": 5,
+          "durationSeconds": null,
+          "distance": null,
+          "effort": "hard",
+          "flags": [],
+          "display": "145 lb × 5"
+        },
+        "source": {
+          "ref": "week-4/t1@1",
+          "sessionId": "week-4",
+          "localDate": "2026-02-23",
+          "targetId": "t1",
+          "resultId": "t1",
+          "revision": 1,
+          "performedAt": "2026-02-23T17:02:00.000Z"
+        }
+      },
+      {
+        "plannedReps": 5,
+        "performance": {
+          "status": "completed",
+          "load": {
+            "value": 160,
+            "unit": "lb",
+            "basis": "total"
+          },
+          "recordedLoad": {
+            "value": 160,
+            "unit": "lb",
+            "basis": "total"
+          },
+          "totalLoad": {
+            "value": 160,
+            "unit": "lb"
+          },
+          "reps": 5,
+          "durationSeconds": null,
+          "distance": null,
+          "effort": "maxed",
+          "flags": [
+            "form-breakdown"
+          ],
+          "display": "160 lb × 5"
+        },
+        "source": {
+          "ref": "week-4/t2@1",
+          "sessionId": "week-4",
+          "localDate": "2026-02-23",
+          "targetId": "t2",
+          "resultId": "t2",
+          "revision": 1,
+          "performedAt": "2026-02-23T17:04:00.000Z"
+        }
+      }
+    ]
+  },
+  "flags": [
+    {
+      "code": "recent_miss",
+      "severity": "warning",
+      "message": "Fell short on similar work: 150 lb × 4 of 5 on 2026-02-09. Ask why before adding load.",
+      "sources": [
+        {
+          "ref": "week-2/t2@2",
+          "sessionId": "week-2",
+          "localDate": "2026-02-09",
+          "targetId": "t2",
+          "resultId": "t2",
+          "revision": 2,
+          "performedAt": "2026-02-09T17:04:00.000Z"
+        }
+      ]
+    },
+    {
+      "code": "form_breakdown",
+      "severity": "warning",
+      "message": "Form broke down on 2026-02-23. Ask about it before adding load.",
+      "sources": [
+        {
+          "ref": "week-4/t2@1",
+          "sessionId": "week-4",
+          "localDate": "2026-02-23",
+          "targetId": "t2",
+          "resultId": "t2",
+          "revision": 1,
+          "performedAt": "2026-02-23T17:04:00.000Z"
+        }
+      ]
+    }
+  ],
+  "needsReview": true,
+  "candidate": {
+    "status": "available",
+    "value": 130,
+    "display": {
+      "value": 130,
+      "text": "130 lb"
+    },
+    "method": "target-epley-inverse",
+    "methodVersion": "target-epley-inverse-v1",
+    "unit": "lb",
+    "basis": "total",
+    "asOf": "2026-03-01T00:00:00.000Z",
+    "sampleSize": 4,
+    "sourceIds": [
+      {
+        "ref": "week-4/t1@1",
+        "sessionId": "week-4",
+        "localDate": "2026-02-23",
+        "targetId": "t1",
+        "resultId": "t1",
+        "revision": 1,
+        "performedAt": "2026-02-23T17:02:00.000Z"
+      }
+    ],
+    "exclusions": [
+      {
+        "reason": "warmup",
+        "detail": "Warm-up set",
+        "source": {
+          "ref": "week-2/t1@1",
+          "sessionId": "week-2",
+          "localDate": "2026-02-09",
+          "targetId": "t1",
+          "resultId": "t1",
+          "revision": 1,
+          "performedAt": "2026-02-09T17:02:00.000Z"
+        }
+      },
+      {
+        "reason": "effort_unknown",
+        "detail": "Effort was not rated",
+        "source": {
+          "ref": "week-2/t3@1",
+          "sessionId": "week-2",
+          "localDate": "2026-02-09",
+          "targetId": "t3",
+          "resultId": "t3",
+          "revision": 1,
+          "performedAt": "2026-02-09T17:06:00.000Z"
+        }
+      },
+      {
+        "reason": "skipped",
+        "detail": "The set was skipped",
+        "source": {
+          "ref": "week-3/t1@1",
+          "sessionId": "week-3",
+          "localDate": "2026-02-16",
+          "targetId": "t1",
+          "resultId": "t1",
+          "revision": 1,
+          "performedAt": "2026-02-16T17:02:00.000Z"
+        }
+      },
+      {
+        "reason": "skipped",
+        "detail": "The set was skipped",
+        "source": {
+          "ref": "week-3/t2@1",
+          "sessionId": "week-3",
+          "localDate": "2026-02-16",
+          "targetId": "t2",
+          "resultId": "t2",
+          "revision": 1,
+          "performedAt": "2026-02-16T17:04:00.000Z"
+        }
+      },
+      {
+        "reason": "form_breakdown",
+        "detail": "Form broke down",
+        "source": {
+          "ref": "week-4/t2@1",
+          "sessionId": "week-4",
+          "localDate": "2026-02-23",
+          "targetId": "t2",
+          "resultId": "t2",
+          "revision": 1,
+          "performedAt": "2026-02-23T17:04:00.000Z"
+        }
+      },
+      {
+        "reason": "single",
+        "detail": "A single is a measured result, not an estimate",
+        "source": {
+          "ref": "week-4/t3@1",
+          "sessionId": "week-4",
+          "localDate": "2026-02-23",
+          "targetId": "t3",
+          "resultId": "t3",
+          "revision": 1,
+          "performedAt": "2026-02-23T17:06:00.000Z"
+        }
+      }
+    ],
+    "limitations": [
+      "A load to consider with the athlete, not an instruction. It never allows for a max attempt.",
+      "Allows for 2 reps in reserve, Spark’s figure for RPE 8.",
+      "Comes from one set, which does not guarantee 3 sets of 5.",
+      "Not compared with other variants: Paused bench press."
+    ]
+  }
+}

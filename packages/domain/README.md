@@ -8,6 +8,8 @@ The single source of Spark's contracts. Every schema is exported as `XSchema` wi
 | `load`, `measure` | `Load`, conversion, comparison, `resolveTotalLoad`, display rounding, distances |
 | `exercise`, `catalog` | Variant identity, equipment, `comparabilityKey`, `EXERCISE_CATALOG`, `getExercise` |
 | `workout`, `steps` | Set targets, solo, superset and circuit blocks, `flattenWorkout` |
+| `duration` | `estimateWorkoutSeconds`, `estimateWorkoutMinutes` |
+| `targets` | Request for target weights |
 | `phase` | Phase, draft, schedule exceptions, benchmarks, `resolveSchedule` |
 | `session`, `results` | Snapshot, set results, corrections, `resolveEffectiveResults`, `deriveSessionExceptions` |
 | `execution` | Resumable position and timer, mutation envelope |
@@ -16,7 +18,7 @@ The single source of Spark's contracts. Every schema is exported as `XSchema` wi
 | `logging` | Views and requests for sessions and sets, `applyActual`, `summarizeSession` |
 | `profile` | Time zone, units, equipment and increments, availability, private free text, `feasibleLoads`, `roundDownToIncrement` |
 | `metrics` | Body weight and measurements, corrections, length conversion |
-| `validation`, `validate` | `ValidationIssue`, `validatePhase`, `validatePhaseDraft`, `validateWorkout`, `validateSessionRecord` |
+| `validation`, `validate` | `ValidationIssue`, `PlanDiagnostic`, `validatePhase`, `validatePhaseDraft`, `validateWorkout`, `validateSessionRecord` |
 | `fixtures` | Two synthetic athletes with overlapping IDs, plus builders |
 
 ## Decisions

@@ -5,11 +5,10 @@ import {
   daysBetween,
   deriveSessionExceptions,
   flattenWorkout,
-  hasErrors,
   isPerformed,
+  LOADED_EQUIPMENT,
   localDateInZone,
   phaseWeekNumber,
-  resolveSchedule,
   SCHEMA_VERSION,
   SENSITIVE_PROFILE_FIELDS,
   setRole,
@@ -19,13 +18,11 @@ import type {
   BodyMetric,
   CalendarEntry,
   Effort,
-  Equipment,
   ExerciseId,
   Id,
   Instant,
   LocalDate,
   Phase,
-  PhaseEvaluation,
   PhaseSummary,
   ResultFlag,
   ResultStatus,
@@ -33,16 +30,13 @@ import type {
   SessionRecap,
   SessionView,
   SetDifference,
-  UpdateWorkouts,
-  ValidationIssue,
 } from '@spark/domain';
-import { ValidationFailedError } from '../errors';
 import { ranges } from '../store/keys';
 import type { TenantStore } from '../store/tenantStore';
 import { getCalendar } from './calendar';
-import { requireProfile, type ServiceContext } from './operations';
+import { requireProfile } from './operations';
 import { getLatestBodyWeight } from './metrics';
-import { getPhase, listPhases, updateWorkouts } from './plan';
+import { getPhase, listPhases } from './plan';
 import { PhaseHeaderSchema } from './planState';
 import { getProfile } from './profile';
 import { getSession, listSessions, type ReadOptions } from './sessionReads';
@@ -53,15 +47,6 @@ const BRIEF_SESSIONS = 10;
 const BRIEF_PHASES = 20;
 /** After this long, equipment, schedule and goals are worth confirming. */
 const PROFILE_STALE_DAYS = 90;
-/** Equipment that comes in weights, so a target must match one that exists. */
-const LOADED_EQUIPMENT: ReadonlySet<Equipment> = new Set<Equipment>([
-  'barbell',
-  'dumbbells',
-  'kettlebell',
-  'medicine-ball',
-  'cable-machine',
-  'sled',
-]);
 
 // --- Athlete context --------------------------------------------------------------------------
 
@@ -344,57 +329,4 @@ function flagsOf(brief: Omit<CoachingBrief, 'flags'>, profile: AthleteProfile, t
 export async function loadProgressQuery(store: TenantStore): Promise<ProgressQuery> {
   const [{ timeZone }, phases] = await Promise.all([requireProfile(store), store.readAll(ranges.phases(), PhaseHeaderSchema)]);
   return { timeZone, phases: phases.map(({ data }) => data) };
-}
-
-// --- Dry run ----------------------------------------------------------------------------------
-
-/** Reads as usual and drops every write, so a service runs all its rules without effect. */
-function dryRun(store: TenantStore): TenantStore {
-  const discard = () => {};
-  return {
-    ...store,
-    putItem: () => Promise.reject(new Error('A dry run writes nothing')),
-    withIdempotency: async (_operationId, _payload, run) => run({ put: discard, append: discard, delete: discard }),
-  };
-}
-
-/** What `updateWorkouts` would answer, in the shape of `evaluatePhase`. Writes nothing. */
-export async function evaluateWorkoutChanges(
-  store: TenantStore,
-  phaseId: string,
-  input: { expectedRevision?: number | undefined; payload: UpdateWorkouts['payload'] },
-  ctx: ServiceContext,
-): Promise<PhaseEvaluation> {
-  const phase = await getPhase(store, phaseId);
-  const currentRevision = phase.revision;
-  const issues: ValidationIssue[] = [];
-  let changed: readonly Id[] | undefined;
-  try {
-    const mutation = { operationId: 'dry-run', expectedRevision: currentRevision, payload: input.payload };
-    const result = await updateWorkouts(dryRun(store), phaseId, mutation, ctx);
-    issues.push(...result.issues);
-    changed = result.occurrenceIds;
-  } catch (error) {
-    if (!(error instanceof ValidationFailedError)) throw error;
-    issues.push(...error.issues);
-  }
-  if (input.expectedRevision !== undefined && input.expectedRevision !== currentRevision) {
-    issues.push({
-      path: 'expectedRevision',
-      severity: 'error',
-      code: 'stale_revision',
-      message: `The phase is at revision ${currentRevision}`,
-      remediation: 'Reread the phase and reconcile before publishing',
-    });
-  }
-  const summary = changed && {
-    added: [],
-    updated: resolveSchedule(phase).flatMap(({ occurrenceId, date }) =>
-      changed.includes(occurrenceId) ? [{ id: occurrenceId, date, changed: ['workout' as const] }] : [],
-    ),
-    removed: [],
-    preserved: [],
-    unchanged: phase.schedule.length - changed.length,
-  };
-  return { valid: !hasErrors(issues), currentRevision, issues, summary: summary ?? null };
 }

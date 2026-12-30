@@ -21,7 +21,8 @@ Every connection needs `spark/read`.
 | `get_progress_summary` | `spark/read` | All exercises, exceptions and adherence |
 | `list_records` | `spark/read` | Current records, lifted or estimated, paged |
 | `get_body_metrics` | `spark/sensitive` | Body weight or one circumference, paged, and the latest body weight |
-| `evaluate_workout` | `spark/read` | Dry run of `publish_phase` or `update_workouts`. Writes nothing |
+| `get_target_weights` | `spark/read` | A load to consider for up to 20 movements and set schemes, with evidence and review flags |
+| `evaluate_workout` | `spark/read` | Dry run of `publish_phase` or `update_workouts`, plus `diagnostics` on loads, effort, rest and time. Writes nothing |
 | `publish_phase` | `spark/plan` | Create a phase or replace its upcoming days |
 | `update_workouts` | `spark/plan` | Replace the prescription of named upcoming days |
 | `reschedule_workout` | `spark/plan` | Move one workout |
@@ -39,6 +40,7 @@ Logging a workout or a measurement is for the athlete and has no tool.
 - **Failures** are tool results with `isError` and `structuredContent.error`: `code`, `message`, and where they apply `issues`, `currentRevision` and `remediation`. Codes: `validation_failed`, `revision_conflict`, `operation_conflict`, `not_found`, `forbidden`, `busy`, `result_too_large`, `internal`.
 - **Writes** need `expectedRevision` and `operationId`. Repeating a request returns the first result. After `revision_conflict`, reread, reconcile, and send a new `operationId`.
 - **Pages** share the first page's `asOf`, so sessions started later do not shift them. History and records also ignore later corrections; `get_workout_exceptions` shows each session's current results. A cursor works only for the same athlete, tool and arguments.
+- **Diagnostics** from `evaluate_workout` never affect `valid`: a plan can be publishable and still ask for a load the athlete cannot make. Address their errors too. Checks that need body weight say so to a caller without `spark/sensitive`.
 - **Metrics** are what `@spark/analytics` returns, with two additions: the limitation about private body weight, and `exclusionsOmitted` on a figure with over 20 exclusions, which keeps the newest 20.
 
 ## HTTP

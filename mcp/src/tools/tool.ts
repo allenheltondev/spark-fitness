@@ -1,5 +1,5 @@
 import type { Principal, ServiceContext, TenantStore, Permission } from '@spark/api';
-import type { ValidationIssue } from '@spark/domain';
+import type { PlanDiagnostic, ValidationIssue } from '@spark/domain';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 
@@ -56,8 +56,8 @@ export const WRITE: ToolAnnotations = { readOnlyHint: false, destructiveHint: tr
 export const lines = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join('\n');
 export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 /** HTTP bodies wrap a change in `payload`. Tool arguments do not, so their paths start one level lower. */
-export const argumentPaths = (issues: readonly ValidationIssue[]): ValidationIssue[] =>
+export const argumentPaths = <T extends ValidationIssue | PlanDiagnostic>(issues: readonly T[]): T[] =>
   issues.map((issue) => ({ ...issue, path: issue.path.replace(/^payload\.?/, '') }));
 
-export const issueLines = (issues: readonly ValidationIssue[]) =>
+export const issueLines = (issues: readonly (ValidationIssue | PlanDiagnostic)[]) =>
   issues.map(({ severity, path, message, remediation }) => `- ${severity} at ${path || 'the top level'}: ${message}. ${remediation}.`).join('\n');

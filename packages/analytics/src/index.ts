@@ -40,3 +40,5 @@ export type { AthleteRecord, RecordCategory, RecordPage } from './records';
 export * from './pace';
 export * from './history';
 export * from './summary';
+export * from './targets';
+export * from './targetsEvaluation';

@@ -12,11 +12,9 @@ import {
 import type {
   Benchmark,
   ChangedWorkout,
-  EvaluatePhase,
   LocalDate,
   Phase,
   PhaseDraft,
-  PhaseEvaluation,
   PhaseSummary,
   PlannedWorkout,
   PublishedPhase,
@@ -40,7 +38,6 @@ import {
   currentWorkouts,
   deleteDay,
   effectiveDate,
-  getHeader,
   loadPhase,
   PhaseHeaderSchema,
   putDay,
@@ -61,10 +58,10 @@ export interface OccurrenceRef {
 
 // --- Publish ---------------------------------------------------------------------------------
 
-/** Everything a publish would do, without doing it. */
-async function planPublish(store: TenantStore, input: unknown, ctx: ServiceContext) {
+/** Everything a publish would do, without doing it. Shared with the dry run in `evaluation`. */
+export async function planPublish(store: TenantStore, input: unknown, ctx: ServiceContext) {
   const shape = validatePhaseDraft(input);
-  if (!shape.ok) return { issues: shape.issues, phaseId: phaseIdOf(input), change: undefined };
+  if (!shape.ok) return { issues: shape.issues, phaseId: phaseIdOf(input), change: undefined, draft: undefined };
   const draft: PhaseDraft = shape.value;
   const { timeZone } = await requireProfile(store);
   const current = await loadPhase(store, draft.id);
@@ -79,26 +76,10 @@ async function planPublish(store: TenantStore, input: unknown, ctx: ServiceConte
       message: `Phase "${data.id}" covers some of the same dates`,
       remediation: 'Confirm that the athlete should follow both',
     }));
-  return { issues: [...shape.issues, ...change.issues, ...overlapping], phaseId: draft.id, change };
+  return { issues: [...shape.issues, ...change.issues, ...overlapping], phaseId: draft.id, change, draft };
 }
 
 const phaseIdOf = (input: unknown) => IdSchema.safeParse((input as { id?: unknown } | null | undefined)?.id).data;
-
-/** Checks and previews a publish. Writes nothing. */
-export async function evaluatePhase(store: TenantStore, input: EvaluatePhase, ctx: ServiceContext): Promise<PhaseEvaluation> {
-  const { issues, phaseId, change } = await planPublish(store, input.payload, ctx);
-  const currentRevision = change ? change.header.revision - 1 : (phaseId ? ((await getHeader(store, phaseId))?.revision ?? 0) : 0);
-  if (input.expectedRevision !== undefined && input.expectedRevision !== currentRevision) {
-    issues.push({
-      path: 'expectedRevision',
-      severity: 'error',
-      code: 'stale_revision',
-      message: `The phase is at revision ${currentRevision}`,
-      remediation: 'Reread the phase and reconcile before publishing',
-    });
-  }
-  return { valid: !hasErrors(issues), currentRevision, issues, summary: change?.summary ?? null };
-}
 
 /** Creates or replaces a phase. `expectedRevision` 0 creates. See `reconcile` for what a republish keeps. */
 export function publishPhase(store: TenantStore, input: PublishPhase, ctx: ServiceContext): Promise<PublishedPhase> {

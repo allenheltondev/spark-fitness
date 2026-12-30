@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { OperationConflictError, RevisionConflictError, ValidationFailedError } from '../errors';
 import type { TenantStore } from '../store/tenantStore';
 import { getCalendar } from './calendar';
+import { evaluatePhase } from './evaluation';
 import {
-  evaluatePhase,
   getPhase,
   getWorkout,
   getWorkoutsOn,
@@ -85,7 +85,7 @@ describe('publish', () => {
     expect(issues.map(({ path }) => path)).toEqual(['workouts[1].blocks[0].movements[0].sets[2].exercise', 'schedule[0].workoutId']);
     expect(issues.every(({ remediation }) => remediation !== '')).toBe(true);
     const preview = await evaluatePhase(a, { payload: draft }, BEFORE);
-    expect(preview).toEqual({ valid: false, currentRevision: 0, issues, summary: null });
+    expect(preview).toEqual({ valid: false, currentRevision: 0, issues, summary: null, diagnostics: null, diagnosticsOmitted: 0 });
     expect((await evaluatePhase(a, { payload: { id: 'a#b' } }, BEFORE)).valid).toBe(false);
     expect((await a.exportAll()).records).toHaveLength(1);
   });

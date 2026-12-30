@@ -227,6 +227,7 @@ describe('isolation', () => {
       ['get_progress_summary', {}],
       ['list_records', {}],
       ['get_body_metrics', { kind: 'body-weight' }],
+      ['get_target_weights', { requests: [{ exercise: 'bench.flat.barbell', sets: 3, reps: 5, restSeconds: 120, targetRpe: 8 }] }],
       ['evaluate_workout', { phase: strip(hers) }],
     ];
     // A supplied identity has no effect on any of them.
@@ -400,6 +401,7 @@ describe('body weight', () => {
     ['get_exercise_history', PULL_UP],
     ['get_progress_summary', {}],
     ['list_records', PULL_UP],
+    ['get_target_weights', { requests: [{ ...PULL_UP, sets: 1, reps: 5, restSeconds: 90, targetRpe: 8 }] }],
     ['get_workout', { phaseId: 'phase-1', occurrenceId: 'day-5', comparables: true }],
   ];
   beforeEach(seedBoth);
@@ -550,5 +552,75 @@ describe('coaching brief', () => {
     expect((await call('update_profile', { profile: { timeZone: 'Nowhere' }, ...write(1) })).error?.issues?.map(({ path }) => path)).toContain('profile.timeZone');
     expect((await call('get_progress_summary')).data).toMatchObject({ exercises: [], adherence: { status: 'insufficient' } });
     expect((await call('list_records')).data).toMatchObject({ items: [], nextCursor: null });
+  });
+});
+
+describe('target weights', () => {
+  const requests = [
+    { exercise: 'bench.flat.barbell', sets: 3, reps: 5, restSeconds: 120, targetRpe: 8 },
+    { exercise: 'pull-up.strict.bodyweight', sets: 3, reps: 6, restSeconds: 90, repsInReserve: 1 },
+    { exercise: 'press.overhead.barbell', sets: 3, reps: 5, restSeconds: 120, targetRpe: 8 },
+  ];
+  beforeEach(seedBoth);
+
+  /** The same request over HTTP, on the same server and table. */
+  const overHttp = async (path: string, body: unknown) => {
+    const response = await world.post(body, { authorization: `Bearer ${world.issuer.mintAppToken({ subject: AURORA.subject })}` }, path);
+    expect(response.status).toBe(200);
+    return response.text();
+  };
+
+  it('are the same bytes over HTTP and MCP, and write nothing', async () => {
+    const { call } = await world.connect(AURORA.subject);
+    const { writes } = world.state;
+    const { data, text } = await call('get_target_weights', { requests });
+    expect(await overHttp('/targets/candidates', { requests })).toBe(JSON.stringify(data));
+    expect(data).toMatchObject({
+      candidates: [
+        { candidate: { status: 'available', methodVersion: 'target-epley-inverse-v1' } },
+        { candidate: { basis: 'bodyweight' } },
+        { candidate: { status: 'insufficient', value: null, missing: { code: 'no_observations' } } },
+      ],
+    });
+    expect(text).toContain('no candidate. No Overhead press is logged');
+    expect(world.state.writes).toBe(writes);
+  });
+
+  it('evaluate a plan alike over HTTP and MCP, with diagnostics beside the publishing rules', async () => {
+    const { call } = await world.connect(AURORA.subject);
+    const { phase } = (await call('get_phase', { phaseId: 'phase-1' })).data as { phase: Phase };
+    const draft = strip(phase);
+    const bench = draft.workouts[1]!.blocks[1]!.movements[0]!;
+    bench.sets[0]!.load!.value = 101;
+    bench.sets[1]!.load!.value = 225;
+    const { writes } = world.state;
+    const { data, text } = await call('evaluate_workout', { phase: draft, expectedRevision: 1 });
+    const at = (set: number) => `workouts[1].blocks[1].movements[0].sets[${set}].load`;
+    expect(data).toMatchObject({ valid: true, diagnosticsOmitted: 0 });
+    expect(data.diagnostics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: at(0), severity: 'error', code: 'load_not_feasible', suggestedLoad: { value: 100, unit: 'lb', basis: 'total' } }),
+        expect.objectContaining({ path: at(1), severity: 'error', code: 'load_above_evidence' }),
+      ]),
+    );
+    expect(text).toMatch(/errors to address before publishing/);
+    const { asOf: _, ...evaluation } = data;
+    expect(JSON.parse(await overHttp('/phases/evaluate', { payload: draft, expectedRevision: 1 }))).toEqual(evaluation);
+    expect(world.state.writes).toBe(writes);
+
+    // For changes, paths start at the arguments.
+    const workout = { ...draft.workouts[1]!, id: 'workout-heavier' };
+    const { data: change } = await call('evaluate_workout', { phaseId: 'phase-1', changes: [{ occurrenceId: 'day-6', workout }] });
+    expect((change.diagnostics as { path: string }[]).map(({ path }) => path)).toContain('changes[0].workout.blocks[1].movements[0].sets[0].load');
+  });
+
+  it('refuse a batch that is too large and a request without one effort cap', async () => {
+    const { call } = await world.connect(AURORA.subject, [read]);
+    const many = Array.from({ length: 21 }, () => requests[0]!);
+    expect((await call('get_target_weights', { requests: many })).error).toMatchObject({ code: 'validation_failed', issues: [{ path: 'requests', code: 'too_big' }] });
+    const { targetRpe: _, ...uncapped } = requests[0]!;
+    for (const request of [uncapped, { ...requests[0]!, repsInReserve: 2 }]) {
+      expect((await call('get_target_weights', { requests: [request] })).error).toMatchObject({ issues: [{ path: 'requests[0].targetRpe', code: 'effort_cap' }] });
+    }
   });
 });

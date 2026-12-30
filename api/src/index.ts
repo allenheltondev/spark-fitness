@@ -46,4 +46,7 @@ export * from './services/calendar';
 export * from './services/sessions';
 export * from './services/sessionReads';
 export * from './services/coaching';
+export * from './services/targets';
+export * from './services/evaluation';
+export * from './services/progress';
 export { MAX_BODY_BYTES, type HttpHandler } from './http/router';

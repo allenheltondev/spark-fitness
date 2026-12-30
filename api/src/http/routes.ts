@@ -7,6 +7,7 @@ import {
   ExerciseIdSchema,
   IdSchema,
   InstantSchema,
+  LoadSchema,
   LocalDateSchema,
   LogMetricSchema,
   LogSetSchema,
@@ -22,15 +23,16 @@ import {
   SubstituteMovementSchema,
   UndoSetSchema,
   UpdateWorkoutsSchema,
+  TargetCandidatesRequestSchema,
   validateSchema,
   VoidMetricSchema,
 } from '@spark/domain';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { PERMISSIONS } from '../auth/principal';
 import { invalid, NotFoundError, ValidationFailedError } from '../errors';
 import { getCalendar, getToday } from '../services/calendar';
+import { evaluatePhase } from '../services/evaluation';
 import {
-  evaluatePhase,
   getPhase,
   getWorkout,
   getWorkoutsOn,
@@ -49,6 +51,8 @@ import {
   voidBodyMetric,
 } from '../services/metrics';
 import { getProfile, updateProfile, UpdateProfileSchema } from '../services/profile';
+import { getExerciseProgress, getProgressHistory, getProgressOverview, getProgressRecords } from '../services/progress';
+import { getTargetCandidates } from '../services/targets';
 import { listRecords, RecordTypeSchema } from '../services/records';
 import {
   getExerciseHistory,
@@ -125,7 +129,7 @@ const planRoutes: readonly Route[] = [
     method: 'POST',
     path: '/phases/evaluate',
     permissions: [read],
-    handle: async ({ store, body, service }) => ({ body: await evaluatePhase(store, body(EvaluatePhaseSchema), service) }),
+    handle: async (c) => ({ body: await evaluatePhase(c.store, c.body(EvaluatePhaseSchema), c.service, canSeePrivate(c)) }),
   },
   {
     method: 'GET',
@@ -312,7 +316,16 @@ export const routes: readonly Route[] = [
   },
   ...planRoutes,
   ...sessionRoutes,
+  {
+    method: 'POST',
+    path: '/targets/candidates',
+    permissions: [read],
+    handle: async (c) => ({
+      body: await getTargetCandidates(c.store, c.body(TargetCandidatesRequestSchema), c.now, canSeePrivate(c)),
+    }),
+  },
   ...metricRoutes(),
+  ...progressRoutes(),
 ];
 
 /** Body measurements. Reading needs `sensitive`; writing also needs Spark's own client. */
@@ -348,5 +361,66 @@ function metricRoutes(): readonly Route[] {
     write('POST', '/metrics', (c) => logBodyMetric(c.store, c.body(LogMetricSchema), c.service)),
     write('PATCH', '/metrics/{metricId}', (c) => correctBodyMetric(c.store, metricId(c), c.body(CorrectMetricSchema), c.service)),
     write('POST', '/metrics/{metricId}/void', (c) => voidBodyMetric(c.store, metricId(c), c.body(VoidMetricSchema), c.service)),
+  ];
+}
+
+/** Derived figures for the Progress screen. Same envelopes as the coaching tools. */
+function progressRoutes(): readonly Route[] {
+  const exerciseId = ({ params }: RequestContext) => parse('exercise', ExerciseIdSchema, params.exercise);
+  const phaseId = ({ query }: RequestContext) => parse('phaseId', IdSchema.optional(), query.phaseId);
+  const count = (name: string, value: string | undefined) =>
+    value === undefined ? undefined : parse(name, z.coerce.number().int().min(1).max(1000), value);
+  const pinLoad = ({ query: { pinLoadValue, pinLoadUnit, pinLoadBasis } }: RequestContext) =>
+    pinLoadValue === undefined && pinLoadUnit === undefined && pinLoadBasis === undefined
+      ? undefined
+      : parse('pinLoad', LoadSchema, {
+          value: pinLoadValue?.trim() ? Number(pinLoadValue) : undefined,
+          unit: pinLoadUnit,
+          basis: pinLoadBasis,
+        });
+  const paging = ({ principal, query }: RequestContext) => ({
+    subject: principal.subject,
+    limit: count('limit', query.limit),
+    cursor: query.cursor,
+  });
+  const get = (path: string, run: (context: RequestContext) => Promise<unknown>): Route => ({
+    method: 'GET',
+    path,
+    permissions: [read],
+    handle: async (context) => ({ body: await run(context) }),
+  });
+  return [
+    get('/progress', (c) => getProgressOverview(c.store, { phaseId: phaseId(c) }, c.now, canSeePrivate(c))),
+    get('/progress/records', (c) =>
+      getProgressRecords(
+        c.store,
+        { ...paging(c), exercise: parse('exercise', ExerciseIdSchema.optional(), c.query.exercise) },
+        c.now,
+        canSeePrivate(c),
+      ),
+    ),
+    get('/progress/exercises/{exercise}', (c) =>
+      getExerciseProgress(
+        c.store,
+        {
+          exercise: exerciseId(c),
+          phaseId: phaseId(c),
+          from: parse('from', LocalDateSchema.optional(), c.query.from),
+          to: parse('to', LocalDateSchema.optional(), c.query.to),
+          pinReps: count('pinReps', c.query.pinReps),
+          pinLoad: pinLoad(c),
+        },
+        c.now,
+        canSeePrivate(c),
+      ),
+    ),
+    get('/progress/exercises/{exercise}/history', (c) =>
+      getProgressHistory(
+        c.store,
+        { ...paging(c), exercise: exerciseId(c), order: c.query.order === 'asc' ? 'asc' : 'desc' },
+        c.now,
+        canSeePrivate(c),
+      ),
+    ),
   ];
 }

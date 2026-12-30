@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { EquipmentSchema } from './exercise';
 import { convertWeight, WeightUnitSchema } from './load';
 import type { Weight } from './load';
+import type { Equipment, Exercise } from './exercise';
 import { customIssue, InstantSchema, NoteSchema, RevisionSchema, SchemaVersionSchema, TimeZoneSchema } from './primitives';
 
 export const LengthUnitSchema = z.enum(['cm', 'in']);
@@ -61,6 +62,22 @@ export const EquipmentItemSchema = z.strictObject({
   loading: LoadingSchema.optional(),
 });
 export type EquipmentItem = z.infer<typeof EquipmentItemSchema>;
+
+/** Equipment that comes in weights, so a target must match one that exists. */
+export const LOADED_EQUIPMENT: ReadonlySet<Equipment> = new Set<Equipment>([
+  'barbell',
+  'dumbbells',
+  'kettlebell',
+  'medicine-ball',
+  'cable-machine',
+  'sled',
+]);
+
+/** The implement whose weight is the movement's load. Undefined for bodyweight and unloaded movements. */
+export const loadedImplement = (exercise: Exercise): Equipment | undefined =>
+  exercise.loadBasis === 'total' || exercise.loadBasis === 'per-hand'
+    ? exercise.equipment.find((item) => LOADED_EQUIPMENT.has(item))
+    : undefined;
 
 export const WeekdaySchema = z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']);
 export type Weekday = z.infer<typeof WeekdaySchema>;

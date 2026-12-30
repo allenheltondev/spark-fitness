@@ -7,6 +7,7 @@ import {
   getCoachingBrief,
   getPhase,
   getSession,
+  getTargetCandidates,
   getWorkout,
   getWorkoutComparables,
   getWorkoutExceptions,
@@ -27,9 +28,10 @@ import {
   LocalDateSchema,
   MetricKindSchema,
   PhaseDraftSchema,
+  TargetCandidatesRequestSchema,
   UpdateWorkoutsSchema,
 } from '@spark/domain';
-import type { AthleteProfile, BodyMetric, PlannedWorkout, SetTarget, WorkoutExceptions } from '@spark/domain';
+import type { AthleteProfile, BodyMetric, PlanDiagnostic, PlannedWorkout, SetTarget, WorkoutExceptions } from '@spark/domain';
 import { z } from 'zod';
 import { openPage } from '../cursor';
 import { boundExclusions } from './metrics';
@@ -114,6 +116,16 @@ const describeExceptions = ({ session, exceptions, unloggedTargetIds }: WorkoutE
       return `- ${targetId} ${target.exercise}: ${parts.join('; ')}`;
     }),
   );
+
+function describeDiagnostics(diagnostics: readonly PlanDiagnostic[] | null) {
+  if (diagnostics === null) return 'Loads, effort, rest and time were not checked. Fix the errors first.';
+  if (diagnostics.length === 0) return 'Loads, effort, rest and time raise no questions.';
+  const errors = diagnostics.filter(({ severity }) => severity === 'error').length;
+  return lines(
+    `${plural(diagnostics.length, 'diagnostic')} on loads, effort, rest and time${errors > 0 ? `, ${plural(errors, 'error')} to address before publishing` : ''}:`,
+    issueLines(diagnostics),
+  );
+}
 
 export const readTools: readonly Tool[] = [
   defineTool({
@@ -399,10 +411,36 @@ export const readTools: readonly Tool[] = [
   }),
 
   defineTool({
+    name: 'get_target_weights',
+    title: 'Target weights',
+    description:
+      'A load to consider for each movement and set scheme you name, before you prescribe it. Every answer states the reps held in reserve, each step from the evidence to a load the athlete’s equipment can make, what they did last time across all sets, and `flags`. `candidate.method` says whether it inverts a strength estimate or falls back to the last completed load. Resolve every warning with the athlete before using a load. When the evidence is insufficient, `candidate.missing` says what to log or ask for: do not invent a number. A candidate is never an instruction, and never a max attempt.',
+    permission,
+    annotations: READ,
+    schema: z.object(TargetCandidatesRequestSchema.shape),
+    async run(request, context) {
+      const result = await getTargetCandidates(context.store, request, now(context), { sensitive: context.sensitive });
+      return {
+        data: result,
+        text: lines(
+          ...result.candidates.map(({ exercise, scheme, candidate, flags }) => {
+            const effort = scheme.targetRpe === null ? `${scheme.repsInReserve ?? 'over 5'} in reserve` : `RPE ${scheme.targetRpe}`;
+            const answer = candidate.status === 'available' ? `consider ${candidate.display.text} (${candidate.methodVersion})` : `no candidate. ${candidate.missing.message}`;
+            return lines(
+              `- ${exercise} ${scheme.sets} × ${scheme.reps} at ${effort}: ${answer}`,
+              ...flags.map(({ severity, message }) => `  - ${severity}: ${message}`),
+            );
+          }),
+        ),
+      };
+    },
+  }),
+
+  defineTool({
     name: 'evaluate_workout',
     title: 'Preview a plan change',
     description:
-      'Dry run. Checks a proposed change with every rule that publishing applies and writes nothing. Send `phase` to preview publish_phase, or `phaseId` with `changes` to preview update_workouts. Returns `valid`, the current revision, what would change, and `issues` with a field path, severity and remediation. Fix errors, explain warnings to the athlete, and get their agreement before publishing. Paths are relative to `phase`, or to the arguments for `changes`.',
+      'Dry run. Checks a proposed change with every rule that publishing applies and writes nothing. Send `phase` to preview publish_phase, or `phaseId` with `changes` to preview update_workouts. Returns `valid`, the current revision, what would change, and `issues` with a field path, severity and remediation. Also returns `diagnostics`: loads, effort, rest and time checked against the athlete’s equipment and history. They never stop a publish, so a plan can be `valid` and still ask for a load the athlete cannot make. Fix errors in both lists, explain warnings to the athlete, and get their agreement before publishing. Paths are relative to `phase`, or to the arguments for `changes`.',
     permission,
     annotations: READ,
     schema: z.object({
@@ -417,15 +455,15 @@ export const readTools: readonly Tool[] = [
       changes: UpdateWorkoutsSchema.shape.payload.shape.changes.optional().describe('New prescriptions for upcoming days'),
       expectedRevision: z.int().min(0).optional().describe('Also checks that the phase is still at this revision'),
     }),
-    async run({ phase, phaseId, changes, expectedRevision }, { store, service }) {
+    async run({ phase, phaseId, changes, expectedRevision }, { store, service, sensitive }) {
       const revision = expectedRevision === undefined ? {} : { expectedRevision };
       let result;
-      if (phase !== undefined && !phaseId && !changes) result = await evaluatePhase(store, { ...revision, payload: phase }, service);
+      if (phase !== undefined && !phaseId && !changes) result = await evaluatePhase(store, { ...revision, payload: phase }, service, { sensitive });
       else if (phase === undefined && phaseId && changes) {
-        const preview = await evaluateWorkoutChanges(store, phaseId, { ...revision, payload: { changes } }, service);
-        result = { ...preview, issues: argumentPaths(preview.issues) };
+        const preview = await evaluateWorkoutChanges(store, phaseId, { ...revision, payload: { changes } }, service, { sensitive });
+        result = { ...preview, issues: argumentPaths(preview.issues), diagnostics: preview.diagnostics && argumentPaths(preview.diagnostics) };
       } else throw invalid('phase', 'which_change', 'Send one kind of change', 'Send phase alone, or phaseId with changes');
-      const { valid, currentRevision, issues, summary } = result;
+      const { valid, currentRevision, issues, summary, diagnostics, diagnosticsOmitted } = result;
       return {
         data: { asOf: service.now.toISOString(), ...result },
         text: lines(
@@ -433,6 +471,8 @@ export const readTools: readonly Tool[] = [
           summary &&
             `Would add ${summary.added.length}, update ${summary.updated.length}, remove ${summary.removed.length} and keep ${summary.preserved.length} protected days.`,
           issueLines(issues),
+          describeDiagnostics(diagnostics),
+          diagnosticsOmitted > 0 && `${plural(diagnosticsOmitted, 'less severe diagnostic')} left out.`,
         ),
       };
     },

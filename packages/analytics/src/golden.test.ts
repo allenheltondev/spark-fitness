@@ -7,6 +7,7 @@ import {
   exerciseHistory,
   listRecords,
   pinnedRepsSeries,
+  targetCandidate,
 } from './index';
 
 const block = input(benchBlock(), { asOf: '2026-03-01T00:00:00.000Z' });
@@ -23,6 +24,13 @@ describe('golden bench block', () => {
   it('five-rep pin', () => golden(pinnedRepsSeries(block, { exercise: BENCH, reps: 5 }), 'bench-pinned-5'));
   it('singles', () => golden(bestSinglesSeries(block, { exercise: BENCH }), 'bench-singles'));
   it('history page', () => golden(exerciseHistory(block, { exercise: BENCH, limit: 2 }), 'bench-history-page-1'));
+  it('target', () =>
+    golden(
+      targetCandidate(block, { exercise: BENCH, sets: 3, reps: 5, restSeconds: 120, targetRpe: 8 }, {
+        equipment: [{ equipment: 'barbell', loading: { type: 'steps', unit: 'lb', min: 45, max: 300, step: 5 } }, { equipment: 'bench' }, { equipment: 'rack' }],
+      }),
+      'bench-target',
+    ));
   it('records', () => {
     // Condensed: the metric envelope is already pinned by the files above.
     const rows = listRecords(block).items.map((r) => ({

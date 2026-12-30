@@ -16,6 +16,8 @@ export const METHODS = {
   'ghost-lead': 'ghost-lead-v1',
   'session-exceptions': 'session-exceptions-v1',
   adherence: 'adherence-v1',
+  'target-epley-inverse': 'target-epley-inverse-v1',
+  'target-carry-forward': 'target-carry-forward-v1',
 } as const;
 export type Method = keyof typeof METHODS;
 
@@ -73,7 +75,13 @@ export type MissingCode =
   | 'no_elapsed_time'
   | 'checkpoint_not_reached'
   | 'checkpoint_mismatch'
-  | 'no_schedule';
+  | 'no_schedule'
+  | 'max_attempt'
+  | 'review_required'
+  | 'body_weight_unavailable'
+  | 'equipment_unavailable'
+  | 'increments_unknown'
+  | 'below_minimum';
 
 export interface MissingData {
   code: MissingCode;

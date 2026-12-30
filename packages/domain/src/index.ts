@@ -16,6 +16,8 @@ export * from './exercise';
 export * from './catalog';
 export * from './workout';
 export * from './steps';
+export * from './duration';
+export * from './targets';
 export * from './phase';
 export * from './session';
 export * from './execution';

@@ -1,7 +1,8 @@
 import type { Workout } from '@spark/domain';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { TenantStore } from '../store/tenantStore';
-import { evaluateWorkoutChanges, getAthleteContext, getCoachingBrief, loadProgressQuery } from './coaching';
+import { getAthleteContext, getCoachingBrief, loadProgressQuery } from './coaching';
+import { evaluateWorkoutChanges } from './evaluation';
 import { getPhase, rescheduleWorkout, updateWorkouts } from './plan';
 import { updateProfile, type ProfileInput } from './profile';
 import { completeSession, correctSetResult, logSetResult, skipSet } from './sessions';

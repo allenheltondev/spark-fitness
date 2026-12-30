@@ -19,6 +19,7 @@ const READS = [
   'get_progress_summary',
   'list_records',
   'get_body_metrics',
+  'get_target_weights',
   'evaluate_workout',
 ];
 const WRITES = ['publish_phase', 'update_workouts', 'reschedule_workout', 'update_profile'];

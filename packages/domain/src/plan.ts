@@ -11,7 +11,7 @@ import type { LocalDate } from './primitives';
 import { SessionStatusSchema } from './session';
 import type { SessionStatus } from './session';
 import { SessionSummarySchema, SessionViewSchema } from './logging';
-import { ValidationIssueSchema } from './validation';
+import { PlanDiagnosticSchema, ValidationIssueSchema } from './validation';
 import { WorkoutSchema } from './workout';
 import type { Movement, Workout } from './workout';
 
@@ -196,6 +196,13 @@ export const PhaseEvaluationSchema = z.object({
   issues: z.array(ValidationIssueSchema),
   /** Null when the draft is too broken to compare. */
   summary: PlanChangeSummarySchema.nullable(),
+  /**
+   * Loads, effort, rest and time checked against the athlete's equipment and history. Errors first, then
+   * in plan order. They do not affect `valid`. Null when the draft is too broken to check.
+   */
+  diagnostics: z.array(PlanDiagnosticSchema).nullable(),
+  /** Left out because there were too many, least severe first. */
+  diagnosticsOmitted: z.int().min(0),
 });
 export type PhaseEvaluation = z.infer<typeof PhaseEvaluationSchema>;
 
