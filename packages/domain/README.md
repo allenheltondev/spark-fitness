@@ -13,7 +13,8 @@ The single source of Spark's contracts. Every schema is exported as `XSchema` wi
 | `execution` | Resumable position and timer, mutation envelope |
 | `plan` | Views and requests for phases, calendar and Today, `applySubstitutions`, `occurrenceStatus` |
 | `logging` | Views and requests for sessions and sets, `applyActual`, `summarizeSession` |
-| `profile` | Time zone and preferred unit; #14 extends it |
+| `profile` | Time zone, units, equipment and increments, availability, private free text, `feasibleLoads`, `roundDownToIncrement` |
+| `metrics` | Body weight and measurements, corrections, length conversion |
 | `validation`, `validate` | `ValidationIssue`, `validatePhase`, `validatePhaseDraft`, `validateWorkout`, `validateSessionRecord` |
 | `fixtures` | Two synthetic athletes with overlapping IDs, plus builders |
 
@@ -34,3 +35,11 @@ The single source of Spark's contracts. Every schema is exported as `XSchema` wi
 - **No athlete ID appears in any payload.** Identity comes from verified credentials.
 
 The catalog is fixed in code. To add a movement, add an entry; never change what an existing ID means. Validators accept another lookup through `{ exercises }`.
+
+## Profile and body metrics
+
+- **Loadings** are written in the unit on the implement: `steps` (dumbbells, stacks), `plates` (bar plus pairs) or `fixed` (kettlebells). `roundDownToIncrement` never rounds up and says why when nothing fits.
+- **Sensitive** profile fields are `SENSITIVE_PROFILE_FIELDS` (goals, restrictions, preferences). Every body metric is sensitive.
+- **As entered.** A metric keeps the value and unit typed. `metricInUnit` converts for display only, so switching units back shows the original.
+- **Corrections** add revisions under one `id`; `voided` removes the entry. `resolveEffectiveMetrics` takes an `asOf` instant, `latestBodyWeight` also a local date.
+- There are no photo or wearable fields, and unknown fields are errors.

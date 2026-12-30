@@ -1,0 +1,388 @@
+import { exerciseAnalytics, exerciseHistory, listRecords, progressSummary, type AnalyticsInput, type DateWindow } from '@spark/analytics';
+import {
+  evaluatePhase,
+  evaluateWorkoutChanges,
+  getAthleteContext,
+  getCoachingBrief,
+  getPhase,
+  getSession,
+  getWorkout,
+  getWorkoutComparables,
+  getWorkoutExceptions,
+  getWorkoutsOn,
+  invalid,
+  listSessions,
+  loadAnalyticsInput,
+  loadProgressQuery,
+  PERMISSIONS,
+} from '@spark/api';
+import {
+  EXERCISE_CATALOG,
+  ExerciseIdSchema,
+  formatLoad,
+  IdSchema,
+  LoadSchema,
+  LocalDateSchema,
+  PhaseDraftSchema,
+  UpdateWorkoutsSchema,
+} from '@spark/domain';
+import type { PlannedWorkout, SetTarget, WorkoutExceptions } from '@spark/domain';
+import { z } from 'zod';
+import { openPage } from '../cursor';
+import { boundExclusions } from './metrics';
+import { argumentPaths, defineTool, issueLines, lines, plural, READ, type Tool, type ToolContext } from './tool';
+
+const permission = PERMISSIONS.read;
+const exercise = ExerciseIdSchema.describe('Exact variant ID, such as bench.flat.barbell. get_athlete_context lists them');
+const window = {
+  from: LocalDateSchema.optional().describe('First local date to include. Omit for all history'),
+  to: LocalDateSchema.optional().describe('Last local date to include'),
+};
+const cursor = z.string().max(2000).optional().describe('nextCursor from the previous page, with every other argument unchanged');
+const limit = (preset: number, max: number) => z.int().min(1).max(max).optional().describe(`Page size. Defaults to ${preset}`);
+
+/** The input every analytics tool shares with the app. Only a sensitive caller may see totals that reveal body weight. */
+async function analyticsInput({ store, sensitive }: ToolContext, asOf: string, { from, to }: DateWindow = {}): Promise<AnalyticsInput> {
+  const { bodyWeights, ...input } = await loadAnalyticsInput(store, new Date(asOf));
+  return { ...input, ...(sensitive && bodyWeights && { bodyWeights }), ...((from || to) && { window: { from, to } }) };
+}
+
+function checkWindow({ from, to }: DateWindow): void {
+  if (from && to && to < from) throw invalid('to', 'date_range', 'The range ends before it starts', 'Use a date on or after `from`');
+}
+
+const now = ({ service }: ToolContext) => service.now;
+const pageScope = ({ principal }: ToolContext, tool: string, query: object) => ({ subject: principal.subject, tool, query });
+
+const describeTarget = ({ load, reps, durationSeconds, distance }: SetTarget) =>
+  [
+    load && formatLoad(load),
+    reps !== undefined && plural(reps, 'rep'),
+    durationSeconds !== undefined && `${durationSeconds} s`,
+    distance && `${distance.value} ${distance.unit}`,
+  ]
+    .filter(Boolean)
+    .join(' × ');
+
+export const describeWorkout = ({ workout, date, status, phaseId, occurrenceId, phaseRevision, moved, originalDate }: PlannedWorkout) =>
+  lines(
+    `${workout.name} on ${date}${moved ? ` (moved from ${originalDate})` : ''}: ${status}. Phase ${phaseId}, day ${occurrenceId}, phase revision ${phaseRevision}.`,
+    ...workout.blocks.flatMap(({ movements }) =>
+      movements.map(({ exercise, sets }) => `- ${exercise}: ${sets.map(describeTarget).join('; ')}`),
+    ),
+  );
+
+const describeExceptions = ({ session, exceptions, unloggedTargetIds }: WorkoutExceptions) =>
+  lines(
+    `${session.workoutName} on ${session.localDate} (${session.id}, ${session.status}): ${plural(exceptions.length, 'exception')}, ${unloggedTargetIds.length} not logged.`,
+    ...exceptions.map(({ targetId, target, differences }) => {
+      const parts = differences.map((difference) => {
+        if (difference.kind === 'skipped') return 'skipped';
+        if (difference.kind === 'reps') return `target ${difference.planned} reps, actual ${difference.actual ?? 'unknown'}`;
+        if (difference.kind === 'substitution') return `did ${difference.actual} instead`;
+        if (difference.kind === 'load') {
+          const [planned, actual] = [difference.planned, difference.actual].map((load) => (load ? formatLoad(load) : 'none'));
+          return `target load ${planned}, actual ${actual}`;
+        }
+        return `${difference.kind} differed`;
+      });
+      return `- ${targetId} ${target.exercise}: ${parts.join('; ')}`;
+    }),
+  );
+
+export const readTools: readonly Tool[] = [
+  defineTool({
+    name: 'get_coaching_brief',
+    title: 'Coaching brief',
+    description:
+      'Start here, before proposing anything. Returns the athlete’s context, the active phase with the `revision` to send when changing it, all phases, planned days from two weeks back to two weeks ahead, recent sessions with what differed from plan, and `flags` that name missing, stale or ambiguous information. Resolve the warnings with the athlete instead of guessing. A null effort is unknown, never maximal.',
+    permission,
+    annotations: READ,
+    schema: z.object({}),
+    async run(_, context) {
+      const brief = await getCoachingBrief(context.store, now(context), { sensitive: context.sensitive });
+      const { activePhase, recentSessions, schedule, flags, today } = brief;
+      const upcoming = schedule.filter(({ date, status }) => status === 'planned' && today && date >= today);
+      return {
+        data: brief,
+        text: lines(
+          activePhase
+            ? `Active phase "${activePhase.name}" (${activePhase.id}), week ${activePhase.week} of ${activePhase.durationWeeks}, revision ${activePhase.revision}.`
+            : 'No active phase.',
+          today && `Today is ${today}. ${plural(upcoming.length, 'workout')} planned in the next two weeks, ${plural(recentSessions.length, 'recent session')}.`,
+          ...flags.map(({ severity, message, action }) => `- ${severity}: ${message}. ${action}.`),
+        ),
+      };
+    },
+  }),
+
+  defineTool({
+    name: 'get_athlete_context',
+    title: 'Athlete context',
+    description:
+      'The athlete’s profile: time zone, units, equipment with its load increments, availability, and with the sensitive permission goals, restrictions, preferences and latest body weight. `missing` names fields nobody filled in and `withheld` those you may not see. Also lists every exercise ID a plan may use. Read this before update_profile.',
+    permission,
+    annotations: READ,
+    schema: z.object({}),
+    async run(_, context) {
+      const athlete = await getAthleteContext(context.store, now(context), { sensitive: context.sensitive });
+      const { profile, missing, withheld } = athlete;
+      return {
+        data: { ...athlete, exercises: EXERCISE_CATALOG },
+        text: lines(
+          profile
+            ? `Profile revision ${profile.revision}: ${profile.timeZone}, loads in ${profile.preferredUnit}. Today is ${athlete.today}.`
+            : 'No profile yet. Create one with update_profile and expectedRevision 0.',
+          missing.length > 0 && `Not filled in: ${missing.join(', ')}.`,
+          withheld.length > 0 && `Not shared with you: ${withheld.join(', ')}.`,
+        ),
+      };
+    },
+  }),
+
+  defineTool({
+    name: 'get_phase',
+    title: 'Phase',
+    description:
+      'One whole phase as a coach edits it: weeks, workouts, schedule, exceptions, recovery days and benchmarks. To revise it, remove `revision` and `updatedAt` from `phase`, change the rest, preview with evaluate_workout, then send it to publish_phase with that revision as expectedRevision. Phase IDs come from get_coaching_brief.',
+    permission,
+    annotations: READ,
+    schema: z.object({ phaseId: IdSchema }),
+    async run({ phaseId }, context) {
+      const phase = await getPhase(context.store, phaseId);
+      return {
+        data: { asOf: now(context).toISOString(), phase },
+        text: `"${phase.name}" (${phase.id}) at revision ${phase.revision}: ${plural(phase.durationWeeks, 'week')} from ${phase.startDate}, ${plural(phase.schedule.length, 'day')}, ${plural(phase.workouts.length, 'workout')}, ${plural(phase.exceptions.length, 'schedule exception')}.`,
+      };
+    },
+  }),
+
+  defineTool({
+    name: 'get_workout',
+    title: 'Workout',
+    description:
+      'Planned workouts in full, as the athlete will perform them, with any logged session. Name one day by `phaseId` and `occurrenceId`, or a local `date` for everything on it. Set `comparables` to add the last comparable performance of every set, which is the evidence for choosing the next target.',
+    permission,
+    annotations: READ,
+    schema: z.object({
+      phaseId: IdSchema.optional(),
+      occurrenceId: IdSchema.optional().describe('A day ID from the phase schedule'),
+      date: LocalDateSchema.optional().describe('Use instead of phaseId and occurrenceId'),
+      comparables: z.boolean().optional().describe('Defaults to false'),
+    }),
+    async run({ phaseId, occurrenceId, date, comparables }, context) {
+      const { store, sensitive } = context;
+      const time = now(context);
+      let planned: PlannedWorkout[];
+      if (date && !phaseId && !occurrenceId) planned = await getWorkoutsOn(store, date, time);
+      else if (!date && phaseId && occurrenceId) planned = [await getWorkout(store, { phaseId, occurrenceId }, time)];
+      else throw invalid('date', 'which_workout', 'Name one day or one date', 'Send phaseId with occurrenceId, or date alone');
+      const workouts = await Promise.all(
+        planned.map(async (day) => ({
+          ...day,
+          sessionView: day.session && (await getSession(store, day.session.id, { sensitive })),
+          ...(comparables && { comparables: boundExclusions((await getWorkoutComparables(store, day, time)).sets) }),
+        })),
+      );
+      return {
+        data: { asOf: time.toISOString(), workouts },
+        text: workouts.length === 0 ? `Nothing is scheduled on ${date}.` : workouts.map(describeWorkout).join('\n\n'),
+      };
+    },
+  }),
+
+  defineTool({
+    name: 'get_exercise_history',
+    title: 'Exercise history',
+    description:
+      'Every session that planned or included one exact exercise, newest first: the original targets beside what was performed, after corrections. Unlogged sets are unknown, not missed. Pages stay consistent because they share the first page’s `asOf`.',
+    permission,
+    annotations: READ,
+    schema: z.object({
+      exercise,
+      ...window,
+      order: z.enum(['desc', 'asc']).optional().describe('Defaults to desc, newest first'),
+      limit: limit(10, 50).describe('Sessions per page. Defaults to 10'),
+      cursor,
+    }),
+    async run({ limit = 10, cursor, ...query }, context) {
+      checkWindow(query);
+      const page = openPage(pageScope(context, 'get_exercise_history', query), cursor, now(context));
+      const result = exerciseHistory(await analyticsInput(context, page.asOf, query), {
+        exercise: query.exercise,
+        order: query.order ?? 'desc',
+        limit,
+        cursor: page.after,
+      });
+      const { history } = result;
+      return {
+        data: { asOf: page.asOf, ...boundExclusions(result), nextCursor: page.next(result.nextCursor) },
+        text: lines(
+          history.status === 'available' ? `${query.exercise}: ${history.display.text}.` : history.missing.message,
+          ...(history.value ?? []).map(({ localDate, sets, unloggedTargetIds }) => {
+            const done = sets.map(({ performance }) => performance.display).join('; ') || 'nothing logged';
+            return `- ${localDate}: ${done}${unloggedTargetIds.length > 0 ? ` (${unloggedTargetIds.length} not logged)` : ''}`;
+          }),
+          result.nextCursor && 'More sessions follow. Pass nextCursor.',
+        ),
+      };
+    },
+  }),
+
+  defineTool({
+    name: 'get_workout_exceptions',
+    title: 'Planned versus actual',
+    description:
+      'Where sessions differed from their prescription, with the original target and the current result of each set. Corrections replace earlier results, so a set counts once. Name a `sessionId`, or omit it to page through sessions, newest first. Ask about ambiguous misses before increasing a target.',
+    permission,
+    annotations: READ,
+    schema: z.object({
+      sessionId: IdSchema.optional(),
+      limit: limit(10, 25).describe('Sessions per page. Defaults to 10'),
+      cursor,
+    }),
+    async run({ sessionId, limit = 10, cursor }, context) {
+      const { store, sensitive } = context;
+      if (sessionId && cursor) throw invalid('cursor', 'cursor', 'One session has no pages', 'Omit sessionId or cursor');
+      const page = openPage(pageScope(context, 'get_workout_exceptions', {}), cursor, now(context));
+      const list = sessionId
+        ? { items: [{ id: sessionId }] }
+        : await listSessions(store, { limit, descending: true, to: page.asOf, ...(page.after && { cursor: page.after }) });
+      const sessions = await Promise.all(list.items.map(({ id }) => getWorkoutExceptions(store, id, { sensitive })));
+      const nextCursor = page.next('nextCursor' in list ? list.nextCursor : null);
+      return {
+        data: { asOf: page.asOf, sessions, nextCursor },
+        text: lines(
+          sessions.length === 0 ? 'No sessions are logged.' : sessions.map(describeExceptions).join('\n'),
+          nextCursor && 'More sessions follow. Pass nextCursor.',
+        ),
+      };
+    },
+  }),
+
+  defineTool({
+    name: 'get_exercise_analytics',
+    title: 'Exercise analytics',
+    description:
+      'Trends for one exercise: load at a pinned rep count, reps at a pinned load, measured singles, estimated strength and current records. Every figure carries its unit, method and version, sample size, sources, exclusions and limitations. An estimate is not a lifted record and never an instruction to attempt a max. `pins` lists the rep counts and loads that have data.',
+    permission,
+    annotations: READ,
+    schema: z.object({
+      exercise,
+      pinReps: z.int().min(1).max(1000).optional().describe('Adds the highest load at exactly this many reps, per session'),
+      pinLoad: LoadSchema.optional().describe('Adds the most reps at exactly this load, per session'),
+      ...window,
+    }),
+    async run(query, context) {
+      checkWindow(query);
+      const asOf = now(context).toISOString();
+      const result = exerciseAnalytics(await analyticsInput(context, asOf, query), query);
+      const { latestEstimate, bestEstimate, records } = result;
+      return {
+        data: boundExclusions(result),
+        text: lines(
+          `${query.exercise} as of ${asOf}.`,
+          latestEstimate.status === 'available'
+            ? `Latest estimated max ${latestEstimate.display.text}${bestEstimate.status === 'available' ? `, best ${bestEstimate.display.text}` : ''} (${latestEstimate.methodVersion}, ${plural(latestEstimate.sampleSize, 'set')}).`
+            : `No estimate: ${latestEstimate.missing.message}`,
+          ...records.map(({ category, kind, qualifier, localDate, metric }) =>
+            `- ${category}${qualifier ? ` (${qualifier})` : ''}: ${metric.display.text}, ${kind}, ${localDate}`,
+          ),
+        ),
+      };
+    },
+  }),
+
+  defineTool({
+    name: 'get_progress_summary',
+    title: 'Progress summary',
+    description:
+      'All trained exercises with their latest and best performance and estimates, plus exceptions and adherence to the schedule. `from` and `to` limit every figure, best ones included. A past day with no log is unknown, not missed.',
+    permission,
+    annotations: READ,
+    schema: z.object(window),
+    async run(query, context) {
+      checkWindow(query);
+      const asOf = now(context).toISOString();
+      const [input, scope] = await Promise.all([analyticsInput(context, asOf, query), loadProgressQuery(context.store)]);
+      const result = progressSummary(input, scope);
+      const { exercises, exceptions, adherence } = result;
+      return {
+        data: boundExclusions(result),
+        text: lines(
+          `As of ${asOf}.`,
+          `Adherence: ${adherence.status === 'available' ? adherence.display.text : adherence.missing.message}`,
+          `Exceptions: ${exceptions.status === 'available' ? exceptions.display.text : exceptions.missing.message}`,
+          ...exercises.map(
+            ({ exercise, lastPerformed, latest, latestEstimate }) =>
+              `- ${exercise.name}, last on ${lastPerformed}: ${latest.display?.text ?? 'no working set'}${latestEstimate.display ? `, estimated max ${latestEstimate.display.text}` : ''}`,
+          ),
+        ),
+      };
+    },
+  }),
+
+  defineTool({
+    name: 'list_records',
+    title: 'Records',
+    description:
+      'Current records, by exercise. `kind` says whether one was lifted or estimated; never present an estimate as a lift. `previous` is what it beat, and null marks a first result rather than an improvement. A correction can revoke a record. Pages share the first page’s `asOf`.',
+    permission,
+    annotations: READ,
+    schema: z.object({ exercise: exercise.optional(), limit: limit(25, 100), cursor }),
+    async run({ limit = 25, cursor, ...query }, context) {
+      const page = openPage(pageScope(context, 'list_records', query), cursor, now(context));
+      const result = listRecords(await analyticsInput(context, page.asOf), { ...query, limit, cursor: page.after });
+      return {
+        data: { ...boundExclusions(result), nextCursor: page.next(result.nextCursor) },
+        text: lines(
+          result.items.length === 0 && 'No records yet.',
+          ...result.items.map(({ exercise, category, kind, qualifier, localDate, metric }) =>
+            `- ${exercise.name} ${category}${qualifier ? ` (${qualifier})` : ''}: ${metric.display.text}, ${kind}, ${localDate}`,
+          ),
+          result.nextCursor && 'More records follow. Pass nextCursor.',
+        ),
+      };
+    },
+  }),
+
+  defineTool({
+    name: 'evaluate_workout',
+    title: 'Preview a plan change',
+    description:
+      'Dry run. Checks a proposed change with every rule that publishing applies and writes nothing. Send `phase` to preview publish_phase, or `phaseId` with `changes` to preview update_workouts. Returns `valid`, the current revision, what would change, and `issues` with a field path, severity and remediation. Fix errors, explain warnings to the athlete, and get their agreement before publishing. Paths are relative to `phase`, or to the arguments for `changes`.',
+    permission,
+    annotations: READ,
+    schema: z.object({
+      phase: z.unknown().optional(),
+      phaseId: IdSchema.optional(),
+      changes: UpdateWorkoutsSchema.shape.payload.shape.changes.optional(),
+      expectedRevision: z.int().min(0).optional(),
+    }),
+    advertised: z.object({
+      phase: PhaseDraftSchema.optional().describe('A whole phase, without revision or updatedAt'),
+      phaseId: IdSchema.optional().describe('With `changes`: the phase to change'),
+      changes: UpdateWorkoutsSchema.shape.payload.shape.changes.optional().describe('New prescriptions for upcoming days'),
+      expectedRevision: z.int().min(0).optional().describe('Also checks that the phase is still at this revision'),
+    }),
+    async run({ phase, phaseId, changes, expectedRevision }, { store, service }) {
+      const revision = expectedRevision === undefined ? {} : { expectedRevision };
+      let result;
+      if (phase !== undefined && !phaseId && !changes) result = await evaluatePhase(store, { ...revision, payload: phase }, service);
+      else if (phase === undefined && phaseId && changes) {
+        const preview = await evaluateWorkoutChanges(store, phaseId, { ...revision, payload: { changes } }, service);
+        result = { ...preview, issues: argumentPaths(preview.issues) };
+      } else throw invalid('phase', 'which_change', 'Send one kind of change', 'Send phase alone, or phaseId with changes');
+      const { valid, currentRevision, issues, summary } = result;
+      return {
+        data: { asOf: service.now.toISOString(), ...result },
+        text: lines(
+          `${valid ? 'Valid' : 'Not valid'}. Nothing was written. ${currentRevision === 0 ? 'The phase does not exist yet; publish with expectedRevision 0.' : `The phase is at revision ${currentRevision}.`}`,
+          summary &&
+            `Would add ${summary.added.length}, update ${summary.updated.length}, remove ${summary.removed.length} and keep ${summary.preserved.length} protected days.`,
+          issueLines(issues),
+        ),
+      };
+    },
+  }),
+];

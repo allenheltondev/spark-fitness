@@ -7,7 +7,9 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node ../scripts/bundle-lambdas.mjs",
+    "coach": "node scripts/coach.mjs",
+    "dev": "node scripts/coach.mjs && node scripts/dev.mjs",
+    "build": "node scripts/coach.mjs && node ../scripts/bundle-lambdas.mjs",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

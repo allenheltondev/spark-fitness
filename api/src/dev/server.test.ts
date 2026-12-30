@@ -18,8 +18,8 @@ it('mints tokens the real router accepts, for two seeded athletes', async () => 
     const { token } = (await (await post('/__dev/token', { athlete })).json()) as { token: string };
     return (await fetch(`${url}/profile`, { headers: { authorization: `Bearer ${token}` } })).json();
   };
-  expect(await profileOf('aurora')).toEqual(fixtures.ATHLETE_AURORA.profile);
-  expect(await profileOf('borealis')).toEqual(fixtures.ATHLETE_BOREALIS.profile);
+  expect(await profileOf('aurora')).toMatchObject(fixtures.ATHLETE_AURORA.profile);
+  expect(await profileOf('borealis')).toMatchObject(fixtures.ATHLETE_BOREALIS.profile);
   expect((await fetch(`${url}/profile`)).status).toBe(401);
   expect((await post('/__dev/token', { athlete: '../x' })).status).toBe(422);
   await post('/__dev/reset', { seed: false });

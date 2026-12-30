@@ -2,6 +2,7 @@ import { addDays, daysBetween, fixtures, localDateInZone } from '@spark/domain';
 import type { Phase, SessionRecord } from '@spark/domain';
 import { putDay, putHeader, toDays } from '../services/planState';
 import { currentResultRecord, observationRecord, sessionRecord } from '../services/sessions';
+import { logBodyMetric } from '../services/metrics';
 import { keys } from '../store/keys';
 import type { TenantStore, TenantTransaction } from '../store/tenantStore';
 
@@ -59,7 +60,8 @@ export async function seedDemo(store: TenantStore, athlete: fixtures.SyntheticAt
       timeZone,
     }),
   );
-  await seed(store, profile, phase, [...history, ...trained]);
+  await seed(store, { ...profile, ...demoProfile(isAurora) }, phase, [...history, ...trained]);
+  await seedMetrics(store, isAurora, today, now);
 }
 
 async function seed(
@@ -94,5 +96,51 @@ function putRecord(tx: TenantTransaction, { session, results }: SessionRecord) {
     tx.append(observationRecord(result));
     const superseded = results.some(({ id, revision }) => id === result.id && revision > result.revision);
     if (!superseded) tx.append(currentResultRecord(result));
+  }
+}
+
+/** Fictional equipment, schedule and private notes, different for each athlete. */
+function demoProfile(isAurora: boolean): Partial<fixtures.SyntheticAthlete['profile']> {
+  const unit = isAurora ? 'lb' : 'kg';
+  const plates = (isAurora ? [45, 25, 10, 5, 2.5] : [20, 15, 10, 5, 2.5, 1.25]).map((weight) => ({ weight, pairs: 2 }));
+  return {
+    equipment: [
+      { equipment: 'barbell', loading: { type: 'plates', unit, bar: isAurora ? 45 : 20, plates } },
+      { equipment: 'rack' },
+      { equipment: 'bench' },
+      {
+        equipment: 'dumbbells',
+        loading: isAurora
+          ? { type: 'steps', unit, min: 5, max: 75, step: 5 }
+          : { type: 'fixed', unit, loads: [6, 10, 14, 18, 22] },
+      },
+    ],
+    availability: {
+      sessionMinutes: isAurora ? 60 : 45,
+      days: isAurora
+        ? [{ day: 'mon', from: '06:00', to: '07:30' }, { day: 'wed', from: '06:00', to: '07:30' }, { day: 'fri' }]
+        : [{ day: 'tue', from: '18:00', to: '19:00' }, { day: 'sat' }],
+    },
+    goals: isAurora ? 'Fictional goal: five clean pull-ups' : 'Fictional goal: a faster 2 km row',
+    restrictions: isAurora ? 'Fictional limit: no overhead pressing' : 'Fictional limit: no running',
+  };
+}
+
+/** Both athletes use the same IDs, so a mix-up between tenants shows at once. */
+async function seedMetrics(store: TenantStore, isAurora: boolean, today: string, now: Date): Promise<void> {
+  const unit = isAurora ? 'lb' : 'kg';
+  const entries = [
+    { id: 'weight-1', kind: 'body-weight', value: isAurora ? 152.4 : 88.2, unit, ago: 21 },
+    { id: 'weight-2', kind: 'body-weight', value: isAurora ? 151.8 : 87.6, unit, ago: 14 },
+    { id: 'weight-3', kind: 'body-weight', value: isAurora ? 151.2 : 87.9, unit, ago: 7 },
+    { id: 'waist-1', kind: 'waist', value: isAurora ? 30.5 : 92, unit: isAurora ? 'in' : 'cm', ago: 14 },
+  ] as const;
+  for (const { ago, ...entry } of entries) {
+    const input = {
+      operationId: `seed-metric-${entry.id}`,
+      expectedRevision: 0,
+      payload: { ...entry, observedOn: addDays(today, -ago) },
+    };
+    await logBodyMetric(store, input, { now, actor: 'athlete' });
   }
 }

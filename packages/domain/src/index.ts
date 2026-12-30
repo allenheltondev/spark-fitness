@@ -21,6 +21,7 @@ export * from './session';
 export * from './execution';
 export * from './results';
 export * from './profile';
+export * from './metrics';
 export * from './validation';
 export * from './validate';
 export * from './plan';

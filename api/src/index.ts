@@ -37,9 +37,12 @@ export {
   type TenantTransaction,
 } from './store/tenantStore';
 export * from './services/profile';
+export * from './services/metrics';
 export * from './services/records';
 export type { ServiceContext } from './services/operations';
 export * from './services/plan';
 export * from './services/calendar';
 export * from './services/sessions';
 export * from './services/sessionReads';
+export * from './services/coaching';
+export { MAX_BODY_BYTES, type HttpHandler } from './http/router';

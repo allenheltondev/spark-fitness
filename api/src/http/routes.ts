@@ -1,5 +1,6 @@
 import {
   AnnotateSessionSchema,
+  CorrectMetricSchema,
   CorrectSetSchema,
   EndSessionSchema,
   EvaluatePhaseSchema,
@@ -7,7 +8,9 @@ import {
   IdSchema,
   InstantSchema,
   LocalDateSchema,
+  LogMetricSchema,
   LogSetSchema,
+  MetricKindSchema,
   PauseSessionSchema,
   PublishPhaseSchema,
   RescheduleWorkoutSchema,
@@ -20,6 +23,7 @@ import {
   UndoSetSchema,
   UpdateWorkoutsSchema,
   validateSchema,
+  VoidMetricSchema,
 } from '@spark/domain';
 import type { z } from 'zod';
 import { PERMISSIONS } from '../auth/principal';
@@ -37,6 +41,13 @@ import {
   substituteMovement,
   updateWorkouts,
 } from '../services/plan';
+import {
+  correctBodyMetric,
+  getLatestBodyWeight,
+  listBodyMetrics,
+  logBodyMetric,
+  voidBodyMetric,
+} from '../services/metrics';
 import { getProfile, updateProfile, UpdateProfileSchema } from '../services/profile';
 import { listRecords, RecordTypeSchema } from '../services/records';
 import {
@@ -261,11 +272,11 @@ export const routes: readonly Route[] = [
     method: 'GET',
     path: '/me',
     permissions: [read],
-    handle: async ({ principal, store }) => ({
+    handle: async (c) => ({
       body: {
-        subject: principal.subject,
-        permissions: [...principal.permissions],
-        profile: (await getProfile(store)) ?? null,
+        subject: c.principal.subject,
+        permissions: [...c.principal.permissions],
+        profile: (await getProfile(c.store, canSeeNotes(c))) ?? null,
       },
     }),
   },
@@ -273,8 +284,8 @@ export const routes: readonly Route[] = [
     method: 'GET',
     path: '/profile',
     permissions: [read],
-    handle: async ({ store }) => {
-      const profile = await getProfile(store);
+    handle: async (c) => {
+      const profile = await getProfile(c.store, canSeeNotes(c));
       if (!profile) throw new NotFoundError('No profile yet. Create one with expectedRevision 0');
       return { body: profile };
     },
@@ -283,7 +294,7 @@ export const routes: readonly Route[] = [
     method: 'PUT',
     path: '/profile',
     permissions: [plan],
-    handle: async ({ store, body, now }) => ({ body: await updateProfile(store, body(UpdateProfileSchema), now) }),
+    handle: async (c) => ({ body: await updateProfile(c.store, c.body(UpdateProfileSchema), c.now, canSeeNotes(c)) }),
   },
   {
     method: 'GET',
@@ -301,4 +312,41 @@ export const routes: readonly Route[] = [
   },
   ...planRoutes,
   ...sessionRoutes,
+  ...metricRoutes(),
 ];
+
+/** Body measurements. Reading needs `sensitive`; writing also needs Spark's own client. */
+function metricRoutes(): readonly Route[] {
+  const metricId = ({ params }: RequestContext) => parse('metricId', IdSchema, params.metricId);
+  const write = (method: Route['method'], path: string, run: (context: RequestContext) => Promise<unknown>): Route => ({
+    method,
+    path,
+    permissions: [plan, sensitive],
+    athleteOnly: true,
+    handle: async (context) => ({ body: await run(context) }),
+  });
+  return [
+    {
+      method: 'GET',
+      path: '/metrics',
+      permissions: [read, sensitive],
+      handle: async ({ store, query, page }) => {
+        const kind = parse('kind', MetricKindSchema, query.kind);
+        return { body: await listBodyMetrics(store, { ...page(), kind, descending: query.order !== 'asc' }) };
+      },
+    },
+    {
+      method: 'GET',
+      path: '/metrics/latest-body-weight',
+      permissions: [read, sensitive],
+      handle: async ({ store, query }) => {
+        const on = parse('on', LocalDateSchema, query.on);
+        const asOf = parse('asOf', InstantSchema.optional(), query.asOf);
+        return { body: { metric: await getLatestBodyWeight(store, { on, ...(asOf && { asOf }) }) } };
+      },
+    },
+    write('POST', '/metrics', (c) => logBodyMetric(c.store, c.body(LogMetricSchema), c.service)),
+    write('PATCH', '/metrics/{metricId}', (c) => correctBodyMetric(c.store, metricId(c), c.body(CorrectMetricSchema), c.service)),
+    write('POST', '/metrics/{metricId}/void', (c) => voidBodyMetric(c.store, metricId(c), c.body(VoidMetricSchema), c.service)),
+  ];
+}
