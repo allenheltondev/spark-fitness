@@ -53,9 +53,9 @@ function readPng(path: string) {
   return {
     width,
     height,
-    opaque: (x: number, y: number) => {
+    opaque: (x: number, y: number, threshold = 8) => {
       const i = (y * width + x) * bpp;
-      return (colorType === 6 ? pixels[i + 3]! : (alpha![pixels[i]!] ?? 255)) > 8;
+      return (colorType === 6 ? pixels[i + 3]! : (alpha![pixels[i]!] ?? 255)) > threshold;
     },
   };
 }
@@ -76,6 +76,49 @@ describe('committed sprite atlases', () => {
     for (const energy of ENERGIES) expect(defaultClip(DEFAULT_MANIFEST, energy)).toBeDefined();
     const moments = new Set(clips.map((clip) => clip.moment).filter(Boolean));
     expect([...moments].sort()).toEqual(['celebration', 'record', 'rest-day', 'sleep-tap', 'water-break']);
+  });
+
+  it.each(['ignition', 'idle', 'determined', 'ember', 'ignition-barbell'])('%s stays centred on its shoes', (name) => {
+    const clip = clips.find(({ id }) => id === name)!;
+    const { src, frameWidth, frameHeight, columns } = clip.atlas!;
+    const png = readPng(`${PUBLIC}${src}`);
+    expect(clip.frames).toBe(16);
+    for (let i = 0; i < clip.frames; i++) {
+      const left = (i % columns) * frameWidth;
+      const top = Math.floor(i / columns) * frameHeight;
+      // Exclude the translucent ground shadow. Stance width changes with the squat.
+      const shoes = [];
+      for (let x = 0; x < frameWidth; x++) {
+        let solid = 0;
+        for (let y = frameHeight - 16; y <= frameHeight - 9; y++) {
+          if (png.opaque(left + x, top + y, 190)) solid++;
+        }
+        // Thin motion marks around the squat can extend past the shoes.
+        if (solid >= 4) shoes.push(x);
+      }
+      expect(shoes.length).toBeGreaterThan(0);
+      const centre = (shoes[0]! + shoes.at(-1)!) / 2;
+      expect(Math.abs(centre - (frameWidth - 1) / 2), `frame ${i}`).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  it('eases the nap back into its first breath without a jump', () => {
+    const clip = clips.find(({ id }) => id === 'rest-nap')!;
+    const { src, frameWidth, frameHeight, columns } = clip.atlas!;
+    const png = readPng(`${PUBLIC}${src}`);
+    const tips = Array.from({ length: clip.frames }, (_, i) => {
+      const left = (i % columns) * frameWidth;
+      const top = Math.floor(i / columns) * frameHeight;
+      for (let y = 0; y < frameHeight; y++) {
+        for (let x = 0; x < frameWidth; x++) {
+          if (png.opaque(left + x, top + y, 190)) return y;
+        }
+      }
+      throw new Error(`Empty nap frame ${i}`);
+    });
+    for (const [i, y] of tips.entries()) {
+      expect(Math.abs(y - tips[(i + 1) % tips.length]!), `after frame ${i}`).toBeLessThanOrEqual(8);
+    }
   });
 
   it('stays within the download budget', () => {
