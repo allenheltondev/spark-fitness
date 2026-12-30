@@ -1,14 +1,15 @@
 import type { Atlas, ClipDefinition, ClipManifest, Motion } from './manifest';
 
-export type AtlasLoader = (atlas: Atlas) => Promise<void>;
+export type AtlasLoader = (atlas: Atlas, frames: number) => Promise<void>;
 
-export const loadImageAtlas: AtlasLoader = (atlas) =>
+export const loadImageAtlas: AtlasLoader = (atlas, frames) =>
   new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () =>
-      image.naturalWidth >= atlas.frameWidth * atlas.columns
+      image.naturalWidth === atlas.frameWidth * atlas.columns &&
+      image.naturalHeight === atlas.frameHeight * Math.ceil(frames / atlas.columns)
         ? resolve()
-        : reject(new Error(`Sprite atlas too small: ${atlas.src}`));
+        : reject(new Error(`Sprite atlas dimensions do not match the frame grid`));
     image.onerror = () => reject(new Error(`Sprite atlas failed to load: ${atlas.src}`));
     image.src = atlas.src;
   });
@@ -105,7 +106,7 @@ export class AnimationController {
     while (current?.atlas) {
       let loaded = true;
       try {
-        await (this.options.loadAtlas ?? loadImageAtlas)(current.atlas);
+        await (this.options.loadAtlas ?? loadImageAtlas)(current.atlas, current.frames);
       } catch {
         loaded = false;
       }
@@ -137,7 +138,8 @@ export class AnimationController {
     const animation = element.animate(keyframes, {
       duration: current.durationMs,
       iterations: current.loop ? Infinity : 1,
-      fill: 'none',
+      // Keep the illustrated landing pose until the next request.
+      fill: sprite && !current.loop ? 'forwards' : 'none',
     });
     this.clipAnimation = animation;
     this.locked = !current.interruptible;

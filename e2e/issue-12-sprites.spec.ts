@@ -35,11 +35,33 @@ test('every clip loads and plays its committed atlas', async ({ page }) => {
     await expect(preview).toHaveAttribute('data-rendering', 'sprite');
     await expect(preview).not.toHaveAttribute('data-missing-sprite', 'true');
   }
+  await select.selectOption('ignition');
+  await expect(preview).toHaveAttribute('data-clip', 'ignition');
+  await shot(page, 'Sprite clips', 'ignition', 11.5 / 16);
   const sheet = card(page, 'All clip frames');
   for (const image of await sheet.getByRole('img').all()) {
     await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
   }
   await sheet.screenshot({ path: `${dir}/contact-sheet.png`, scale: 'css', style: 'nav { visibility: hidden }' });
+});
+
+test('celebration holds its landing and a short sheet falls back to a still', async ({ page }) => {
+  const preview = spark(page, 'clip-preview');
+  const select = card(page, 'Sprite clips').getByRole('combobox', { name: 'Clip' });
+  await select.selectOption('celebration');
+  await expect(preview).toHaveAttribute('data-clip', 'celebration');
+  const sprite = preview.locator('[data-spark-sprite]');
+  await sprite.evaluate(el => el.getAnimations()[0]!.finish());
+  await expect(sprite).toHaveCSS('background-position', '100% 100%');
+  await expect(sprite).toBeVisible();
+
+  await page.route('**/sprites/idle.png', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="660" height="540"/>',
+  }));
+  await page.reload();
+  await expect(preview).toHaveAttribute('data-missing-sprite', 'true');
+  await expect(preview.locator('svg')).toBeVisible();
 });
 
 test('rest preview appears in the last 15 seconds and reverses when rest is extended', async ({ page }) => {
@@ -59,7 +81,7 @@ test('rest preview appears in the last 15 seconds and reverses when rest is exte
 
   await rest.getByRole('button', { name: '+30s' }).tap();
   await expect(preview).toHaveAttribute('data-previewing', 'false');
-  await expect(spark(page, 'rest-preview')).toHaveAttribute('data-clip', 'idle');
+  await expect(spark(page, 'rest-preview')).toHaveAttribute('data-clip', 'water-break');
   await expect(rest.getByRole('status')).toHaveText('Rest extended. Back to resting');
   await shot(page, 'Rest countdown', 'rest-reversed');
 

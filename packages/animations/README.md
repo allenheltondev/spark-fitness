@@ -23,11 +23,11 @@ Clips with a `moment` (water break, celebration, record, rest day, sleep tap) pl
 
 ## Sprites
 
-Atlases in `app/public/sprites/` are rendered from `src/art/frames.tsx`, which reuses the parts of the static poses. Regenerate after changing art or clip timing:
+Illustrated PNGs in `app/public/sprites/` are the source art for those clips. The remaining placeholder atlases are rendered from `src/art/frames.tsx`, which reuses the parts of the static poses. Regenerate after changing art or clip timing:
 
 ```sh
 node scripts/sprites/build.mjs            # all generated clips
-node scripts/sprites/build.mjs idle ember # only these
+node scripts/sprites/build.mjs rare-flex rest-coffee # only these
 npm test -w @spark/animations             # bounds, alignment, alpha, budget
 ```
 

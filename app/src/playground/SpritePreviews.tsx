@@ -108,7 +108,7 @@ function RestCountdown({ reducedMotion }: PreviewProps) {
         <time>{clock(remainingMs)}</time>
       </p>
       <div className="preview" data-testid="rest-preview" data-previewing={previewing}>
-        <Spark energy={energy} reducedMotion={reducedMotion} size={SIZE} />
+        <Spark energy={energy} clipId={previewing ? undefined : 'water-break'} reducedMotion={reducedMotion} size={SIZE} />
       </div>
       <p className="preview__note" role="status">
         {status}

@@ -53,9 +53,9 @@ function readPng(path: string) {
   return {
     width,
     height,
-    opaque: (x: number, y: number) => {
+    opaque: (x: number, y: number, threshold = 8) => {
       const i = (y * width + x) * bpp;
-      return (colorType === 6 ? pixels[i + 3]! : (alpha![pixels[i]!] ?? 255)) > 8;
+      return (colorType === 6 ? pixels[i + 3]! : (alpha![pixels[i]!] ?? 255)) > threshold;
     },
   };
 }
@@ -76,6 +76,30 @@ describe('committed sprite atlases', () => {
     for (const energy of ENERGIES) expect(defaultClip(DEFAULT_MANIFEST, energy)).toBeDefined();
     const moments = new Set(clips.map((clip) => clip.moment).filter(Boolean));
     expect([...moments].sort()).toEqual(['celebration', 'record', 'rest-day', 'sleep-tap', 'water-break']);
+  });
+
+  it('keeps Ignition centred on its planted shoes through the flame burst', () => {
+    const clip = clips.find(({ id }) => id === 'ignition')!;
+    const { src, frameWidth, frameHeight, columns } = clip.atlas!;
+    const png = readPng(`${PUBLIC}${src}`);
+    expect(clip.frames).toBe(16);
+    for (let i = 0; i < clip.frames; i++) {
+      const left = (i % columns) * frameWidth;
+      const top = Math.floor(i / columns) * frameHeight;
+      // Exclude the translucent ground shadow. Stance width changes with the squat.
+      const shoes = [];
+      for (let x = 0; x < frameWidth; x++) {
+        for (let y = frameHeight - 16; y <= frameHeight - 9; y++) {
+          if (png.opaque(left + x, top + y, 190)) {
+            shoes.push(x);
+            break;
+          }
+        }
+      }
+      expect(shoes.length).toBeGreaterThan(0);
+      const centre = (shoes[0]! + shoes.at(-1)!) / 2;
+      expect(Math.abs(centre - (frameWidth - 1) / 2), `frame ${i}`).toBeLessThanOrEqual(0.5);
+    }
   });
 
   it('stays within the download budget', () => {

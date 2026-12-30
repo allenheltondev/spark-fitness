@@ -70,7 +70,9 @@ export function Spark({
     const controller = new AnimationController({
       loadAtlas,
       reducedMotion: () => reduced,
-      onFinish: () => setPlayed(undefined),
+      onFinish: (finished) => {
+        if (!finished.atlas) setPlayed(undefined);
+      },
     });
     void controller.play({ sprite, pose }, clip, manifest).then((next) => {
       if (next.status !== 'cancelled') setPlayed({ request, manifest, result: next });
