@@ -22,6 +22,14 @@ else
 fi
 [[ -f api/dist/http/index.mjs ]] || fail "Run npm run build -w @spark/api first"
 
+# A stack whose first create failed holds nothing and blocks every later deploy until it is deleted.
+status=$(aws cloudformation describe-stacks --stack-name "$stack" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || true)
+if [[ "$status" == ROLLBACK_COMPLETE ]]; then
+  echo "Deleting $stack, left in ROLLBACK_COMPLETE by a failed first deploy"
+  aws cloudformation delete-stack --stack-name "$stack"
+  aws cloudformation wait stack-delete-complete --stack-name "$stack"
+fi
+
 # Empty values are deliberate: omitting one would keep the previous deploy's value. SAM reads them only when
 # the quotes are part of the argument.
 # shellcheck disable=SC2086 # SAM_FLAGS holds separate flags.

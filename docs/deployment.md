@@ -117,7 +117,7 @@ Both athletes on the sign-in screen are fictional. See [api/README.md](../api/RE
 2. Open a pull request. Watch staging deploy, then do the checks below against it.
 3. Merge. Production waits for its certificate, usually a few minutes.
 
-A failed first deploy leaves the stack in `ROLLBACK_COMPLETE`, and it must be deleted before another try: `aws cloudformation delete-stack --stack-name spark-<stage>`. Each failed attempt can leave an empty table behind, because tables are retained and protected. Check that it is empty, turn off deletion protection and delete it.
+A failed first deploy leaves the stack in `ROLLBACK_COMPLETE`. `stack.sh` deletes such a stack before the next try. Each failed attempt can leave an empty table behind, because tables are retained and protected. Check that it is empty, turn off deletion protection and delete it.
 
 ### Verify against the real pool
 
