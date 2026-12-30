@@ -1,0 +1,32 @@
+# @spark/domain
+
+The single source of Spark's contracts. Every schema is exported as `XSchema` with its inferred type `X`. Input and output types match, so a parsed value is also a valid payload.
+
+| Module | Holds |
+|---|---|
+| `primitives`, `time` | IDs, UTC instants, local dates, IANA zones, `localDateInZone`, `addDays`, `daysBetween` |
+| `load`, `measure` | `Load`, conversion, comparison, `resolveTotalLoad`, display rounding, distances |
+| `exercise`, `catalog` | Variant identity, equipment, `comparabilityKey`, `EXERCISE_CATALOG`, `getExercise` |
+| `workout`, `steps` | Set targets, solo, superset and circuit blocks, `flattenWorkout` |
+| `phase` | Phase, draft, schedule exceptions, benchmarks, `resolveSchedule` |
+| `session`, `results` | Snapshot, set results, corrections, `resolveEffectiveResults`, `deriveSessionExceptions` |
+| `execution` | Resumable position and timer, mutation envelope |
+| `profile` | Time zone and preferred unit; #14 extends it |
+| `validation`, `validate` | `ValidationIssue`, `validatePhase`, `validatePhaseDraft`, `validateWorkout`, `validateSessionRecord` |
+| `fixtures` | Two synthetic athletes with overlapping IDs, plus builders |
+
+## Decisions
+
+- **Shape and meaning are separate.** `XSchema.parse` checks shape only. The `validate*` functions also check references, units, dates and IDs, and return issues with `path`, `severity`, `code`, `message` and `remediation`. Use them on anything a person or coach submits. Semantic checks run once the shape is valid.
+- **Unknown fields are errors.** A misspelled `restSeconds` must not vanish from a prescription.
+- **One target per round.** Each movement has exactly `rounds` sets, so a target ID names one slot in a session. To do a movement twice in a round, list it twice. IDs for blocks, movements and targets are unique within a workout.
+- **Rest.** Set rest runs alongside transition or round rest, and the longer applies. Solo blocks use set rest only. The final step has none.
+- **Load.** `per-hand` is one implement; the exercise's `implementCount` gives the total. `bodyweight` is the change from body weight, negative when assisted. One exercise uses one unit throughout a phase. Results may use another unit.
+- **Rounding.** Convert and compare unrounded. Only `roundForDisplay`, `formatWeight` and `formatLoad` round, to 0.1.
+- **Schedule changes are exceptions.** `schedule` keeps original dates. Read effective dates from `resolveSchedule`.
+- **Corrections add revisions.** A result keeps its `id` (use the target ID) and takes the next `revision`. The highest revision recorded by `asOf` counts. Undo writes status `voided`, which returns the slot to unlogged.
+- **`completed` means performed, not on target.** Four reps of a prescribed five is `completed`; the shortfall is derived. `partial` is a set the athlete marked as cut short. Both are real observations (`isPerformed`).
+- **Missing is unknown.** Effort is never defaulted. Unlogged sets are listed apart from exceptions.
+- **No athlete ID appears in any payload.** Identity comes from verified credentials.
+
+The catalog is fixed in code. To add a movement, add an entry; never change what an existing ID means. Validators accept another lookup through `{ exercises }`.
