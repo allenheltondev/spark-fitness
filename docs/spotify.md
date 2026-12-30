@@ -1,0 +1,164 @@
+# Spotify integration decision
+
+Issue [#17](https://github.com/allenheltondev/spark-fitness/issues/17). Researched 2026-12-30. This is an engineering reading of the terms, not legal advice. Recheck every source before shipping.
+
+## Decision
+
+**Conditional go for a private prototype. No-go for the first usable release.** Spark ships with a silent experience and no Spotify integration.
+
+The main risk is unresolved. The Developer Policy says "Do not create a game". It does not define a game or mention fitness. Spark has a reactive character, ghost races and records. Spotify could read that as a game.
+
+Build the prototype only if all of these hold:
+
+1. The owner accepts that risk in writing. Record the judgment here.
+2. Use is personal and non-commercial. The owner and at most five allowlisted users. The owner has Premium.
+3. It is off by default, behind a build flag, and absent from production builds.
+4. It remote-controls the athlete's own Spotify player. Spark streams no audio.
+5. Every control is an explicit tap. Nothing in the workout touches playback.
+6. It meets every constraint below.
+
+Go no further than the allowlist without written confirmation from Spotify that Spark is not a game. Drop the integration if Spotify says it is, or if Spark becomes commercial.
+
+## What the terms say
+
+Read from the official pages on 2026-12-30 unless listed under "Not verified".
+
+The December 8, 2026 [announcement](https://developer.spotify.com/blog/2026-12-08-updates-to-spotify-for-developers) introduces new Terms and Policy. They take effect on January 7, 2027 for existing developers. New developers must comply from sign-up. Spark would be a new developer.
+
+### [Developer Policy](https://developer.spotify.com/policy) (effective January 7, 2027)
+
+- No games, including trivia quizzes. No rule addresses fitness or gamification.
+- No agent or assistant. No control by "voice, eyes, haptics, or any other gesture or biological output". Read literally this is very broad. On-screen play and pause buttons are what the Design Guidelines describe.
+- No synchronizing sound recordings with visual media.
+- No mixing, segueing or overlapping Spotify audio with other audio.
+- No integrating with streams or content from another service.
+- No replacing a core Spotify experience. The app must add independent value.
+- No transfer of data to another service, with narrow exceptions for the user's own data.
+- No analysis of Spotify content or the service. That includes user metrics and profiles.
+- No use of Spotify content to train or feed AI models.
+- Streaming is for Premium subscribers only.
+- Streaming apps cannot be commercial. No sale, in-app payment, advertising or sponsorship.
+- Playback must show cover art, metadata and Spotify attribution. Metadata and art link back to Spotify.
+- Collect only needed data. Publish a privacy policy. Offer easy disconnect. Delete personal data within five days of disconnect.
+
+### [Developer Terms](https://developer.spotify.com/terms) (last updated December 8, 2026)
+
+- "Streaming" includes using the platform to control a background Spotify app. **A remote-control Spark is a Streaming app.** All streaming rules apply to it.
+- The license covers private personal use by the developer and end users.
+- No persistent copies or databases of Spotify content. Temporary caching only, mainly metadata and art. No offline audio for Spark.
+- Tokens and Spotify content must be encrypted in transit and, where stored, at rest. No client secret in distributed code. Use PKCE.
+- Users must agree to an end user agreement with required Spotify terms. A privacy policy is shown before sign-up.
+- The developer account needs multi-factor authentication. Security incidents are reported to Spotify within 24 hours.
+- AI coding tools may receive documentation and API definitions, without retention or training. They must never receive other Spotify content. This matters for agents working in this repo.
+- Spotify can terminate access without notice on suspected breach.
+
+### Access, quotas and authorization
+
+- [Access tiers](https://developer.spotify.com/documentation/web-api/concepts/access-tiers): the Personal tier is non-commercial. It allows the owner plus five users. The owner needs Premium. The Business tier needs a registered business, verification and approval. It does not lift the streaming commercial ban.
+- [User management](https://developer.spotify.com/documentation/web-api/concepts/user-management): a user outside the allowlist can authorize, then gets 403 on API calls.
+- [Quotas and rate limits](https://developer.spotify.com/documentation/web-api/concepts/quota-modes): Personal quotas are shared per developer account. 429 covers both rate limit and quota. `QUOTA_EXCEEDED` must not be retried automatically. Honor `Retry-After`.
+- [Start playback](https://developer.spotify.com/documentation/web-api/reference/start-a-users-playback) and [pause](https://developer.spotify.com/documentation/web-api/reference/pause-a-users-playback): Premium only. They target the active device. Command order is not guaranteed.
+- [Available devices](https://developer.spotify.com/documentation/web-api/reference/get-a-users-available-devices): some devices are not listed. Restricted devices accept no commands.
+- [Scopes](https://developer.spotify.com/documentation/web-api/concepts/scopes): `user-read-playback-state` reads player state and devices. `user-modify-playback-state` controls playback.
+- [PKCE flow](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow): meant for browser apps. S256 challenge, no secret. Check `state`. Access tokens last one hour.
+- [Redirect URIs](https://developer.spotify.com/documentation/web-api/concepts/redirect_uri): HTTPS, or HTTP on an explicit loopback IP. `localhost` is rejected.
+- [Refresh tokens](https://developer.spotify.com/documentation/web-api/tutorials/refreshing-tokens): they expire six months after authorization. Rotation is possible. `invalid_grant` means delete and reauthorize. Network errors, 429 and 5xx keep the token.
+- [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk): Premium only. No commercial projects without written approval. iOS has playback limits.
+- [Design Guidelines](https://developer.spotify.com/documentation/design): keep artwork uncropped, uncovered and unanimated. Show the Spotify logo or icon. Link with "OPEN SPOTIFY" or "PLAY ON SPOTIFY". Play/pause alone is recommended. Restricted controls are disabled or hidden.
+
+### Not verified
+
+These come from background knowledge. Check them before relying on them.
+
+- A missing active device returns 404 with reason `NO_ACTIVE_DEVICE`. A non-Premium account returns 403 with reason `PREMIUM_REQUIRED`.
+- Users remove app access from their Spotify account page. No client-side token revocation endpoint exists.
+- `open.spotify.com` links open the installed app on most phones.
+- Installed PWAs, especially on iOS, can lose session state across an OAuth redirect.
+- Media Session, OS controls and browser audio behavior described below.
+
+## Prototype constraints
+
+**Playback**
+
+- Only play, pause, next and "Open Spotify". Each runs from its own button tap.
+- No swipe, shake, voice, heart rate or other input.
+- Workout start, sets, rest, timers, energy states, records and ghost races never start, stop, change, queue or time music.
+- The playback module takes no workout state. Workout code does not import it.
+- No visual follows track position, tempo or beat. Spark's motion is independent of music.
+- Spark plays no sound while the integration is enabled.
+- No automatic retry of a command. No replay of a command after reconnect or offline.
+- Do not transfer playback between devices. Send commands to the active device only.
+
+**Remote control, not in-app streaming**
+
+The Web Playback SDK would make the browser tab the player. It needs broader scopes, carries the same commercial limits and works unevenly on phones. A locked or backgrounded tab can stop it. Remote control keeps audio in the Spotify app. The cost is that the athlete must start playback there first.
+
+**Authorization and data**
+
+- PKCE in the browser with a public client ID. No client secret anywhere. No Spotify calls from Lambda or MCP.
+- Scopes: `user-read-playback-state` and `user-modify-playback-state`. No others.
+- Tokens stay in memory. A reload means reconnecting. Only the one-time verifier and `state` go in `sessionStorage`, deleted after exchange.
+- Never put tokens or codes in logs, errors, analytics, URLs kept in history, or the service worker cache. Strip the callback query at once.
+- Clear tokens, metadata and art on disconnect, Spark sign-out and athlete change. Abort requests in flight.
+- Spotify data never reaches Spark's API, database, training history, exports, MCP tools or coach.
+- Fixtures and screenshots use invented tracks and placeholder art. No real Spotify content in the repo or in AI tools.
+
+**Interface**
+
+- Controls sit above primary actions, per [design](design.md). 48 px targets, keyboard access, labels, large text.
+- Show art, track, artist, attribution and a link whenever playback is shown. Nothing overlaps the art.
+- A Spotify failure never blocks, delays or covers logging or timers.
+
+**Failure states**
+
+| State | Behavior |
+|---|---|
+| Premium missing | Say playback control needs Premium. Hide controls. Keep "Open Spotify". |
+| No active device | Say "Start music in Spotify, then tap again". Link to Spotify. |
+| Restricted device or action | Disable the control. |
+| Revoked or expired | Refresh once. On failure, clear and offer reconnect. Never redirect mid-workout without a tap. |
+| Not allowlisted | Say this account has no access. Disconnect. |
+| Rate or quota limit | Pause requests until `Retry-After`. |
+| Offline | Disable controls. Drop metadata. The athlete's own player is unaffected. |
+
+## Alternatives without integration
+
+These are the shipped path. They need no Spotify account, tokens or review.
+
+- **Own player.** The athlete starts any music or podcast app and switches to Spark.
+- **OS controls.** Lock screen, notification, headset and watch controls belong to the playing app.
+- **Open music app.** A plain link the athlete taps. No API, no tokens, no playback command. Let the athlete choose the service, or show none.
+- **Silence.** Always complete. Every cue is visual and textual.
+
+The Media Session API describes media that the page itself plays. It cannot control another app. Do not set Media Session metadata or play silent audio to claim the OS controls. Avoid sounds that interrupt or duck the athlete's player.
+
+## Test matrix
+
+Use a simulated Spotify transport, clock and credentials. No live calls. All data is invented.
+
+| Case | Expect |
+|---|---|
+| Play, pause, next by tap | One command per tap. No device transfer. |
+| Workout events, records, energy and ghost changes | Zero Spotify commands. |
+| Missing device, then device appears | Guidance shown. No automatic replay. Next tap works. |
+| Restricted device | Control disabled. |
+| Non-Premium | Controls hidden. Link remains. |
+| Access token expiry | One refresh, one retry of the read. Commands need a new tap after failure. |
+| Refresh rotation | New refresh token replaces old. |
+| `invalid_grant` (revoked or six months) | Tokens cleared. Reconnect offered. Logging unaffected. |
+| Refresh network error, 429 or 5xx | Token kept. Backoff. |
+| Not allowlisted 403 | Disconnected with a clear message. |
+| `QUOTA_EXCEEDED` | No retry before `Retry-After`. |
+| Offline, then online | Controls disabled, then restored. Nothing queued. |
+| `state` mismatch or denied consent | No token exchange. |
+| Disconnect or athlete switch during a request | Late response discarded. Nothing from the first athlete remains. |
+| Flag off | No Spotify code, requests or UI. |
+
+## Open questions for the owner
+
+1. Is Spark a game under the Policy? Will you ask Spotify before any prototype, or accept the risk for private use?
+2. Will Spark ever charge, carry ads or take sponsors? If so, drop playback. A coaching business around Spark may count.
+3. Is a six-user ceiling useful enough to justify the work?
+4. Is reconnecting after each reload acceptable? Keeping a refresh token needs encrypted storage and a new review.
+5. Who writes the privacy policy and end user agreement?
+6. Should the shipped app offer a music-app link at all? Which services?
