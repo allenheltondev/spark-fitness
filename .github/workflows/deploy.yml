@@ -1,0 +1,94 @@
+name: Deploy
+
+on:
+  # Every update of a pull request replaces the one shared staging stack.
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  # Every merge goes to production.
+  push:
+    branches: [main]
+  # Rollback and re-runs.
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [Staging, Production]
+        default: Staging
+      ref:
+        description: Commit, tag or branch. Empty deploys the branch selected above. Production accepts only commits on main
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+    with:
+      # The pull request's own commit, not the merge preview, so that what ran the checks is what deploys.
+      ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+
+  deploy:
+    needs: check
+    # Forks and Dependabot get no environment secrets. Their checks still run.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: ${{ github.event_name == 'push' && 'Production' || inputs.environment || 'Staging' }}
+      url: ${{ steps.smoke.outputs.url }}
+    # Never cancels a running deploy. When several wait, GitHub keeps only the newest.
+    concurrency:
+      group: deploy-${{ github.event_name == 'push' && 'Production' || inputs.environment || 'Staging' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      STAGE: ${{ (github.event_name == 'push' || inputs.environment == 'Production') && 'production' || 'staging' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a commit on main
+        if: env.STAGE == 'production'
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo '::error::Production deploys only commits that are on main'
+            exit 1
+          }
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # Install scripts could request this job's AWS token. No build step needs them.
+      - run: npm ci --ignore-scripts
+      - run: npm run build -w @spark/api
+      - uses: aws-actions/setup-sam@v3
+        with:
+          use-installer: true
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+          mask-aws-account-id: true
+      - run: sam validate --lint
+      - name: Deploy the stack
+        run: scripts/deploy/stack.sh "$STAGE"
+        env:
+          HOSTED_ZONE_ID: ${{ vars.HOSTED_ZONE_ID }}
+          DOMAIN_NAME: ${{ vars.DOMAIN_NAME }}
+          APP_CLIENT_ID: ${{ vars.APP_CLIENT_ID }}
+          SAM_FLAGS: --no-confirm-changeset --no-fail-on-empty-changeset --capabilities CAPABILITY_IAM --resolve-s3 --no-progressbar
+      - name: Publish the app
+        run: scripts/deploy/app.sh "$STAGE"
+      - name: Smoke check
+        id: smoke
+        run: scripts/deploy/smoke.sh "$STAGE"

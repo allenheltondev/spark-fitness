@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
 interface JsYaml {
@@ -10,21 +11,35 @@ interface JsYaml {
 // Already installed through ESLint, and it ships no types.
 const yaml = createRequire(import.meta.url)('js-yaml') as JsYaml;
 
-const intrinsics = ['Ref', 'Sub', 'GetAtt'].map(
-  (name) => new yaml.Type(`!${name}`, { kind: 'scalar', construct: (value) => ({ [name]: value }) }),
+const intrinsics = (['scalar', 'sequence'] as const).flatMap((kind) =>
+  ['Ref', 'Sub', 'GetAtt', 'If', 'Not', 'Equals'].map(
+    (name) => new yaml.Type(`!${name}`, { kind, construct: (value) => ({ [name]: value }) }),
+  ),
 );
 type Json = Record<string, unknown>;
 interface Resource {
   Type: string;
+  Condition?: string;
   DeletionPolicy?: string;
   UpdateReplacePolicy?: string;
   Properties: Json;
 }
 const source = readFileSync(new URL('../../template.yaml', import.meta.url), 'utf8');
 const template = yaml.load(source, { schema: yaml.DEFAULT_SCHEMA.extend(intrinsics) }) as {
-  Parameters: Record<string, { Default?: unknown }>;
+  Parameters: Record<string, { Type: string; Default?: unknown }>;
+  Conditions: Record<string, unknown>;
   Resources: Record<string, Resource>;
+  Outputs: Record<string, { Value: unknown }>;
 };
+const CLIENT_ID = { If: ['CreateAppClient', { Ref: 'AppClient' }, { Ref: 'AppClientId' }] };
+interface Behavior extends Json {
+  FunctionAssociations: { EventType: string; FunctionARN: { GetAtt: string } }[];
+}
+interface DistributionConfig extends Json {
+  DefaultCacheBehavior: Behavior;
+  CacheBehaviors: Behavior[];
+  Origins: Json[];
+}
 const ofType = (type: string) => Object.values(template.Resources).filter((resource) => resource.Type === type);
 const properties = <T>(name: string) => template.Resources[name]!.Properties as T;
 
@@ -34,7 +49,7 @@ describe('template.yaml', () => {
     expect(api.Auth.Authorizers[api.Auth.DefaultAuthorizer]).toMatchObject({
       JwtConfiguration: {
         issuer: { Sub: 'https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}' },
-        audience: [{ Ref: 'AppClientId' }],
+        audience: [CLIENT_ID],
       },
     });
     const events = ofType('AWS::Serverless::Function').flatMap(({ Properties }) =>
@@ -75,18 +90,25 @@ describe('template.yaml', () => {
     });
   });
 
-  it('expires logs and allows only the configured origin', () => {
+  it('expires logs and gives no other origin access', () => {
     const groups = ofType('AWS::Logs::LogGroup');
     expect(groups.length).toBeGreaterThan(0);
     for (const { Properties } of groups) expect(Properties.RetentionInDays).toBeDefined();
-    expect(properties<{ CorsConfiguration: Json }>('Api').CorsConfiguration.AllowOrigins).toEqual([{ Ref: 'AppOrigin' }]);
+    expect(properties('Api')).not.toHaveProperty('CorsConfiguration');
+    expect(properties('HttpFunction')).toMatchObject({ Environment: { Variables: { ALLOWED_ORIGINS: 'same-origin' } } });
+  });
+
+  it('reads the shared pool ID from rsc-core’s SSM parameter', () => {
+    expect(template.Parameters.UserPoolId).toMatchObject({
+      Type: 'AWS::SSM::Parameter::Value<String>',
+      Default: '/readysetcloud/auth/user-pool-id',
+    });
+    expect(template.Parameters.UserPoolId).not.toHaveProperty('AllowedPattern');
   });
 
   it('commits no environment-specific values', () => {
-    for (const name of ['UserPoolId', 'AppClientId', 'AppOrigin']) {
-      expect(template.Parameters[name], name).toBeDefined();
-      expect(template.Parameters[name]).not.toHaveProperty('Default');
-    }
+    for (const name of ['AppClientId', 'HostedZoneId', 'DomainName']) expect(template.Parameters[name]?.Default, name).toBe('');
+    expect(template.Parameters.Stage).not.toHaveProperty('Default');
     expect(source).not.toMatch(/\b\d{12}\b|_[A-Za-z0-9]{9}\b/);
   });
 
@@ -96,7 +118,139 @@ describe('template.yaml', () => {
       Handler: 'index.handler',
       Runtime: 'nodejs22.x',
       Architectures: ['arm64'],
-      Environment: { Variables: { TABLE_NAME: { Ref: 'Table' }, USER_POOL_ID: {}, APP_CLIENT_IDS: {}, ALLOWED_ORIGINS: {} } },
+      Environment: { Variables: { TABLE_NAME: { Ref: 'Table' }, USER_POOL_ID: {}, APP_CLIENT_IDS: CLIENT_ID, ALLOWED_ORIGINS: 'same-origin' } },
     });
+  });
+
+  it('creates a public app client with only the flows the app uses', () => {
+    expect(template.Conditions.CreateAppClient).toEqual({ Equals: [{ Ref: 'AppClientId' }, ''] });
+    expect(template.Resources.AppClient).toMatchObject({
+      Type: 'AWS::Cognito::UserPoolClient',
+      Condition: 'CreateAppClient',
+      Properties: {
+        UserPoolId: { Ref: 'UserPoolId' },
+        GenerateSecret: false,
+        ExplicitAuthFlows: ['ALLOW_USER_PASSWORD_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH'],
+        PreventUserExistenceErrors: 'ENABLED',
+        EnableTokenRevocation: true,
+        IdTokenValidity: 60,
+        TokenValidityUnits: { IdToken: 'minutes' },
+      },
+    });
+  });
+
+  it('keeps the bucket private to its own distribution', () => {
+    expect(properties('AppBucket')).toMatchObject({
+      PublicAccessBlockConfiguration: {
+        BlockPublicAcls: true,
+        BlockPublicPolicy: true,
+        IgnorePublicAcls: true,
+        RestrictPublicBuckets: true,
+      },
+      BucketEncryption: {},
+    });
+    const { Statement } = properties<{ PolicyDocument: { Statement: Json[] } }>('AppBucketPolicy').PolicyDocument;
+    expect(Statement).toEqual([
+      {
+        Effect: 'Allow',
+        Principal: { Service: 'cloudfront.amazonaws.com' },
+        Action: 's3:GetObject',
+        Resource: { Sub: '${AppBucket.Arn}/*' },
+        Condition: {
+          StringEquals: {
+            'AWS:SourceArn': { Sub: 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}' },
+          },
+        },
+      },
+    ]);
+  });
+
+  describe('distribution', () => {
+    const config = properties<{ DistributionConfig: DistributionConfig }>('Distribution').DistributionConfig;
+    const app = config.DefaultCacheBehavior;
+    const [api, ...otherBehaviors] = config.CacheBehaviors;
+    const rewrite = (behavior: Behavior, uri: string): string => {
+      const [association, ...others] = behavior.FunctionAssociations;
+      expect(others).toEqual([]);
+      expect(association!.EventType).toBe('viewer-request');
+      const { FunctionCode } = properties<{ FunctionCode: string }>(association!.FunctionARN.GetAtt.split('.')[0]!);
+      return (runInNewContext(`${FunctionCode}; handler({ request: { uri: ${JSON.stringify(uri)} } })`) as { uri: string }).uri;
+    };
+
+    it('signs its bucket requests and serves only HTTPS', () => {
+      expect(config.Origins[0]).toMatchObject({ Id: 'app', OriginAccessControlId: { Ref: 'AppAccessControl' } });
+      expect(properties('AppAccessControl')).toMatchObject({
+        OriginAccessControlConfig: { SigningBehavior: 'always', SigningProtocol: 'sigv4' },
+      });
+      expect(app).toMatchObject({ TargetOriginId: 'app', ViewerProtocolPolicy: 'redirect-to-https', Compress: true });
+      expect(config.ViewerCertificate).toMatchObject({
+        If: ['HasCustomDomain', { MinimumProtocolVersion: 'TLSv1.2_2021' }, { CloudFrontDefaultCertificate: true }],
+      });
+    });
+
+    it.each([
+      ['/', '/index.html'],
+      ['/calendar', '/index.html'],
+      ['/exercises/bench.flat.barbell', '/index.html'],
+      ['/assets/index-abc123.js', '/assets/index-abc123.js'],
+      ['/sprites/idle.png', '/sprites/idle.png'],
+      ['/sw.js', '/sw.js'],
+      ['/manifest.webmanifest', '/manifest.webmanifest'],
+    ])('serves %s from %s', (uri, expected) => expect(rewrite(app, uri)).toBe(expected));
+
+    it('passes the API through uncached, without its prefix and without masking errors', () => {
+      expect(otherBehaviors).toEqual([]);
+      expect(api).toMatchObject({
+        PathPattern: '/api/*',
+        TargetOriginId: 'api',
+        ViewerProtocolPolicy: 'https-only',
+        CachePolicyId: '4135ea2d-6df8-44a3-9df3-4b5a84be39ad',
+        OriginRequestPolicyId: 'b689b0a8-53d0-40ab-baf2-38738e2966ac',
+      });
+      expect(rewrite(api!, '/api/health')).toBe('/health');
+      expect(rewrite(api!, '/api/sessions/api/sets')).toBe('/sessions/api/sets');
+      expect(config).not.toHaveProperty('CustomErrorResponses');
+    });
+
+    it('sends security headers on every response', () => {
+      for (const behavior of [app, api]) expect(behavior!.ResponseHeadersPolicyId).toEqual({ Ref: 'SecurityHeaders' });
+      const { SecurityHeadersConfig: headers } = properties<{
+        ResponseHeadersPolicyConfig: { SecurityHeadersConfig: Record<string, Json> };
+      }>('SecurityHeaders').ResponseHeadersPolicyConfig;
+      expect(Object.keys(headers).sort()).toEqual([
+        'ContentSecurityPolicy',
+        'ContentTypeOptions',
+        'FrameOptions',
+        'ReferrerPolicy',
+        'StrictTransportSecurity',
+      ]);
+      const { Sub: policy } = headers.ContentSecurityPolicy!.ContentSecurityPolicy as { Sub: string };
+      expect(policy).toContain("connect-src 'self' https://cognito-idp.${AWS::Region}.amazonaws.com;");
+      expect(policy).not.toMatch(/unsafe|\*/);
+    });
+  });
+
+  it('creates domain resources only when there is a hosted zone', () => {
+    expect(template.Conditions.HasCustomDomain).toEqual({ Not: [{ Equals: [{ Ref: 'HostedZoneId' }, ''] }] });
+    const domain = [...ofType('AWS::CertificateManager::Certificate'), ...ofType('AWS::Route53::RecordSet')];
+    expect(domain).toHaveLength(3);
+    for (const { Condition } of domain) expect(Condition).toBe('HasCustomDomain');
+    expect(properties<{ DistributionConfig: Json }>('Distribution').DistributionConfig.Aliases).toMatchObject({
+      If: ['HasCustomDomain', [{ Ref: 'DomainName' }], {}],
+    });
+  });
+
+  it('outputs what the deploy scripts read', () => {
+    expect(Object.keys(template.Outputs).sort()).toEqual([
+      'ApiUrl',
+      'AppBucketName',
+      'AppClientId',
+      'AppUrl',
+      'DistributionId',
+      'FunctionName',
+      'TableName',
+      'UserPoolId',
+    ]);
+    expect(template.Outputs.AppClientId!.Value).toEqual(CLIENT_ID);
   });
 });

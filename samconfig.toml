@@ -1,14 +1,12 @@
-# Shared defaults only. Pass UserPoolId, AppClientId and AppOrigin on the command line; never commit them.
+# Shared settings only. scripts/deploy/stack.sh supplies the stack name, region and parameters.
+# Never commit account, domain or client values.
 version = 1.0
-
-[default.global.parameters]
-stack_name = "spark-fitness"
 
 [default.deploy.parameters]
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = true
+fail_on_empty_changeset = false
 resolve_s3 = true
-s3_prefix = "spark-fitness"
 
 [default.validate.parameters]
 lint = true
