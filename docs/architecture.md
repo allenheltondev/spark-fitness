@@ -23,7 +23,7 @@ Version payloads. Use stable IDs, UTC instants, local calendar dates and IANA zo
 
 ## MCP contract
 
-Expose COACH.md as a resource. Support get_coaching_brief, get_athlete_context, get_phase, get_workout, get_exercise_history, get_workout_exceptions, get_exercise_analytics, get_progress_summary and list_records. Add target and trend tools as their underlying features land. Allow authorized update_profile, publish_phase, update_workouts and reschedule_workout. Use evaluate_workout for nonmutating previews. Return field paths, severity and remediation for validation errors. Writes carry expectedRevision and operationId. Provide stable pagination, timestamps and identical metric provenance across clients.
+Expose COACH.md as a resource. Support get_coaching_brief, get_athlete_context, get_phase, get_workout, get_exercise_history, get_workout_exceptions, get_exercise_analytics, get_progress_summary, list_records, get_body_metrics and get_target_weights. Add trend tools as their underlying features land. Allow authorized update_profile, publish_phase, update_workouts and reschedule_workout. Use evaluate_workout for nonmutating previews. Return field paths, severity and remediation for validation errors. Writes carry expectedRevision and operationId. Provide stable pagination, timestamps and identical metric provenance across clients.
 
 ## Acceptance scenario
 

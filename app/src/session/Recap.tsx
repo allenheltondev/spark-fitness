@@ -1,10 +1,10 @@
 import type { AthleteRecord } from '@spark/analytics';
 import { Spark } from '@spark/animations';
-import { formatLoad, isPerformed, type Mood, type SessionView, type SetDifference, type SetTarget } from '@spark/domain';
+import { deriveSessionExceptions, formatLoad, isPerformed, type Mood, type SessionView, type SetDifference, type SetTarget } from '@spark/domain';
 import { Button, Card, Numeral, Screen } from '@spark/ui';
 import { useNavigate } from 'react-router-dom';
-import { useAction, useExceptions, useRecords } from '../data';
-import { ActionError, ErrorCard, sessionMinutes } from '../screens/parts';
+import { useAction, useRecords } from '../data';
+import { ActionError, sessionMinutes } from '../screens/parts';
 import { exerciseName, formatSeconds } from '../workout/format';
 import { WorkoutPreview } from '../workout/WorkoutPreview';
 import { describeWork } from './format';
@@ -33,9 +33,10 @@ export function Recap({ view, training, onEdit }: { view: SessionView; training:
   const { session } = view;
   const { state, steps, controller } = training;
   const navigate = useNavigate();
-  const exceptions = useExceptions(session.id);
   const records = useRecords(session.id);
   const results = Object.values(state.results);
+  // The API's own rule, applied here so that a correction shows at once and without a connection.
+  const { exceptions } = deriveSessionExceptions(session, results);
   const skipped = results.filter(({ status }) => status === 'skipped').length;
   const open = steps.length - results.length;
   const minutes = sessionMinutes(session);
@@ -64,28 +65,20 @@ export function Recap({ view, training, onEdit }: { view: SessionView; training:
           </ul>
         </Card>
       )}
-      {exceptions.data ? (
-        <Card title={exceptions.data.exceptions.length === 0 ? 'Everything logged went to plan' : 'Different from plan'}>
-          {exceptions.data.exceptions.length > 0 && (
-            <ul className="recap__list">
-              {exceptions.data.exceptions.map(({ targetId, target, round, differences }) => (
-                <li key={targetId}>
-                  <strong>
-                    {exerciseName(target.exercise)}, {setWord(training, targetId)} {round}
-                  </strong>
-                  <span>
-                    {differences.map((difference) => describeDifference(difference, target)).join(' · ')}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      ) : (
-        exceptions.error !== undefined && (
-          <ErrorCard title="The comparison with your plan did not load" error={exceptions.error} onRetry={exceptions.refetch} />
-        )
-      )}
+      <Card title={exceptions.length === 0 ? 'Everything logged went to plan' : 'Different from plan'}>
+        {exceptions.length > 0 && (
+          <ul className="recap__list">
+            {exceptions.map(({ targetId, target, round, differences }) => (
+              <li key={targetId}>
+                <strong>
+                  {exerciseName(target.exercise)}, {setWord(training, targetId)} {round}
+                </strong>
+                <span>{differences.map((difference) => describeDifference(difference, target)).join(' · ')}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
       <MoodChoice view={view} />
       <Button block onClick={() => void navigate('/')}>
         Done

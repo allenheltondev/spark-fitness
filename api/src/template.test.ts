@@ -213,6 +213,7 @@ describe('template.yaml', () => {
       ['/sprites/idle.png', '/sprites/idle.png'],
       ['/sw.js', '/sw.js'],
       ['/manifest.webmanifest', '/manifest.webmanifest'],
+      ['/icons/icon-192.png', '/icons/icon-192.png'],
     ])('serves %s from %s', (uri, expected) => expect(rewrite(app, uri)).toBe(expected));
 
     it('passes the API through uncached, without its prefix and without masking errors', () => {

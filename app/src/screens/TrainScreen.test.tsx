@@ -1,5 +1,7 @@
 import { applyActual, flattenWorkout, type ExecutionState } from '@spark/domain';
+import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
 import { fakeApi, renderApp, session, sessionView, trainingApi } from '../test/fakeApp';
@@ -8,8 +10,14 @@ const NOW = Date.parse(session.startedAt) + 60_000;
 
 beforeEach(() => {
   localStorage.clear();
+  vi.stubGlobal('indexedDB', new IDBFactory());
   window.scrollTo = vi.fn();
-  vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
+  vi.useFakeTimers({
+    now: NOW,
+    shouldAdvanceTime: true,
+    // The fake database runs on setImmediate, which has to be real for it to answer.
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame'],
+  });
 });
 afterEach(() => {
   cleanup();
@@ -21,8 +29,16 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const click = (name: string | RegExp) => fireEvent.click(button(name));
 const rest = () => screen.getByRole('timer', { name: 'Rest left' });
 const advance = (seconds: number) => act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
+const realTimeout = setTimeout;
 /** Lets queued writes and their answers through, without time passing. */
-const settle = () => act(() => vi.advanceTimersByTimeAsync(0));
+const settle = () =>
+  act(async () => {
+    // The database answers over several ticks.
+    for (let i = 0; i < 25; i += 1) {
+      await new Promise((resolve) => realTimeout(resolve, 0));
+      await vi.advanceTimersByTimeAsync(0);
+    }
+  });
 const field = (name: RegExp) => screen.getByRole('textbox', { name });
 
 async function train(api = trainingApi()) {
@@ -41,19 +57,26 @@ const at = (targetId: string, blockId: string, movementId: string, round: number
   position: { blockId, round, movementId, targetId },
 });
 
-it('starts a workout and retries an unanswered start with the same IDs', async () => {
-  const startSession = vi
-    .fn()
-    .mockRejectedValueOnce(new ApiError({ kind: 'network' }, 'no'))
-    .mockResolvedValue({ session, created: true });
-  renderApp(trainingApi({}, { startSession }).client);
+it('starts a workout without an answer and retries the start with the same IDs', async () => {
+  const startSession = vi.fn()    .mockRejectedValue(new ApiError({ kind: 'network' }, 'no'));
+  const api = trainingApi({}, { startSession });
+  renderApp(api.client);
   fireEvent.click(await screen.findByRole('button', { name: 'Start workout' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach Spark');
-  click('Start workout');
+  // It opens at once. The start goes out again by itself.
   expect(await screen.findByRole('heading', { level: 1, name: 'Back squat' })).toBeInTheDocument();
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
-  const [first, second] = startSession.mock.calls.map(([mutation]) => mutation as object);
-  expect(second).toEqual(first);
+  expect(screen.getByText('Saved on this phone. Waiting for a connection.')).toBeInTheDocument();
+  // The API then answers with the session it already had, and the workout goes on as that one.
+  startSession.mockResolvedValue({ session, created: false });
+  await advance(10);
+  await settle();
+  expect(startSession.mock.calls.length).toBeGreaterThan(1);
+  const [first, ...others] = startSession.mock.calls.map(([mutation]) => mutation as object);
+  for (const other of others) expect(other).toEqual(first);
+  expect(screen.queryByText(/Waiting for a connection/)).not.toBeInTheDocument();
+  click('Nailed it');
+  await settle();
+  expect(api.logSet.mock.lastCall!.slice(0, 2)).toEqual(['session-9', 'squat-1']);
 });
 
 it('logs the target with one tap and rests, without asking anything', async () => {
@@ -303,6 +326,21 @@ it('puts a conflict to the athlete and overwrites nothing', async () => {
   expect((await api.getSession()).results).toMatchObject([{ reps: 6, revision: 1 }]);
 });
 
+it('asks when another device logs the set that is open in the drawer', async () => {
+  const { api } = await train();
+  click('Adjust');
+  fireEvent.change(field(/^Reps/), { target: { value: '7' } });
+  await api.logSet('session-9', 'squat-1', { operationId: 'other', expectedRevision: 0, payload: { actual: { reps: 6 } } });
+  // Coming back to the app rereads the workout behind the drawer.
+  fireEvent(document, new Event('visibilitychange'));
+  await settle();
+  expect(screen.getByRole('dialog', { name: 'Adjust set' })).toBeInTheDocument();
+  click('Save set');
+  expect(await screen.findByRole('alert')).toHaveTextContent('There: 6 reps · 95 lb. Yours: 7 reps · 95 lb.');
+  await settle();
+  expect((await api.getSession()).results).toMatchObject([{ reps: 6, revision: 1 }]);
+});
+
 it('finishes after the last set and shows what was done', async () => {
   const results = flattenWorkout(session.prescription)
     .slice(0, -1)
@@ -312,6 +350,7 @@ it('finishes after the last set and shows what was done', async () => {
   fireEvent.change(field(/^Distance/), { target: { value: '30' } });
   click('Save set');
   expect(await screen.findByText('Workout done')).toBeInTheDocument();
+  await settle();
   expect(api.completeSession).toHaveBeenCalledTimes(1);
   expect(screen.getByText('of 14')).toBeInTheDocument();
   expect(await screen.findByRole('region', { name: 'Different from plan' })).toHaveTextContent('Farmer carry, round 230 yd, planned 40 yd');
@@ -334,6 +373,7 @@ it('asks before finishing early or leaving', async () => {
   expect(api.abandonSession).not.toHaveBeenCalled();
   click('Yes, leave it');
   expect(await screen.findByRole('heading', { level: 1, name: 'Today' })).toBeInTheDocument();
+  await settle();
   expect(api.abandonSession).toHaveBeenCalledTimes(1);
   expect(api.completeSession).not.toHaveBeenCalled();
 });

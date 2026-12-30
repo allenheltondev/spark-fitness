@@ -57,13 +57,18 @@ export function createQueryCache() {
         target.listeners.delete(listener);
       };
     },
-    /** After a write: rereads what is on screen and forgets the rest. */
-    async invalidate(): Promise<void> {
+    /** After a change that is only here yet: views not on screen are read again when they open. */
+    forget() {
+      for (const [key, { fixed, listeners }] of entries) if (!fixed && listeners.size === 0) entries.delete(key);
+    },
+    /** After a write: rereads what is on screen, except what is current already, and forgets the rest. */
+    async invalidate(isCurrent: (key: string) => boolean = () => false): Promise<void> {
       const reads: Promise<void>[] = [];
       for (const [key, target] of entries) {
         if (target.fixed && target.snapshot.data !== undefined) continue;
-        if (target.listeners.size > 0 && target.load) reads.push(fetch(key, target.load, target.fixed));
-        else entries.delete(key);
+        if (target.listeners.size > 0 && target.load) {
+          if (!isCurrent(key)) reads.push(fetch(key, target.load, target.fixed));
+        } else entries.delete(key);
       }
       await Promise.all(reads);
     },

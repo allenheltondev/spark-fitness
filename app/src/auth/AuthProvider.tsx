@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
-import { AuthContext, type Auth, type BeforeSignOut } from './context';
+import { AuthContext, type AfterSignOut, type Auth, type BeforeSignOut } from './context';
+import { subjectOf } from './token';
 import type { AuthClient } from './types';
 
 export function AuthProvider({ client, children }: { client: AuthClient; children: ReactNode }) {
@@ -16,11 +17,21 @@ export function AuthProvider({ client, children }: { client: AuthClient; childre
       ...snapshot,
       method: client.method,
       signIn: (input) => client.signIn(input),
-      getAccessToken: () => client.getAccessToken(),
+      async getAccessToken() {
+        const token = await client.getAccessToken();
+        return token && subjectOf(token) === snapshot.subject ? token : null;
+      },
+      signInAgain: () => client.signOut(),
       onBeforeSignOut,
       async signOut() {
-        for (const handler of [...handlers.current]) if ((await handler()) === false) return false;
+        const after: AfterSignOut[] = [];
+        for (const handler of [...handlers.current]) {
+          const answer = await handler();
+          if (answer === false) return false;
+          if (typeof answer === 'function') after.push(answer);
+        }
         await client.signOut();
+        for (const clear of after) await clear();
         return true;
       },
     }),

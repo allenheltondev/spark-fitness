@@ -147,6 +147,10 @@ The local day comes from the profile's time zone, so both need a profile. A sess
 | `GET /sessions?from&to`, `GET /sessions/{sessionId}?revisions=true` | read |
 | `GET /sessions/{sessionId}/exceptions`, `/records`, `/comparables?targetId&exercise` | read |
 | `GET /exercises/{exercise}/history?from&to` | read |
+| `GET /progress?phaseId` | read |
+| `GET /progress/records?exercise` | read |
+| `GET /progress/exercises/{exercise}?phaseId&from&to&pinReps&pinLoad` | read |
+| `GET /progress/exercises/{exercise}/history?…` | read |
 | `POST /sessions`, `PATCH /sessions/{sessionId}` | plan, athlete only |
 | `POST /sessions/{sessionId}/pause`, `/resume`, `/complete`, `/abandon` | plan, athlete only |
 | `PUT /sessions/{sessionId}/execution` | plan, athlete only |

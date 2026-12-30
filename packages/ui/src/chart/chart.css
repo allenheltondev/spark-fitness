@@ -1,0 +1,185 @@
+.spark-chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+/* Measured: mint, solid, circles. Estimated: amber, dashed, hollow diamonds. */
+.spark-chart--measured {
+  --spark-series: var(--spark-mint);
+}
+
+.spark-chart--estimated {
+  --spark-series: #ffb224;
+}
+
+.spark-chart--empty {
+  padding: var(--spark-space-5) var(--spark-space-4);
+  border: 2px dashed var(--spark-border);
+  border-radius: var(--spark-radius-md);
+  color: var(--spark-muted);
+  text-align: center;
+}
+
+.spark-chart__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spark-space-1) var(--spark-space-3);
+  color: var(--spark-muted);
+  font-size: var(--spark-type-caption);
+  font-weight: 750;
+}
+
+.spark-chart__legend {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spark-space-2);
+}
+
+/* The measuring box: its font size is the size of the axis text. */
+.spark-chart__plot {
+  min-width: 0;
+  font-size: var(--spark-type-caption);
+}
+
+.spark-chart__plot > svg {
+  display: block;
+  overflow: visible;
+  touch-action: pan-y;
+  cursor: pointer;
+}
+
+.spark-chart__grid {
+  stroke: var(--spark-border);
+  stroke-width: 1;
+  opacity: 0.55;
+}
+
+.spark-chart__tick,
+.spark-chart__gap {
+  fill: var(--spark-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.spark-chart__gap {
+  font-weight: 800;
+}
+
+.spark-chart__label {
+  fill: var(--spark-ivory);
+  font-weight: 850;
+  paint-order: stroke;
+  stroke: var(--spark-surface);
+  stroke-width: 4px;
+}
+
+.spark-chart__crosshair {
+  stroke: var(--spark-muted);
+  stroke-width: 1;
+}
+
+.spark-chart__line {
+  fill: none;
+  stroke: var(--spark-series);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.spark-chart--estimated .spark-chart__line {
+  stroke-dasharray: 6 5;
+  stroke-linecap: butt;
+}
+
+.spark-chart--measured .spark-chart__marker {
+  fill: var(--spark-series);
+  stroke: var(--spark-surface);
+  stroke-width: 2;
+}
+
+.spark-chart--estimated .spark-chart__marker {
+  fill: var(--spark-surface);
+  stroke: var(--spark-series);
+  stroke-width: 2.5;
+}
+
+.spark-chart__point {
+  outline: none;
+}
+
+.spark-chart__point:focus-visible {
+  outline: none !important;
+}
+
+.spark-chart__hit {
+  fill: transparent;
+}
+
+.spark-chart__ring {
+  fill: none;
+  stroke: none;
+}
+
+.spark-chart__point:focus-visible .spark-chart__ring {
+  stroke: var(--spark-ivory);
+  stroke-width: 3;
+}
+
+.spark-chart__readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0 var(--spark-space-3);
+  color: var(--spark-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.spark-chart__readout strong {
+  color: var(--spark-ivory);
+  font-size: var(--spark-type-lead);
+}
+
+.spark-chart__table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.spark-chart__table caption {
+  padding-bottom: var(--spark-space-2);
+  color: var(--spark-muted);
+  font-size: var(--spark-type-caption);
+  text-align: left;
+}
+
+.spark-chart__table th,
+.spark-chart__table td {
+  padding: var(--spark-space-1) var(--spark-space-2) var(--spark-space-1) 0;
+  border-bottom: 1px solid var(--spark-border);
+  text-align: left;
+}
+
+.spark-chart__table td button {
+  min-width: var(--spark-touch);
+  min-height: var(--spark-touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--spark-ivory);
+  font: inherit;
+  font-weight: 800;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.spark-sparkline {
+  flex: none;
+  width: 6rem;
+  max-width: 30%;
+}

@@ -108,4 +108,17 @@ describe('client selection', () => {
       await expect(client.signIn({ type: 'synthetic', athlete: 'aurora' })).rejects.toThrow('not set up');
     }
   });
+
+  it('keeps synthetic sign-in in a production build only for the explicit end-to-end flag, with a local API', () => {
+    vi.stubEnv('DEV', false);
+    const local = { VITE_AUTH_MODE: 'local', VITE_API_URL: '/api' };
+    for (const flag of ['', 'true', '1', 'local']) {
+      vi.stubEnv('VITE_E2E_AUTH', flag);
+      expect(createAuthClient(local).method).toBe('unconfigured');
+    }
+    vi.stubEnv('VITE_E2E_AUTH', 'dev');
+    expect(createAuthClient(local)).toMatchObject({ method: 'synthetic' });
+    expect(createAuthClient(local).getSnapshot().status).toBe('signed-out');
+    expect(createAuthClient({}).method).toBe('unconfigured');
+  });
 });

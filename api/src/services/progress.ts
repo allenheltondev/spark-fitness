@@ -33,12 +33,12 @@ import type { TenantStore } from '../store/tenantStore';
 import { PhaseHeaderSchema, type PhaseHeader } from './planState';
 import { requireProfile } from './operations';
 import { explainPrivateTotals, loadAnalyticsInput, type ReadOptions } from './sessionReads';
+import { boundExclusions } from './targets';
 
 /** Newest first. A phase lasts weeks, so this is years of them. */
 const MAX_PHASES = 30;
 const RECENT_RECORDS = 8;
 const TREND_POINTS = 12;
-export const MAX_PROGRESS_EXCLUSIONS = 20;
 
 export interface ProgressPhase {
   id: Id;
@@ -245,20 +245,5 @@ function readCursor(cursor: string) {
 
 /** Private totals are explained, and each metric keeps only its newest exclusions and says how many it dropped. */
 function bound<T>(result: T, options: ReadOptions): T {
-  return trim(explainPrivateTotals(result, options)) as T;
-}
-
-function trim(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(trim);
-  if (typeof value !== 'object' || value === null) return value;
-  const copy: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value)) {
-    if (key === 'exclusions' && 'methodVersion' in value && Array.isArray(item) && item.length > MAX_PROGRESS_EXCLUSIONS) {
-      copy[key] = item.slice(-MAX_PROGRESS_EXCLUSIONS);
-      copy.exclusionsOmitted = item.length - MAX_PROGRESS_EXCLUSIONS;
-    } else {
-      copy[key] = trim(item);
-    }
-  }
-  return copy;
+  return boundExclusions(explainPrivateTotals(result, options));
 }

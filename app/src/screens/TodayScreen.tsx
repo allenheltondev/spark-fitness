@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { useAction, useCalendar, useDataSource, useToday } from '../data';
 import { longDate, relativeDay, startOfWeek } from '../dates';
+import { RestDayStats } from '../progress';
 import { WorkoutPreview, WorkoutSummary } from '../workout/WorkoutPreview';
 import { Brand } from './Brand';
 import { EmptyState } from './EmptyState';
@@ -85,6 +86,7 @@ function TodayBody({ view }: { view: TodayView }) {
           <WeekStats today={view.date} />
           <NextUp view={view} />
           <Notes view={view} />
+          <RestDayStats />
         </>
       );
     case 'rest':
@@ -288,6 +290,7 @@ function Rest({ view }: { view: ViewOf<'rest'> }) {
       <NextUp view={view} />
       <WeekStats today={view.date} />
       <Notes view={view} />
+      <RestDayStats />
     </>
   );
 }

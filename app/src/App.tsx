@@ -1,16 +1,15 @@
 import { AppShell, BottomNav, type NavItem } from '@spark/ui';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { SignInScreen, useAuth, useBeforeSignOut } from './auth';
-import { DataProvider } from './data';
+import { SignInScreen, useAuth } from './auth';
 import { CalendarIcon, ProgressIcon, SettingsIcon, TodayIcon } from './icons';
+import { createAccounts, OfflineProvider, SyncNotice } from './offline';
 import { CalendarScreen } from './screens/CalendarScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { TodayScreen } from './screens/TodayScreen';
 import { TrainScreen } from './screens/TrainScreen';
 import { WorkoutScreen } from './screens/WorkoutScreen';
-import { trainingStore } from './session/useTraining';
 import { TrainingContext } from './training';
 
 // The dynamic import is dead code in production builds, so no playground chunk is emitted.
@@ -38,16 +37,24 @@ export function App({ children }: { children?: ReactNode }) {
   if (status === 'signed-out') {
     return (
       <AppShell>
-        <SignInScreen />
+        <SignedOut />
       </AppShell>
     );
   }
   // A different athlete gets a new tree, so no screen state carries over.
   return (
-    <DataProvider key={subject}>
+    <OfflineProvider key={subject} subject={subject}>
       <SignedInShell>{children}</SignedInShell>
-    </DataProvider>
+    </OfflineProvider>
   );
+}
+
+/** A session can end without the sign-out dialog. What nobody needs any more goes now. */
+function SignedOut() {
+  useEffect(() => {
+    createAccounts().sweep(null).catch(() => {});
+  }, []);
+  return <SignInScreen />;
 }
 
 function SignedInShell({ children }: { children?: ReactNode }) {
@@ -56,9 +63,6 @@ function SignedInShell({ children }: { children?: ReactNode }) {
     setTrainingViews((count) => count + 1);
     return () => setTrainingViews((count) => count - 1);
   }, []);
-  const { subject } = useAuth();
-  // Unsent work stays on the device under this athlete's key until they sign in again.
-  useBeforeSignOut(useCallback(async () => void (await trainingStore().clearSent(subject ?? '')), [subject]));
   const { pathname } = useLocation();
   const main = useRef<HTMLElement>(null);
   const previousPath = useRef(pathname);
@@ -97,6 +101,11 @@ function SignedInShell({ children }: { children?: ReactNode }) {
           )
         }
       >
+        {trainingViews === 0 && (
+          <div className="sync-shell">
+            <SyncNotice />
+          </div>
+        )}
         <Suspense fallback={<p role="status">Loading…</p>}>
           <Routes>
             <Route path="/" element={<TodayScreen />} />

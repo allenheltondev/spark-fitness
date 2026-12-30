@@ -14,12 +14,12 @@ import { loadProgressQuery } from './coaching';
 import {
   getExerciseProgress,
   getProgressOverview,
-  MAX_PROGRESS_EXCLUSIONS,
   type ExerciseProgressDetail,
   type ProgressOverview,
 } from './progress';
 import { loadAnalyticsInput } from './sessionReads';
 import { correctSetResult, logSetResult, startSession } from './sessions';
+import { MAX_EXCLUSIONS } from './targets';
 import { at, op } from './testing';
 
 const { ATHLETE_AURORA: A, ATHLETE_BOREALIS: B } = fixtures;
@@ -151,6 +151,6 @@ describe('progress reads', () => {
     expect((await get(`/progress/exercises/${BENCH}/history`, tokens.a, { limit: '51' })).status).toBe(422);
     const read = await get(`/progress/exercises/${BENCH}`, coach, { pinReps: '3' });
     expect(read.status).toBe(200);
-    expect(read.body.pinnedReps!.exclusions.length).toBeLessThanOrEqual(MAX_PROGRESS_EXCLUSIONS);
+    expect(read.body.pinnedReps!.exclusions.length).toBeLessThanOrEqual(MAX_EXCLUSIONS);
   });
 });

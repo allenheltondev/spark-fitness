@@ -1,4 +1,11 @@
-import type { AthleteRecord, ComparablePerformance, Metric } from '@spark/analytics';
+import type {
+  AthleteRecord,
+  ComparablePerformance,
+  ExerciseAnalytics,
+  Metric,
+  ProgressSummary,
+  StrengthTotal,
+} from '@spark/analytics';
 import {
   AthleteProfileSchema,
   BodyMetricSchema,
@@ -30,6 +37,7 @@ import {
   type ExerciseId,
   type Id,
   type Instant,
+  type Load,
   type LocalDate,
   type LogSet,
   type MutationEnvelope,
@@ -258,6 +266,17 @@ export function createApiClient({ baseUrl, getAccessToken, fetch: send = (...arg
       mutate('PATCH', `/metrics/${part(metricId)}`, mutation, (body) => BodyMetricSchema.parse(body)),
     voidBodyMetric: (metricId: Id, mutation: VoidMetric) =>
       mutate('POST', `/metrics/${part(metricId)}/void`, mutation, (body) => BodyMetricSchema.parse(body)),
+
+    // Progress. Figures arrive as analytics envelopes; render `display.text` as is.
+    getProgress: (query: { phaseId?: Id | undefined } = {}) => get('/progress', (body) => body as ProgressOverview, query),
+    getExerciseProgress: (exercise: ExerciseId, { phaseId, pinReps, pinLoad }: ExerciseProgressRequest = {}) =>
+      get(`/progress/exercises/${part(exercise)}`, (body) => body as ExerciseProgressDetail, {
+        phaseId,
+        pinReps,
+        pinLoadValue: pinLoad?.value,
+        pinLoadUnit: pinLoad?.unit,
+        pinLoadBasis: pinLoad?.basis,
+      }),
   };
 }
 
@@ -295,4 +314,36 @@ function toFailure(status: number, { code, currentRevision, issues }: Record<str
     return { kind: 'invalid', issues: ValidationIssueSchema.array().catch([]).parse(issues) };
   }
   return { kind: 'server', status };
+}
+
+export interface ProgressPhase {
+  id: Id;
+  name: string;
+  startDate: LocalDate;
+  endDate: LocalDate;
+  current: boolean;
+  week: number | null;
+  durationWeeks: number;
+}
+
+/** `GET /progress`. */
+export interface ProgressOverview extends ProgressSummary {
+  phase: ProgressPhase | null;
+  phases: ProgressPhase[];
+  records: AthleteRecord[];
+  projected: StrengthTotal | null;
+  achieved: StrengthTotal | null;
+  trends: { exercise: ExerciseId; points: { localDate: LocalDate; value: number }[] }[];
+}
+
+/** `GET /progress/exercises/{exercise}`. */
+export interface ExerciseProgressDetail extends ExerciseAnalytics {
+  phases: ProgressPhase[];
+  window: { from?: LocalDate; to?: LocalDate } | null;
+}
+
+export interface ExerciseProgressRequest {
+  phaseId?: Id | undefined;
+  pinReps?: number | undefined;
+  pinLoad?: Load | undefined;
 }

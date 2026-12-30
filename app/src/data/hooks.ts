@@ -47,8 +47,6 @@ export const useComparables = (sessionId: string) =>
 /** Null reads nothing. */
 export const useRecords = (sessionId: string | null) =>
   useQuery(sessionId && `records:${sessionId}`, (source) => source.getRecords(sessionId!));
-export const useExceptions = (sessionId: string | null) =>
-  useQuery(sessionId && `exceptions:${sessionId}`, (source) => source.getExceptions(sessionId!));
 
 /** The write may still succeed, or may already have, so keep it and its operation ID. */
 export const isRetryable = (error: unknown) =>

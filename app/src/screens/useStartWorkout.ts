@@ -1,3 +1,4 @@
+import type { PlannedWorkout } from '@spark/domain';
 import { useNavigate } from 'react-router-dom';
 import { useAction } from '../data';
 import { trainPath } from './parts';
@@ -5,9 +6,9 @@ import { trainPath } from './parts';
 export function useStartWorkout() {
   const action = useAction();
   const navigate = useNavigate();
-  const start = async (ref: { phaseId: string; occurrenceId: string }) => {
-    const started = await action.run(`start:${ref.phaseId}:${ref.occurrenceId}`, (source, operation) =>
-      source.startWorkout(ref, operation),
+  const start = async (workout: PlannedWorkout) => {
+    const started = await action.run(`start:${workout.phaseId}:${workout.occurrenceId}`, (source, operation) =>
+      source.startWorkout(workout, operation),
     );
     if (started) void navigate(trainPath(started.value.sessionId));
   };

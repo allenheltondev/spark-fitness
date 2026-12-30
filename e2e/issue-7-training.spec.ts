@@ -51,8 +51,9 @@ async function advance(page: Page, seconds: number) {
   await page.clock.runFor(seconds * 1000);
 }
 
-const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
-const h1 = (page: Page, name: string | RegExp) => page.getByRole('heading', { level: 1, name });
+/** Exact, so that it cannot match a longer name on the screen being left. */
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
+const h1 = (page: Page, name: string | RegExp) => page.getByRole('heading', { level: 1, name, exact: typeof name === 'string' });
 const restTimer = (page: Page) => page.getByRole('timer', { name: 'Rest left' });
 const figures = (page: Page) => page.getByTestId('figures');
 const sparkDrawn = (page: Page) => expect(page.getByTestId('spark').first()).not.toHaveAttribute('data-motion', 'pending');
@@ -60,10 +61,18 @@ const sparkDrawn = (page: Page) => expect(page.getByTestId('spark').first()).not
 const synced = (page: Page) =>
   expect
     .poll(() =>
-      page.evaluate(() => {
-        const key = Object.keys(localStorage).find((name) => name.startsWith('spark.training.'));
-        const stored = key ? (JSON.parse(localStorage.getItem(key)!) as { queue: unknown[]; executionDirty: boolean; executionSave?: unknown }) : undefined;
-        return !stored || (stored.queue.length === 0 && !stored.executionDirty && !stored.executionSave);
+      page.evaluate(async () => {
+        for (const { name } of await indexedDB.databases()) {
+          const waiting = await new Promise<number>((resolve) => {
+            const open = indexedDB.open(name!);
+            open.onsuccess = () => {
+              const count = open.result.transaction('queue').objectStore('queue').count();
+              count.onsuccess = () => (open.result.close(), resolve(count.result));
+            };
+          });
+          if (waiting > 0) return false;
+        }
+        return true;
       }),
     )
     .toBe(true);
@@ -219,8 +228,8 @@ test('Aurora trains a whole workout', async ({ page }) => {
   const drawer = page.getByRole('dialog');
   await expect(drawer.getByRole('textbox', { name: /^Weight/ })).toHaveValue('195');
   await expect(drawer.getByRole('textbox', { name: /^Reps/ })).toHaveValue('3');
-  await drawer.getByRole('button', { name: 'Weight: 5 more' }).tap();
-  await tall(drawer.getByRole('button', { name: 'Weight: 5 more' }));
+  await drawer.getByRole('button', { name: 'Weight: 5 more', exact: true }).tap();
+  await tall(drawer.getByRole('button', { name: 'Weight: 5 more', exact: true }));
   await shot(page, 'adjust');
   await button(page, 'Save set').tap();
   await expect(page.locator('.record')).toContainText('200 lb');
@@ -259,7 +268,7 @@ test('Aurora trains a whole workout', async ({ page }) => {
   await advance(page, 10);
   await button(page, /^Correct Bench press, round 1\. Logged 5 reps/).tap();
   await expect(drawer.getByRole('textbox', { name: /^Reps/ })).toHaveValue('5');
-  await drawer.getByRole('button', { name: 'Reps: 1 less' }).tap();
+  await drawer.getByRole('button', { name: 'Reps: 1 less', exact: true }).tap();
   await button(page, 'Save correction').tap();
   const corrected = button(page, /^Correct Bench press, round 1\. Logged 4 reps/);
   await expect(corrected).toBeVisible();
@@ -381,19 +390,51 @@ test('a set changed on another device is a conflict, not an overwrite', async ({
   await start(page);
   await synced(page);
   const { token } = (await (await dev('/__dev/token', { athlete: 'aurora' })).json()) as { token: string };
+  // The other device gets there while this phone's own log is on its way. Any earlier, and a background
+  // reread may show its set first, so that the next tap rightly logs set 2.
+  const others: number[] = [];
+  await page.route(
+    `${API_URL}/sessions/*/sets/squat-1`,
+    async (route) => {
+      const other = await fetch(route.request().url(), {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${token}` },
+        body: JSON.stringify({ operationId: 'other-device', expectedRevision: 0, payload: { actual: { reps: 6 } } }),
+      });
+      others.push(other.status);
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await nail(page);
+  await expect(page.getByRole('alert')).toContainText('There: 6 reps · 95 lb. Yours: 8 reps · 95 lb.');
+  expect(others).toEqual([200]);
+  expect((await read<{ results: Result[] }>(`/sessions/${sessionId(page)}`)).results).toMatchObject([{ reps: 6, revision: 1 }]);
+  await expect(restTimer(page)).toBeVisible();
+  await shot(page, 'conflict');
+  await button(page, 'Use mine').tap();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect((await resultsOf(page))['squat-1']).toMatchObject({ reps: 8, revision: 2 });
+});
+
+test('a set that another device logged first shows as done, and the next one is up', async ({ page }) => {
+  await start(page);
+  await synced(page);
+  const { token } = (await (await dev('/__dev/token', { athlete: 'aurora' })).json()) as { token: string };
   const other = await fetch(`${API_URL}/sessions/${sessionId(page)}/sets/squat-1`, {
     method: 'PUT',
     headers: { authorization: `Bearer ${token}` },
     body: JSON.stringify({ operationId: 'other-device', expectedRevision: 0, payload: { actual: { reps: 6 } } }),
   });
   expect(other.status).toBe(200);
+  await page.reload();
+  await expect(page.getByText('Set 2 of 4')).toBeVisible();
   await nail(page);
-  await expect(page.getByRole('alert')).toContainText('There: 6 reps · 95 lb. Yours: 8 reps · 95 lb.');
   await expect(restTimer(page)).toBeVisible();
-  await shot(page, 'conflict');
-  await button(page, 'Use mine').tap();
+  const results = await resultsOf(page);
+  expect(results['squat-1']).toMatchObject({ reps: 6, revision: 1 });
+  expect(results['squat-2']).toMatchObject({ reps: 5, revision: 1 });
   await expect(page.getByRole('alert')).toHaveCount(0);
-  expect((await resultsOf(page))['squat-1']).toMatchObject({ reps: 8, revision: 2 });
 });
 
 test('works by keyboard at 200% text with reduced motion', async ({ page }) => {

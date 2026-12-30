@@ -1,6 +1,6 @@
 # Deployment
 
-**No deploy has succeeded yet.** The first Staging attempt assumed its role through OIDC, then failed while creating the stack ([details](#first-deploy)). The template passes `cfn-lint`, `sam validate --lint` and unit tests. The app upload, smoke check and MCP sign-in have never run against AWS.
+**Both stages are deployed.** Staging and production each created their stack, published the app and passed the smoke check; production is at `https://spark.readysetcloud.io`. Sign-in against the real user pool and the MCP endpoint have not been exercised on either ([first deploy](#first-deploy)).
 
 | Event | Result |
 |---|---|

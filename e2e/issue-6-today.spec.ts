@@ -49,7 +49,7 @@ test.beforeEach(async ({ page }) => {
 
 async function signIn(page: Page, athlete: 'Aurora' | 'Borealis', path = '/') {
   await page.goto(`${APP_URL}${path}`);
-  await page.getByRole('button', { name: `Continue as ${athlete}` }).tap();
+  await page.getByRole('button', { name: `Continue as ${athlete}`, exact: true }).tap();
 }
 
 async function shot(page: Page, name: string, fullPage = false) {
@@ -59,9 +59,8 @@ async function shot(page: Page, name: string, fullPage = false) {
   await style?.evaluate((node) => (node as Element).remove());
 }
 const heading = (page: Page, name: string | RegExp, level = 2) => page.getByRole('heading', { level, name });
-const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
-/** For Move and Skip: the calendar being left also has days named "… Moved away: …" and "… Skipped: …". */
-const exactButton = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+/** Exact: the screen being left also has days named "… Moved away: …", and a menu with "Finish workout". */
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const noHorizontalOverflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 const tallEnough = async (page: Page, name: string | RegExp) =>
@@ -146,6 +145,7 @@ test('finishing shows the recap', async ({ page }) => {
   await button(page, 'Yes, finish').tap();
   await expect(heading(page, 'Done: Strength builder')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Done: Strength builder' })).toContainText('47min');
+  await expect(page.getByRole('region', { name: 'Key lifts' })).toBeVisible();
   await sparkDrawn(page);
   await shot(page, 'recap', true);
 });
@@ -157,7 +157,21 @@ test('Borealis rests, then moves tomorrow and skips one without disturbing today
   await expect(next).toContainText('Tomorrow');
   await expect(page.getByTestId('spark')).toHaveAttribute('data-energy', 'chill');
   await sparkDrawn(page);
+  await expect(page.getByRole('region', { name: 'Key lifts' })).toBeVisible();
+  expect(await noHorizontalOverflow(page)).toBe(true);
   await shot(page, 'rest-day', true);
+
+  // Without a connection the day is still there. The lifts are not, and they make no fuss about it.
+  await page.route(`${API_URL}/**`, (route) => route.abort());
+  await page.reload();
+  await expect(heading(page, 'Rest day')).toBeVisible();
+  await expect(page.getByText('Lifts and records need a connection. They are not available right now.')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await sparkDrawn(page);
+  await shot(page, 'rest-day-offline', true);
+  await page.unroute(`${API_URL}/**`);
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Key lifts' })).toBeVisible();
 
   await page.getByRole('navigation').getByRole('link', { name: 'Calendar' }).tap();
   const day = (date: string) => page.locator(`[data-date="${date}"]`);
@@ -167,13 +181,13 @@ test('Borealis rests, then moves tomorrow and skips one without disturbing today
   await shot(page, 'calendar', true);
 
   await day('2030-03-14').tap();
-  await expect(exactButton(page, 'Move')).toBeVisible();
-  await exactButton(page, 'Move').tap();
+  await expect(button(page, 'Move')).toBeVisible();
+  await button(page, 'Move').tap();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Sat, Mar 16', exact: true }).tap();
   expect((await dialog.getByRole('button', { name: 'Sat, Mar 16', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await shot(page, 'move-dialog');
-  await dialog.getByRole('button', { name: 'Move to Sat, Mar 16' }).tap();
+  await dialog.getByRole('button', { name: 'Move to Sat, Mar 16', exact: true }).tap();
   await expect(page.getByRole('status').filter({ hasText: 'Moved to Sat, Mar 16.' })).toBeVisible();
   await expect(dialog).toHaveCount(0);
 
@@ -185,7 +199,7 @@ test('Borealis rests, then moves tomorrow and skips one without disturbing today
   await expect(day('2030-03-15')).toHaveAttribute('data-status', later!);
 
   await day('2030-03-16').tap();
-  await exactButton(page, 'Skip').tap();
+  await button(page, 'Skip').tap();
   await expect(button(page, 'Restore')).toBeVisible();
   await expect(button(page, 'Start workout')).toHaveCount(0);
   await page.getByRole('link', { name: '‹ Calendar' }).tap();
@@ -201,7 +215,7 @@ test('Borealis rests, then moves tomorrow and skips one without disturbing today
 test('a plan edited elsewhere is a conflict, not an overwrite', async ({ page }) => {
   await signIn(page, 'Borealis', '/calendar');
   await page.locator('[data-date="2030-03-14"]').tap();
-  await exactButton(page, 'Move').tap();
+  await button(page, 'Move').tap();
 
   // Another device skips the same workout while the dialog is open.
   const { token } = (await (await dev('/__dev/token', { athlete: 'borealis' })).json()) as { token: string };
@@ -218,7 +232,7 @@ test('a plan edited elsewhere is a conflict, not an overwrite', async ({ page })
 
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Sat, Mar 16', exact: true }).tap();
-  await dialog.getByRole('button', { name: 'Move to Sat, Mar 16' }).tap();
+  await dialog.getByRole('button', { name: 'Move to Sat, Mar 16', exact: true }).tap();
   await expect(page.getByRole('alert')).toContainText('nothing was saved');
   await expect(button(page, 'Restore')).toBeVisible();
 });
@@ -244,12 +258,12 @@ test('works by keyboard at 200% text with reduced motion', async ({ page }) => {
   await shot(page, 'large-text-calendar', true);
   await page.locator('[data-date="2030-03-16"]').focus();
   await page.keyboard.press('Enter');
-  await expect(exactButton(page, 'Move')).toBeVisible();
-  await exactButton(page, 'Move').focus();
+  await expect(button(page, 'Move')).toBeVisible();
+  await button(page, 'Move').focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(await noHorizontalOverflow(page)).toBe(true);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(exactButton(page, 'Move')).toBeFocused();
+  await expect(button(page, 'Move')).toBeFocused();
 });

@@ -10,3 +10,6 @@ export { Screen, type ScreenProps } from './Screen';
 export { Tag, type TagProps } from './Tag';
 export { colors, cssVar, radii, space, TOUCH_TARGET, type } from './tokens';
 export { VisuallyHidden } from './VisuallyHidden';
+export { LineChart, type ChartPoint, type LineChartProps } from './chart/LineChart';
+export { Sparkline, type SparklineProps } from './chart/Sparkline';
+export { KIND_LABELS, type SeriesKind } from './chart/marks';
