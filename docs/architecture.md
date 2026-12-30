@@ -1,0 +1,30 @@
+# Proposed architecture
+
+React/Vite PWA on S3 and CloudFront → API Gateway → Lambda services → DynamoDB. A separate Streamable HTTP MCP adapter calls the same application services. SAM defines deployment. Use TypeScript workspaces app, api, mcp and packages/{domain,analytics,animations,ui}. No embedded LLM.
+
+## Isolation and persistence
+
+Use @readysetcloud/ui/auth with Spark's app client in the shared Cognito pool. Verify credentials and intended audience or client, issuer, expiry and token use before resolving sub. MCP needs delegated authorization mapped to that same subject and separate read, planning and sensitive-data permissions. A supplied athlete ID never selects a partition. Validate the chosen client's authorization flow in a proof of concept.
+
+Partition by USER#<sub>. Sort by PROFILE, PHASE#<id>, DAY#<local-date>#<id>, SESSION#<id>, SET#<session>#<id>#<revision> and METRIC#<kind>#<time>. Exercise history index uses user plus exercise variant and time plus set ID. Scope cursors and idempotency records to the principal. Keep raw observations and rebuild derived views after corrections. Bound page sizes. Avoid tokens and sensitive fields in logs.
+
+## Contracts
+
+Version payloads. Use stable IDs, UTC instants, local calendar dates and IANA zones. Store explicit units and load basis. Example set target inside a block:
+
+~~~json
+{"schemaVersion":1,"id":"s3","exercise":"bench.flat.barbell","load":{"value":100,"unit":"lb","basis":"total"},"reps":5,"restSeconds":120,"targetRpe":8,"energy":"determined"}
+~~~
+
+- Phase holds start date, duration, weekly emphasis, schedule, revision and exceptions. One occurrence can move independently.
+- Workout holds ordered blocks with solo, superset or circuit type, rounds, movement order and transition or round rest. Targets can vary by set. Support reps, duration or distance, plus explicit equipment and substitutions.
+- Session snapshots the prescription at start. Each result links target ID, actual movement, load, reps or elapsed time, completion status, optional effort and feedback. Corrections supersede prior results. Keep readiness and mood optional.
+- Session state tracks block, round, movement, set, timer deadline and paused remainder. Persist each transition locally. Use absolute deadlines, recompute on resume and avoid auto-crediting work. Queue mutations by subject with operation IDs. A retry returns the same result. Surface conflicting revisions without silent overwrite. Clear private state on sign-out after handling unsynced changes.
+
+## MCP contract
+
+Expose COACH.md as a resource. Support get_coaching_brief, get_athlete_context, get_phase, get_workout, get_exercise_history, get_workout_exceptions, get_exercise_analytics, get_progress_summary and list_records. Add target and trend tools as their underlying features land. Allow authorized update_profile, publish_phase, update_workouts and reschedule_workout. Use evaluate_workout for nonmutating previews. Return field paths, severity and remediation for validation errors. Writes carry expectedRevision and operationId. Provide stable pagination, timestamps and identical metric provenance across clients.
+
+## Acceptance scenario
+
+Publish a synthetic two-week plan after dry-run. Open Today, start a superset, disconnect, log five prescribed reps, then correct to four. Reload during rest. Reconnect and replay twice. Confirm one effective result, original target five, actual four and one exception through MCP. Verify another subject sees none of it. Move tomorrow's workout without changing today's history. Recompute the summary after correction.
