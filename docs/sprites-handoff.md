@@ -21,16 +21,22 @@ It must read on midnight navy (about `#11153a`). Flat fills and rounded strokes.
 
 ## Canvas and atlas
 
-- Frame: **242 × 264 px**, transparent. A whole multiple (484 × 528) also works if `atlas.frameWidth/Height` are updated.
-- Atlas: 4 columns, frames left to right then top to bottom, no padding or margin. Rows = ceil(frames / 4). Unused cells stay transparent.
-- Anchor: bottom centre of the frame (`{ x: 0.5, y: 1 }`), at horizontal pixel 121.
-- Ground line: every frame, airborne ones included, has a ground shadow (centre y 253, half-height 7) whose lowest pixel is at **y ≈ 261** (±2). This keeps clips from jumping.
-- Standing size, for consistency: body about 200 px wide, feet resting on y ≈ 252, star tip near y 53.
+Check the clip in `packages/animations/src/clips.ts` before exporting. Both formats use transparent cells with an 11:12 aspect ratio and a bottom-centre anchor (`{ x: 0.5, y: 1 }`).
+
+| Clip format | Cell size | Horizontal centre | Feet | Lowest shadow pixel |
+|---|---|---|---|---|
+| Illustrated (`illustrated`, including `idle`) | 165 × 180 px | x = 82.5 | y ≈ 172 | y ≈ 178 (177–179) |
+| Generated (`sprite`, including `lift-dumbbell`) | 242 × 264 px | x = 121 | y ≈ 252 | y ≈ 261 (259–263) |
+
+Include the ground shadow even in airborne frames. The alignment test scales the target floor and tolerance by `frameHeight / 264`. For a generated cell, use a shadow centred at y = 253 with half-height 7, a body about 200 px wide and a star tip near y = 53. Scale these guides by the same factor for illustrations.
+
+Pack four columns in reading order with no gaps or margins. Leave unused cells transparent. The loader requires the exact grid dimensions. For example, the 16 frames of `idle.png` form a 660 × 720 px sheet. A mismatched size triggers fallback.
+
 - Nothing may touch a frame edge.
 - Format: PNG, 8-bit, non-interlaced, RGBA or indexed with `tRNS`. Name `<clip-id>.png`.
 - Budget: all atlases together under 1.5 MB (indexed colour helps; `scripts/sprites/png.mjs` exports an encoder).
 
-The static SVG pose (`SparkPose`) shares this canvas (view box `-10 -40 220 240`, 1.1 px per unit). It is shown under reduced motion and when an atlas is missing, so redraw it too if the silhouette changes.
+The static SVG pose (`SparkPose`) shares the 11:12 aspect ratio (view box `-10 -40 220 240`). It is shown under reduced motion and when an atlas is missing, so redraw it too if the silhouette changes.
 
 ## Clips
 

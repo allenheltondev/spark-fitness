@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { POSED_MANIFEST } from './clips';
 import type { ClipManifest } from './manifest';
@@ -85,6 +85,21 @@ describe('Spark', () => {
   it('swaps to the sprite when it loads', async () => {
     render(<Spark energy="chill" manifest={spriteManifest} loadAtlas={() => Promise.resolve()} />);
     await waitFor(() => expect(spark()).toHaveAttribute('data-rendering', 'sprite'));
+  });
+
+  it('returns to static and retains the clip after a one-shot pose finishes', async () => {
+    const clip = { ...POSED_MANIFEST.clips[0]!, loop: false };
+    render(<Spark energy="chill" manifest={{ version: 1, clips: [clip] }} />);
+    await waitFor(() => expect(spark()).toHaveAttribute('data-motion', 'motion'));
+
+    await act(async () => {
+      animations[0]!.finish();
+      await animations[0]!.finished;
+    });
+
+    expect(spark()).toHaveAttribute('data-motion', 'static');
+    expect(spark()).toHaveAttribute('data-clip', clip.id);
+    expect(animations).toHaveLength(1);
   });
 
   it('cancels its animation on energy change and unmount', async () => {
