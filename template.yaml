@@ -441,6 +441,20 @@ Resources:
           return request;
         }
 
+  # Same as the AWS managed AllViewerExceptHostHeader policy, owned by the stack so no policy ID is hardcoded.
+  ApiOriginRequests:
+    Type: AWS::CloudFront::OriginRequestPolicy
+    Properties:
+      OriginRequestPolicyConfig:
+        Name: !Sub ${AWS::StackName}-api
+        HeadersConfig:
+          HeaderBehavior: allExcept
+          Headers: [Host]
+        CookiesConfig:
+          CookieBehavior: all
+        QueryStringsConfig:
+          QueryStringBehavior: all
+
   SecurityHeaders:
     Type: AWS::CloudFront::ResponseHeadersPolicy
     Properties:
@@ -514,9 +528,9 @@ Resources:
             ViewerProtocolPolicy: https-only
             AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
             Compress: true
-            # AWS managed CachingDisabled and AllViewerExceptHostHeader. The second forwards Authorization.
+            # AWS managed CachingDisabled. ApiOriginRequests forwards everything but Host, Authorization included.
             CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-38738e2966ac
+            OriginRequestPolicyId: !Ref ApiOriginRequests
             ResponseHeadersPolicyId: !Ref SecurityHeaders
             FunctionAssociations:
               - EventType: viewer-request
@@ -529,7 +543,7 @@ Resources:
               AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
               Compress: true
               CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-38738e2966ac
+              OriginRequestPolicyId: !Ref ApiOriginRequests
               ResponseHeadersPolicyId: !Ref SecurityHeaders
             - !Ref AWS::NoValue
           # How an MCP client finds the authorization server. RFC 9728 fixes the path.
@@ -541,7 +555,7 @@ Resources:
               AllowedMethods: [GET, HEAD]
               Compress: true
               CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-38738e2966ac
+              OriginRequestPolicyId: !Ref ApiOriginRequests
               ResponseHeadersPolicyId: !Ref SecurityHeaders
             - !Ref AWS::NoValue
 
