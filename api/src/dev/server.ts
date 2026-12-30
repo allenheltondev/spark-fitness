@@ -10,7 +10,7 @@ import { routes } from '../http/routes';
 import { createLogger, type Logger } from '../log';
 import { createMemoryTable } from '../store/memoryTable';
 import { createTenantStore } from '../store/tenantStore';
-import { seedAthlete } from './seed';
+import { seedDemo } from './seed';
 
 const ATHLETES = [fixtures.ATHLETE_AURORA, fixtures.ATHLETE_BOREALIS];
 const LOOPBACK_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
@@ -22,23 +22,27 @@ export interface DevServer {
 
 /** The production router over a memory table and throwaway keys. Data and tokens end with the process. */
 export async function startDevServer(
-  options: { port?: number; seed?: boolean; logger?: Logger; env?: NodeJS.ProcessEnv } = {},
+  options: { port?: number; seed?: boolean; now?: Date; logger?: Logger; env?: NodeJS.ProcessEnv } = {},
 ): Promise<DevServer> {
   const { port = 0, seed = false, logger = createLogger(), env = process.env } = options;
   if (env.NODE_ENV === 'production') throw new Error('The dev server mints credentials and never runs in production');
 
+  // Services see this time. Tokens always use the real clock, so moving it signs nobody out.
+  let fixedNow = options.now;
+  const now = () => new Date(fixedNow ?? Date.now());
   const table = createMemoryTable();
   const issuer = createLocalIssuer();
   const authenticate = issuer.authenticator();
   const isAllowedOrigin = (origin: string) => LOOPBACK_ORIGIN.test(origin);
-  const router = createRouter({ routes, authenticate, table, logger, isAllowedOrigin });
+  const router = createRouter({ routes, authenticate, table, logger, isAllowedOrigin, now });
 
   async function reset(withSeed: boolean) {
     table.clear();
     if (!withSeed) return;
     for (const athlete of ATHLETES) {
       const authorization = `Bearer ${issuer.mintAppToken({ subject: athlete.subject })}`;
-      await seedAthlete(createTenantStore(table, await authenticate({ headers: { authorization } })), athlete);
+      const principal = await authenticate({ headers: { authorization } });
+      await seedDemo(createTenantStore(table, principal, { now }), athlete, now());
     }
   }
   await reset(seed);
@@ -57,6 +61,23 @@ export async function startDevServer(
     if (method === 'POST' && path === '/__dev/reset') {
       await reset(parseObject(body).seed !== false && seed);
       return { status: 200, body: { status: 'reset' } };
+    }
+    if (method === 'POST' && path === '/__dev/clock') {
+      const input = parseObject(body);
+      const next =
+        input.now === null
+          ? null
+          : typeof input.now === 'string'
+            ? new Date(input.now)
+            : typeof input.advanceSeconds === 'number'
+              ? new Date(now().getTime() + input.advanceSeconds * 1000)
+              : undefined;
+      if (next === undefined || (next && Number.isNaN(next.getTime()))) {
+        const message = 'Send {"now":"2026-03-08T07:59:00.000Z"}, {"advanceSeconds":60} or {"now":null}';
+        return { status: 422, body: { error: { code: 'validation_failed', message } } };
+      }
+      fixedNow = next ?? undefined;
+      return { status: 200, body: { now: now().toISOString(), fixed: fixedNow !== undefined } };
     }
     return { status: 404, body: { error: { code: 'not_found', message: 'Not found' } } };
   }

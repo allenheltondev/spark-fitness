@@ -25,3 +25,30 @@ it('mints tokens the real router accepts, for two seeded athletes', async () => 
   await post('/__dev/reset', { seed: false });
   expect(await profileOf('aurora')).toMatchObject({ error: { code: 'not_found' } });
 });
+
+it('seeds a plan around a clock that tests can move', async () => {
+  const logger = { info: () => {}, warn: () => {}, error: () => {} };
+  server = await startDevServer({ seed: true, now: new Date('2026-03-07T18:00:00.000Z'), logger });
+  const { url } = server;
+  const post = async (path: string, body: object) =>
+    (await fetch(url + path, { method: 'POST', body: JSON.stringify(body) })).json() as Promise<Record<string, unknown>>;
+  const read = async (athlete: string, path: string) => {
+    const { token } = await post('/__dev/token', { athlete });
+    return (await fetch(url + path, { headers: { authorization: `Bearer ${token as string}` } })).json() as Promise<Record<string, unknown>>;
+  };
+  expect(await read('aurora', '/today')).toMatchObject({ kind: 'workout', date: '2026-03-07', workout: { occurrenceId: 'day-4' } });
+  expect(await read('borealis', '/today')).toMatchObject({ kind: 'rest', next: { occurrenceId: 'day-5', date: '2026-03-08' } });
+  expect(await read('aurora', '/sessions?limit=100')).toMatchObject({ items: { length: 26 } });
+  expect(await read('aurora', '/phases/phase-1/workouts/day-4/comparables?targetId=bench-1')).toMatchObject({
+    sets: [{ comparable: { status: 'available' } }],
+  });
+
+  expect(await post('/__dev/clock', { now: '2026-03-09T04:59:00.000Z' })).toEqual({ now: '2026-03-09T04:59:00.000Z', fixed: true });
+  expect(await read('aurora', '/today')).toMatchObject({ date: '2026-03-08' });
+  expect(await post('/__dev/clock', { advanceSeconds: 60 })).toMatchObject({ now: '2026-03-09T05:00:00.000Z' });
+  expect(await read('aurora', '/today')).toMatchObject({ date: '2026-03-09' });
+  await post('/__dev/reset', {});
+  expect(await read('aurora', '/today')).toMatchObject({ kind: 'workout', date: '2026-03-09' });
+  expect(await post('/__dev/clock', { now: 'later' })).toHaveProperty('error');
+  expect(await post('/__dev/clock', { now: null })).toMatchObject({ fixed: false });
+});

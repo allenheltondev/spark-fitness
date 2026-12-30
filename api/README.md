@@ -18,7 +18,9 @@ npm run dev -w @spark/api -- --port 8787 --seed
 curl -s -X POST localhost:8787/__dev/token -d '{"athlete":"aurora"}'   # or borealis, or any new name
 ~~~
 
-This is the production router over a memory table. A throwaway key pair signs the tokens, and the real verifier checks them. It binds to 127.0.0.1 and refuses `NODE_ENV=production`. `--seed` loads the two fixture athletes, whose record IDs overlap. `POST /__dev/reset` restores that state; send `{"seed":false}` to start empty. Stopping the server discards data and tokens.
+This is the production router over a memory table. A throwaway key pair signs the tokens, and the real verifier checks them. It binds to 127.0.0.1 and refuses `NODE_ENV=production`. `--seed` loads two athletes in the middle of a two-week phase, with eight weeks of earlier lifting. Their record IDs overlap. Aurora has a workout today; Borealis rests today and trains tomorrow. `POST /__dev/reset` restores that state around the current clock; send `{"seed":false}` to start empty. Stopping the server discards data and tokens.
+
+`POST /__dev/clock` sets the time that services see, for midnight and DST tests. Send `{"now":"2026-03-08T07:59:00.000Z"}` to fix it, `{"advanceSeconds":60}` to move it, or `{"now":null}` for real time. To seed around another date, set the clock and then reset. Tokens keep using real time. Set the browser's clock too, because the API refuses an `at` more than five minutes ahead of its own.
 
 ## Add a route
 
@@ -30,7 +32,7 @@ This is the production router over a memory table. A throwaway key pair signs th
   method: 'PUT',
   path: '/sessions/{sessionId}',
   permissions: [PERMISSIONS.plan],
-  handle: async ({ store, params, body, now }) => ({ body: await updateSession(store, params.sessionId!, body(UpdateSessionSchema), now) }),
+  handle: async ({ store, params, body, service }) => ({ body: await updateSession(store, params.sessionId!, body(UpdateSessionSchema), service) }),
 }
 ~~~
 
@@ -43,8 +45,108 @@ This is the production router over a memory table. A throwaway key pair signs th
 - **Operations.** Wrap each client mutation in `store.withIdempotency(operationId, payload, (tx) => …)`. Queued writes, the result and the operation record commit in one transaction. Put the action name and expected revision in `payload`. The callback may run again, so keep other side effects out. One operation writes at most 99 records, and DynamoDB limits an item to 400 KB, including the stored result.
 - **Retention.** Operation records expire after 90 days. A later retry then fails on its stale revision.
 - **Pages.** 1-100 items, 25 by default. A cursor holds only a position and a digest of the athlete and query. Another athlete's cursor answers 422.
-- **History.** Set `history` on set results. The index is eventually consistent and lists every revision, so resolve effective results in `@spark/domain`.
+- **Indexes.** `history` lists a record by exercise and `timeline` lists it by time. Both are eventually consistent. Only the current revision of a performed set has `history`, so corrected and undone revisions never appear.
+- **Whole ranges.** `readAll` reads every page of a range.
 - **Exports** include every record type automatically, except operation records.
+
+## Stored records
+
+| Key | Holds |
+|---|---|
+| `PHASE#<phase>` | The phase without its workouts. Its revision guards every plan edit |
+| `DAY#<date>#<phase>#<occurrence>` | One planned day on its effective date: its own copy of the workout, its exceptions, and the latest session |
+| `SESSION#<session>` | The session with its prescription snapshot |
+| `ACTIVE#<session>` | Exists while the session is unfinished |
+| `SET#<session>#<set>#<revision>` | One observation. Never changes |
+| `RESULT#<session>#<set>` | The latest revision of that set. The only one in exercise history |
+| `EXEC#<session>` | Cursor and timer |
+
+One publish can change 98 days, because it commits as a single transaction. A moved day counts twice.
+
+## Plan edits
+
+`GET /phases/{id}` returns the phase as a coach edits it. Remove `revision` and `updatedAt`, change it, dry-run it with `POST /phases/evaluate`, then `PUT` it with the revision you read. The dry run applies every publish rule and writes nothing. Issue paths for both are relative to the draft.
+
+A republish merges as follows. Anything the draft asked for and did not get comes back as a warning, and `summary` lists what changed.
+
+1. A day with a session stays as it was, and so does a day that has passed. The draft may leave them out.
+2. On other days the draft wins, but the athlete's own moves, skips and substitutions stay. The coach's earlier ones are replaced.
+3. An upcoming day missing from the draft is removed, unless the athlete changed it.
+
+The server records who made a change (`by`) from the verified client. `PATCH /phases/{id}/workouts` changes named upcoming days. Two upcoming days cannot share a workout ID with different content.
+
+Rescheduling moves one day, restores it if it was skipped, and refuses dates before today. It also plans a missed or abandoned workout again. A substitution applies to one day. Without a `load` the athlete chooses it, since the old load belongs to another movement. Started and finished workouts refuse all of these.
+
+## Mutations, retries and conflicts
+
+Every mutation is `{"operationId","expectedRevision","payload"}`. Create one `operationId` per user action and keep it for every retry.
+
+| Answer | Meaning | What a queue should do |
+|---|---|---|
+| 200 | Applied, or applied earlier: a retry returns the first response unchanged | Remove it |
+| 409 `revision_conflict` | `expectedRevision` is stale. Nothing was written. `currentRevision` is the revision to reread, or 0 if there is no record | Show the conflict. Send the athlete's decision as a new operation |
+| 409 `operation_conflict` | The ID was used for a different request | A client bug. Do not retry |
+| 422 `validation_failed` | The request can never succeed as it is. `issues[].code` says why | Show it and stop |
+| 404 | No such phase, day, session or set for this athlete | Show it and stop |
+| 503, 5xx, no answer | Unknown whether it was applied | Retry the same operation |
+
+A failed operation is not recorded, so its ID can be sent again. When two different writes race and the caller's revision is still right, the server reruns the loser.
+
+`expectedRevision` refers to:
+
+| Mutation | Revision of | Depends on order |
+|---|---|---|
+| Publish, update, reschedule, skip, substitute | The phase. Every edit adds one | Yes |
+| Log, correct, skip or undo a set | That set: `setRevisions[targetId]`, or 0 if absent | Only within one set. Sets never conflict with each other or with the session |
+| Save execution | The execution state, 0 at first | Yes |
+| Pause, resume, annotate, complete, abandon | The session. Each change adds one | Yes |
+| Start | Always 0 | Before anything else in that session |
+
+These are safe to repeat with a new operation ID and any revision, and change nothing the second time: complete a completed session, abandon an abandoned one, pause while paused, resume while running. Undoing an undone set also changes nothing, but needs its current revision.
+
+For offline work:
+
+- **Session IDs.** The client chooses `sessionId`. If the workout already has an unfinished session, start returns that one with `created: false`. Point queued writes at `session.id`.
+- **Snapshots.** Send `snapshot` with a session that began offline. It keeps the prescription the athlete saw, even if the coach has since changed or removed the day.
+- **Times.** Send `at` for when it happened. `recordedAt` is always the server's time.
+- **Late sets.** Sets can be logged and corrected after a session ends. Execution state cannot.
+- **Finished elsewhere.** Starting a finished workout answers 422 `already_finished`.
+
+Logging starts at the target and applies `actual`; an empty payload is "Nailed it". Correcting starts at the last result, or at the target if the set was skipped or undone. In `actual`, null clears a field. Effort is stored only when sent. Changing the exercise clears the load unless one is sent.
+
+Execution state never logs a set or ends a session, not even at stage `finished`. Pausing a session does not pause its timer; save the timer with `PUT /sessions/{id}/execution`.
+
+## Today and the calendar
+
+The local day comes from the profile's time zone, so both need a profile. A session keeps the date it started on. `GET /today` answers with the first `kind` that applies: `resume`, `workout`, `recap`, `rest`. Missed days are listed and never change that. When a workout is trained on another date, its planned day shows the outcome and the training day lists the session.
+
+## Routes
+
+| Method and path | Permission |
+|---|---|
+| `GET /health` | None |
+| `GET /me`, `GET /profile` | read |
+| `PUT /profile` | plan |
+| `GET /records/{type}`, `GET /export` | read, sensitive |
+| `GET /today` | read |
+| `GET /calendar?from&to` (100 days), `GET /workouts?date` | read |
+| `GET /phases`, `GET /phases/{phaseId}` | read |
+| `POST /phases/evaluate` | read |
+| `PUT /phases/{phaseId}` | plan |
+| `PATCH /phases/{phaseId}/workouts` | plan |
+| `GET /phases/{phaseId}/workouts/{occurrenceId}` | read |
+| `GET …/{occurrenceId}/comparables?targetId&exercise` | read |
+| `POST …/{occurrenceId}/reschedule`, `/skip`, `/substitute` | plan |
+| `GET /sessions?from&to`, `GET /sessions/{sessionId}?revisions=true` | read |
+| `GET /sessions/{sessionId}/exceptions`, `/records`, `/comparables?targetId&exercise` | read |
+| `GET /exercises/{exercise}/history?from&to` | read |
+| `POST /sessions`, `PATCH /sessions/{sessionId}` | plan, athlete only |
+| `POST /sessions/{sessionId}/pause`, `/resume`, `/complete`, `/abandon` | plan, athlete only |
+| `PUT /sessions/{sessionId}/execution` | plan, athlete only |
+| `PUT` (log) and `PATCH` (correct) `/sessions/{sessionId}/sets/{targetId}` | plan, athlete only |
+| `POST /sessions/{sessionId}/sets/{targetId}/skip`, `/undo` | plan, athlete only |
+
+Session and history lists are newest first; `order=asc` reverses them. "Athlete only" means Spark's own client: a delegated one gets 403. Without `spark/sensitive`, reads leave out notes, mood, readiness and set feedback.
 
 ## Responses
 
@@ -66,7 +168,7 @@ Errors are `{"error":{"code","message","requestId"}}`.
 | Permission | Allows |
 |---|---|
 | `spark/read` | Plans, sessions, history, profile |
-| `spark/plan` | Changes |
+| `spark/plan` | Changes. Logging also needs Spark's own client |
 | `spark/sensitive` | Raw records and exports, which carry notes, mood, readiness and measurements |
 
 Spark's own client sends ID tokens and holds all three. A delegated client sends access tokens and holds the Cognito scopes it was granted. The HTTP function trusts only Spark's client. The MCP adapter should list its own client with `kind: 'delegated'`.

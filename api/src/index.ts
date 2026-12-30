@@ -1,7 +1,7 @@
 /** Transport-neutral services, storage and identity. The HTTP and MCP adapters call the same code. */
 export * from './errors';
 export { createLogger, redact, type LogFields, type Logger } from './log';
-export { ALL_PERMISSIONS, PERMISSIONS, requirePermission, type Permission, type Principal } from './auth/principal';
+export { actorOf, ALL_PERMISSIONS, PERMISSIONS, requirePermission, type Permission, type Principal } from './auth/principal';
 export {
   createAuthenticator,
   createCognitoVerifier,
@@ -19,11 +19,11 @@ export {
   LOCAL_COACH_CLIENT_ID,
   type LocalIssuer,
 } from './auth/localIssuer';
-export { seedAthlete } from './dev/seed';
+export { seedAthlete, seedDemo } from './dev/seed';
 export type { Table } from './store/table';
 export { createMemoryTable } from './store/memoryTable';
 export { createDynamoTable } from './store/dynamoTable';
-export { keys, ranges, type HistoryPosition, type KeyRange, type SortKey } from './store/keys';
+export { keys, ranges, type HistoryPosition, type KeyRange, type SortKey, type TimelinePosition } from './store/keys';
 export {
   createTenantStore,
   DEFAULT_PAGE_SIZE,
@@ -38,3 +38,8 @@ export {
 } from './store/tenantStore';
 export * from './services/profile';
 export * from './services/records';
+export type { ServiceContext } from './services/operations';
+export * from './services/plan';
+export * from './services/calendar';
+export * from './services/sessions';
+export * from './services/sessionReads';

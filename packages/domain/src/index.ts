@@ -23,4 +23,6 @@ export * from './results';
 export * from './profile';
 export * from './validation';
 export * from './validate';
+export * from './plan';
+export * from './logging';
 export * as fixtures from './fixtures';

@@ -1,4 +1,4 @@
-import type { Id } from '@spark/domain';
+import type { Actor, Id } from '@spark/domain';
 import { ForbiddenError } from '../errors';
 
 /** Also the Cognito resource-server scopes: server `spark`, scopes `read`, `plan` and `sensitive`. */
@@ -29,3 +29,6 @@ export type Principal = PrincipalFields & { readonly [verified]: true };
 export function requirePermission(principal: Principal, permission: Permission): void {
   if (!principal.permissions.has(permission)) throw new ForbiddenError(permission);
 }
+
+/** Only Spark's own client sends ID tokens; the authenticator enforces it. */
+export const actorOf = (principal: Principal): Actor => (principal.tokenUse === 'id' ? 'athlete' : 'coach');

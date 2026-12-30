@@ -11,6 +11,8 @@ export const ValidationIssueSchema = z.strictObject({
 });
 export type ValidationIssue = z.infer<typeof ValidationIssueSchema>;
 
+export const hasErrors = (issues: readonly ValidationIssue[]): boolean => issues.some(({ severity }) => severity === 'error');
+
 /** `issues` holds only warnings when `ok` is true. */
 export type ValidationResult<T> =
   | { ok: true; value: T; issues: ValidationIssue[] }

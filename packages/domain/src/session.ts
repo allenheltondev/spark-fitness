@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ExerciseIdSchema } from './exercise';
 import { LoadSchema } from './load';
 import { DistanceSchema } from './measure';
+import { ScheduleExceptionSchema } from './phase';
 import {
   IdSchema,
   InstantSchema,
@@ -93,6 +94,10 @@ export const MoodSchema = z.strictObject({
 });
 export type Mood = z.infer<typeof MoodSchema>;
 
+/** When the athlete first reached a block. */
+export const BlockStartSchema = z.strictObject({ blockId: IdSchema, startedAt: InstantSchema });
+export type BlockStart = z.infer<typeof BlockStartSchema>;
+
 /** active: resumable, even across midnight. completed: finished. abandoned: left without finishing. */
 export const SessionStatusSchema = z.enum(['active', 'completed', 'abandoned']);
 export type SessionStatus = z.infer<typeof SessionStatusSchema>;
@@ -117,6 +122,10 @@ export const SessionSchema = z
     pauses: z.array(PauseSchema).max(500).optional(),
     /** Snapshot taken at start. Never edited, even when the phase changes. */
     prescription: WorkoutSchema,
+    /** Moves and substitutions already in effect at start. `prescription` includes the substitutions. */
+    planChanges: z.array(ScheduleExceptionSchema).max(300).optional(),
+    /** Copied from the execution state when the session ends. */
+    blockStarts: z.array(BlockStartSchema).max(20).optional(),
     readiness: ReadinessSchema.optional(),
     mood: MoodSchema.optional(),
     notes: NoteSchema.optional(),
