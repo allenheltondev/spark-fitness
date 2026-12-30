@@ -4,37 +4,56 @@ import type { AddressInfo } from 'node:net';
 import { parseArgs } from 'node:util';
 import { fixtures } from '@spark/domain';
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
-import { createLocalIssuer } from '../auth/localIssuer';
-import { createRouter, MAX_BODY_BYTES } from '../http/router';
+import { createLocalIssuer, type LocalIssuer } from '../auth/localIssuer';
+import { ALL_PERMISSIONS, type Permission } from '../auth/principal';
+import { createRouter, MAX_BODY_BYTES, type HttpHandler } from '../http/router';
 import { routes } from '../http/routes';
 import { createLogger, type Logger } from '../log';
-import { createMemoryTable } from '../store/memoryTable';
+import { createMemoryTable, type MemoryTable } from '../store/memoryTable';
 import { createTenantStore } from '../store/tenantStore';
 import { seedDemo } from './seed';
 
 const ATHLETES = [fixtures.ATHLETE_AURORA, fixtures.ATHLETE_BOREALIS];
 const LOOPBACK_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
-export interface DevServer {
+/** What one local process shares between its transports. */
+export interface DevRuntime {
+  table: MemoryTable;
+  issuer: LocalIssuer;
+  /** The time services see. `/__dev/clock` moves it. */
+  clock: () => Date;
+  logger: Logger;
+}
+
+export interface DevServerOptions extends Partial<DevRuntime> {
+  port?: number;
+  seed?: boolean;
+  /** Fixes the starting time. */
+  now?: Date;
+  /** Serves other adapters on the same port and data, by exact path. They come before the API's routes. */
+  mount?: (runtime: DevRuntime) => Readonly<Record<string, HttpHandler>>;
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface DevServer extends DevRuntime {
   url: string;
   close(): Promise<void>;
 }
 
 /** The production router over a memory table and throwaway keys. Data and tokens end with the process. */
-export async function startDevServer(
-  options: { port?: number; seed?: boolean; now?: Date; logger?: Logger; env?: NodeJS.ProcessEnv } = {},
-): Promise<DevServer> {
+export async function startDevServer(options: DevServerOptions = {}): Promise<DevServer> {
   const { port = 0, seed = false, logger = createLogger(), env = process.env } = options;
+  const { table = createMemoryTable(), issuer = createLocalIssuer(), clock: baseClock = () => new Date() } = options;
   if (env.NODE_ENV === 'production') throw new Error('The dev server mints credentials and never runs in production');
 
   // Services see this time. Tokens always use the real clock, so moving it signs nobody out.
   let fixedNow = options.now;
-  const now = () => new Date(fixedNow ?? Date.now());
-  const table = createMemoryTable();
-  const issuer = createLocalIssuer();
+  const now = () => new Date(fixedNow ?? baseClock());
   const authenticate = issuer.authenticator();
   const isAllowedOrigin = (origin: string) => LOOPBACK_ORIGIN.test(origin);
   const router = createRouter({ routes, authenticate, table, logger, isAllowedOrigin, now });
+  const runtime: DevRuntime = { table, issuer, clock: now, logger };
+  const mounted = new Map(Object.entries(options.mount?.(runtime) ?? {}));
 
   async function reset(withSeed: boolean) {
     table.clear();
@@ -45,18 +64,28 @@ export async function startDevServer(
       await seedDemo(createTenantStore(table, principal, { now }), athlete, now());
     }
   }
-  await reset(seed);
+  // Without a seed, a table that the caller filled stays as it is.
+  if (seed) await reset(true);
 
   /** Dev-only endpoints, handled before the router so they never exist in the deployed API. */
   async function devRoute(method: string, path: string, body: string): Promise<{ status: number; body: unknown }> {
     if (method === 'POST' && path === '/__dev/token') {
       const input = parseObject(body);
-      const { athlete, expiresInSeconds = 3600 } = input;
-      if (typeof athlete !== 'string' || !/^[a-z0-9-]{1,40}$/.test(athlete) || typeof expiresInSeconds !== 'number') {
-        return { status: 422, body: { error: { code: 'validation_failed', message: 'Send {"athlete":"aurora"}' } } };
+      const { athlete, permissions, expiresInSeconds = 3600 } = input;
+      if (
+        typeof athlete !== 'string' ||
+        !/^[a-z0-9-]{1,40}$/.test(athlete) ||
+        typeof expiresInSeconds !== 'number' ||
+        (permissions !== undefined && !isPermissions(permissions))
+      ) {
+        const message = 'Send {"athlete":"aurora"}, and "permissions":["spark/read"] for a coach’s token';
+        return { status: 422, body: { error: { code: 'validation_failed', message } } };
       }
       const subject = `synthetic-sub-${athlete}`;
-      return { status: 200, body: { subject, expiresInSeconds, token: issuer.mintAppToken({ subject, expiresInSeconds }) } };
+      const token = permissions
+        ? issuer.mintDelegatedToken({ subject, permissions, expiresInSeconds })
+        : issuer.mintAppToken({ subject, expiresInSeconds });
+      return { status: 200, body: { subject, expiresInSeconds, ...(permissions && { permissions }), token } };
     }
     if (method === 'POST' && path === '/__dev/reset') {
       await reset(parseObject(body).seed !== false && seed);
@@ -96,7 +125,7 @@ export async function startDevServer(
             },
             body: JSON.stringify(body),
           }))
-        : router(event)) as APIGatewayProxyStructuredResultV2;
+        : (mounted.get(event.rawPath) ?? router)(event)) as APIGatewayProxyStructuredResultV2;
       response.writeHead(result.statusCode ?? 200, result.headers as Record<string, string>).end(result.body);
     })().catch((error: unknown) => {
       logger.error('dev server failure', { error });
@@ -108,6 +137,7 @@ export async function startDevServer(
     server.listen(port, '127.0.0.1', resolve);
   });
   return {
+    ...runtime,
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     close: () =>
       new Promise((resolve, reject) => {
@@ -116,6 +146,9 @@ export async function startDevServer(
       }),
   };
 }
+
+const isPermissions = (value: unknown): value is Permission[] =>
+  Array.isArray(value) && value.every((item) => ALL_PERMISSIONS.includes(item as Permission));
 
 function parseObject(body: string): Record<string, unknown> {
   try {

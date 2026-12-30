@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { LOCAL_APP_CLIENT_ID, LOCAL_COACH_CLIENT_ID } from '@spark/api';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startDevMcpServer } from './dev/server';
+import { startDevStack } from './dev/server';
 import { createHandlerFromEnv } from './handlers/mcp';
 import { AURORA, createWorld, plan, read, sensitive, type World } from './testing';
 
@@ -18,6 +18,7 @@ const READS = [
   'get_exercise_analytics',
   'get_progress_summary',
   'list_records',
+  'get_body_metrics',
   'evaluate_workout',
 ];
 const WRITES = ['publish_phase', 'update_workouts', 'reschedule_workout', 'update_profile'];
@@ -52,9 +53,9 @@ describe('discovery', () => {
 
   it('leaves out tools the token cannot use', async () => {
     const reader = await world.connect(subject, [read]);
-    expect((await reader.client.listTools()).tools.map(({ name }) => name)).toEqual(READS);
+    expect((await reader.client.listTools()).tools.map(({ name }) => name)).toEqual(READS.filter((name) => name !== 'get_body_metrics'));
     const planner = await world.connect(subject, [read, plan]);
-    expect((await planner.client.listTools()).tools).toHaveLength(READS.length + WRITES.length);
+    expect((await planner.client.listTools()).tools).toHaveLength(READS.length - 1 + WRITES.length);
   });
 
   it('serves COACH.md word for word', async () => {
@@ -163,28 +164,29 @@ it('mints local tokens on request, and never in production', async () => {
   expect((await world.post(LIST, { authorization: `Bearer ${token}` })).status).toBe(200);
   expect((await world.post({ athlete: 'NOT VALID' }, {}, '/__dev/token')).status).toBe(422);
   const { table, issuer } = world;
-  await expect(startDevMcpServer({ table, issuer, env: { NODE_ENV: 'production' } })).rejects.toThrow('never runs in production');
+  await expect(startDevStack({ table, issuer, env: { NODE_ENV: 'production' } })).rejects.toThrow('never runs in production');
 });
 
 describe('createHandlerFromEnv', () => {
-  const env = { USER_POOL_ID: 'eu-west-1_SyntheticPool', MCP_CLIENT_IDS: 'synthetic-coach-client', TABLE_NAME: 'synthetic-table' };
-  const metadata = async (extra: Record<string, string> = {}) => {
+  const env = { USER_POOL_ID: 'eu-west-1_SyntheticPool', MCP_CLIENT_IDS: 'synthetic-coach-client', TABLE_NAME: 'synthetic-table', MCP_RESOURCE_URL: 'https://spark.invalid/mcp' };
+  const metadata = async () => {
     const http = { method: 'GET', path: '', protocol: '', sourceIp: '', userAgent: '' };
     const event = {
       rawPath: '/.well-known/oauth-protected-resource',
       headers: { host: 'forged.invalid' },
       requestContext: { requestId: 'r', domainName: 'api.spark.invalid', http },
     };
-    const response = await createHandlerFromEnv({ ...env, ...extra })(event as never);
-    return JSON.parse(response.body!) as { resource: string; authorization_servers: string[] };
+    const response = await createHandlerFromEnv(env)(event as never);
+    return JSON.parse(response.body!) as { resource: string; authorization_servers: string[]; scopes_supported: string[] };
   };
 
-  it('derives the public URL and issuer', async () => {
+  it('publishes its URL, its issuer and the scopes of its own resource server', async () => {
     expect(await metadata()).toMatchObject({
-      resource: 'https://api.spark.invalid/mcp',
+      resource: 'https://spark.invalid/mcp',
       authorization_servers: ['https://cognito-idp.eu-west-1.amazonaws.com/eu-west-1_SyntheticPool'],
+      // What Cognito accepts beside `resource`.
+      scopes_supported: ['https://spark.invalid/mcp/read', 'https://spark.invalid/mcp/plan', 'https://spark.invalid/mcp/sensitive'],
     });
-    expect((await metadata({ MCP_RESOURCE_URL: 'https://spark.invalid/mcp' })).resource).toBe('https://spark.invalid/mcp');
   });
 
   it.each(Object.keys(env))('refuses to start without %s', (name) => {

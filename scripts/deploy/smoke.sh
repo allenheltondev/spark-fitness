@@ -19,6 +19,18 @@ status=$(get -o /dev/null -w '%{http_code}' "$api/me")
 [[ "$status" == 401 ]] || fail "$api/me without a token answered $status, not 401"
 echo "$app and $api answer"
 
+mcp=$(jq -r '.[] | select(.OutputKey == "McpUrl").OutputValue' <<<"$outputs")
+if [[ -n "$mcp" ]]; then
+  metadata="$app/.well-known/oauth-protected-resource/mcp"
+  resource=$(get -f "$metadata" | jq -r .resource)
+  [[ "$resource" == "$mcp" ]] || fail "$metadata names $resource, not $mcp"
+  headers=$(get -o /dev/null -D - -X POST "$mcp" -H 'content-type: application/json' -d '{}')
+  [[ "$headers" == HTTP/*' 401'* ]] || fail "$mcp without a token did not answer 401"
+  # MCP clients can also find the metadata by its path, so a renamed header is not fatal.
+  grep -qi '^www-authenticate: Bearer .*resource_metadata=' <<<"$headers" || echo "Warning: $mcp lost its WWW-Authenticate header on the way" >&2
+  echo "$mcp answers"
+fi
+
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "url=$app" >>"$GITHUB_OUTPUT"; fi
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   # shellcheck disable=SC2016 # Markdown code quotes, not a command.

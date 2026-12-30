@@ -2,7 +2,7 @@
 
 A Streamable HTTP MCP server for one athlete's coach. It verifies each request with `@spark/api`'s authenticator and calls the same services and analytics as the HTTP API. It holds no rules or formulas of its own.
 
-**Not validated:** no real MCP client has completed an OAuth sign-in against the shared rsc-core user pool. See [Before a real coach connects](#before-a-real-coach-connects).
+**Not validated:** no real MCP client has completed an OAuth sign-in against the shared rsc-core user pool. See [MCP for coaches](../docs/deployment.md#mcp-for-coaches).
 
 ## Tools and resource
 
@@ -20,15 +20,16 @@ Every connection needs `spark/read`.
 | `get_exercise_analytics` | `spark/read` | Trends, estimates and records for one exercise |
 | `get_progress_summary` | `spark/read` | All exercises, exceptions and adherence |
 | `list_records` | `spark/read` | Current records, lifted or estimated, paged |
+| `get_body_metrics` | `spark/sensitive` | Body weight or one circumference, paged, and the latest body weight |
 | `evaluate_workout` | `spark/read` | Dry run of `publish_phase` or `update_workouts`. Writes nothing |
 | `publish_phase` | `spark/plan` | Create a phase or replace its upcoming days |
 | `update_workouts` | `spark/plan` | Replace the prescription of named upcoming days |
 | `reschedule_workout` | `spark/plan` | Move one workout |
-| `update_profile` | `spark/plan` | Replace the profile |
+| `update_profile` | `spark/plan` | Replace the whole profile. A visible field left out is erased: read, change, write back |
 
-`spark/sensitive` adds goals, restrictions, preferences, body weight, session notes, mood, readiness and set feedback. Without it those fields are absent, and `update_profile` keeps the stored ones and refuses new ones. The reason on a moved or skipped day is part of the plan, so `spark/read` shows it, as the HTTP API does.
+`spark/sensitive` adds goals, restrictions, preferences, body measurements, session notes, mood, readiness and set feedback. Without it those fields are absent, and `update_profile` keeps the stored ones and refuses new ones. Totals of bodyweight movements are absent too, because they reveal body weight, and a limitation says so. The reason on a moved or skipped day is part of the plan, so `spark/read` shows it, as the HTTP API does.
 
-Logging a workout is for the athlete and has no tool.
+Logging a workout or a measurement is for the athlete and has no tool.
 
 ## Behavior
 
@@ -38,7 +39,7 @@ Logging a workout is for the athlete and has no tool.
 - **Failures** are tool results with `isError` and `structuredContent.error`: `code`, `message`, and where they apply `issues`, `currentRevision` and `remediation`. Codes: `validation_failed`, `revision_conflict`, `operation_conflict`, `not_found`, `forbidden`, `busy`, `result_too_large`, `internal`.
 - **Writes** need `expectedRevision` and `operationId`. Repeating a request returns the first result. After `revision_conflict`, reread, reconcile, and send a new `operationId`.
 - **Pages** share the first page's `asOf`, so sessions started later do not shift them. History and records also ignore later corrections; `get_workout_exceptions` shows each session's current results. A cursor works only for the same athlete, tool and arguments.
-- **Metrics** are what `@spark/analytics` returns. The one change: a figure with over 20 exclusions keeps the newest 20 and adds `exclusionsOmitted`.
+- **Metrics** are what `@spark/analytics` returns, with two additions: the limitation about private body weight, and `exclusionsOmitted` on a figure with over 20 exclusions, which keeps the newest 20.
 
 ## HTTP
 
@@ -53,19 +54,20 @@ There are no sessions and no streams, so `GET` and `DELETE /mcp` answer 405. Eve
 |---|---|
 | `TABLE_NAME`, `USER_POOL_ID` | As for the HTTP function |
 | `MCP_CLIENT_IDS` | Comma-separated delegated Cognito clients. Never Spark's own app client |
-| `MCP_RESOURCE_URL` | Optional public URL of `/mcp`. Set it behind a custom domain or CloudFront. Defaults to the API's own domain |
+| `MCP_RESOURCE_URL` | Public URL of `/mcp`. Also the Cognito resource server, so the scopes to request are `<this URL>/read`, `/plan` and `/sensitive` |
 | `ALLOWED_ORIGINS` | Optional browser origins. Any other `Origin` is refused; clients that send none pass |
 
 ## Local development
 
 ```sh
-npm run dev -w @spark/mcp                  # http://127.0.0.1:8788/mcp, or add -- --port 9000
+npm run dev -w @spark/mcp                                 # http://127.0.0.1:8788/mcp, seeded
+npm run dev:all -w @spark/mcp -- --port 8787 --seed       # the same server, with your own port and seed
 curl -s http://127.0.0.1:8788/__dev/token -d '{"athlete":"aurora","permissions":["spark/read"]}'
 ```
 
-The server keeps two seeded synthetic athletes, `aurora` and `borealis`, in memory. Leave out `permissions` to get all three. Send the token as `Authorization: Bearer …` from any MCP client that accepts a fixed header. OAuth discovery locally names a fictional pool, so signing in does not work.
+One process serves the API's routes and `/mcp` from one memory table, so a set logged in the app shows up here. It keeps two synthetic athletes, `aurora` and `borealis`. `permissions` selects a coach's scopes; without it you get the app's own token, which `/mcp` refuses. `/__dev/clock` and `/__dev/reset` act on both, as [api/README.md](../api/README.md#local-server) describes. Send the token as `Authorization: Bearer …` from any MCP client that accepts a fixed header. OAuth discovery locally names a fictional pool, so signing in does not work.
 
-`createDevMcpHandler({ table, issuer, clock, logger })` returns the handler alone. Give it another server's table and issuer to see one athlete through both. `startDevMcpServer` takes the same options and listens on 127.0.0.1.
+In tests, `startDevStack({ seed, now, port, … })` starts the same server and returns its `url`, `table`, `issuer` and `clock`. `createDevMcpHandler({ table, issuer, clock, logger })` returns the MCP handler alone.
 
 ```sh
 npm test -w @spark/mcp        # the SDK's client over loopback HTTP
@@ -75,20 +77,6 @@ npm run coach -w @spark/mcp   # after editing COACH.md; a test fails until you d
 
 `src/coachProtocol.ts` is generated. `build` and `dev` refresh it.
 
-## Before a real coach connects
+## Connecting a real coach
 
-The pool needs:
-
-1. A resource server with identifier `spark` and scopes `read`, `plan` and `sensitive`. Cognito then issues `spark/read` and so on. A pool allows one resource server per identifier, so stages that share a pool share it.
-2. An app client for the coach's MCP client: authorization code grant with PKCE, that client's callback URL, and only the scopes the athlete may grant.
-3. A user pool domain, which serves Cognito's sign-in page.
-
-A person must then prove these with the intended MCP client, because tests use a local issuer:
-
-- The client accepts a preregistered client ID. Cognito has no dynamic client registration.
-- It finds Cognito's endpoints from the issuer in our metadata, and Cognito accepts the `resource` parameter that MCP clients send.
-- Cognito's sign-in lets the athlete refuse a scope. If it shows no consent page, the client's allowed scopes are the only limit, so register separate clients for separate access.
-- The access token carries the athlete's own `sub`, the `client_id` and the scopes. It has no `aud`, so the client ID is what ties a token to Spark.
-- `WWW-Authenticate` survives API Gateway and CloudFront under its own name.
-
-After that, a coach adds the `/mcp` URL and the client ID to their MCP client, the athlete signs in and grants access, and the assistant starts with `get_coaching_brief`.
+[docs/deployment.md](../docs/deployment.md#mcp-for-coaches) covers turning MCP on, what the user pool needs and what a person must still prove. After that, a coach adds the `/mcp` URL and the client ID to their MCP client, the athlete signs in and grants access, and the assistant starts with `get_coaching_brief`.

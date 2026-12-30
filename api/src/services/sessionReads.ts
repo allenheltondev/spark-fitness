@@ -25,11 +25,12 @@ import type {
 import { NotFoundError } from '../errors';
 import { keys, ranges } from '../store/keys';
 import type { PageOptions, TenantStore } from '../store/tenantStore';
+import { loadBodyWeightReadings } from './metrics';
 import { requireId, requireProfile } from './operations';
 import { getWorkout, type OccurrenceRef } from './plan';
 
 export interface ReadOptions {
-  /** Include notes, mood, readiness and feedback. Needs the `spark/sensitive` permission. */
+  /** Include notes, mood, readiness, feedback and body measurements. Needs the `spark/sensitive` permission. */
   sensitive?: boolean;
 }
 
@@ -141,10 +142,36 @@ export async function loadSessionRecords(store: TenantStore): Promise<SessionRec
   return sessions.map(({ data: session }) => ({ session, results: bySession.get(session.id) ?? [] }));
 }
 
-/** Spread this into any `@spark/analytics` query. */
-export async function loadAnalyticsInput(store: TenantStore, now: Date): Promise<AnalyticsInput> {
-  const [{ preferredUnit }, sessions] = await Promise.all([requireProfile(store), loadSessionRecords(store)]);
-  return { sessions, asOf: now.toISOString(), unit: preferredUnit };
+/**
+ * Spread this into any `@spark/analytics` query, and pass the result to `explainPrivateTotals`. Body
+ * weight is included only for a `sensitive` caller: a bodyweight total minus its load reveals it.
+ */
+export async function loadAnalyticsInput(store: TenantStore, now: Date, { sensitive }: ReadOptions = {}): Promise<AnalyticsInput> {
+  const asOf = now.toISOString();
+  const [{ preferredUnit, timeZone }, sessions] = await Promise.all([requireProfile(store), loadSessionRecords(store)]);
+  const bodyWeights = sensitive ? await loadBodyWeightReadings(store, timeZone, asOf) : undefined;
+  return { sessions, asOf, unit: preferredUnit, ...(bodyWeights && { bodyWeights }) };
+}
+
+export const PRIVATE_BODY_WEIGHT =
+  'Totals that include body weight are withheld: it is private to the athlete and not shared with this caller.';
+
+/**
+ * Copies an analytics result for a caller without `sensitive`, so that a missing bodyweight total reads
+ * as private and not as never recorded. Says the same whether or not a body weight exists.
+ */
+export function explainPrivateTotals<T>(result: T, options: ReadOptions): T {
+  if (options.sensitive || typeof result !== 'object' || result === null) return result;
+  if (Array.isArray(result)) return result.map((item: unknown) => explainPrivateTotals(item, options)) as T;
+  const copy: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(result)) copy[key] = explainPrivateTotals(value, options);
+  if ('methodVersion' in result) {
+    const { basis, exclusions, limitations } = result as unknown as Metric<unknown>;
+    if (basis === 'bodyweight' || exclusions.some(({ reason }) => reason === 'body_weight_unknown')) {
+      copy.limitations = [...limitations, PRIVATE_BODY_WEIGHT];
+    }
+  }
+  return copy as T;
 }
 
 export interface ComparableSets {
@@ -157,9 +184,10 @@ export async function getSessionComparables(
   store: TenantStore,
   query: { sessionId: string; targetId?: string | undefined; exercise?: ExerciseId | undefined },
   now: Date,
+  options: ReadOptions = {},
 ): Promise<ComparableSets> {
   const session = await requireSession(store, query.sessionId);
-  return comparables(store, session.prescription, now, query, { excludeSessionId: session.id, before: session.startedAt });
+  return comparables(store, session.prescription, now, query, { excludeSessionId: session.id, before: session.startedAt }, options);
 }
 
 /** The same before a workout starts. */
@@ -167,8 +195,9 @@ export async function getWorkoutComparables(
   store: TenantStore,
   query: OccurrenceRef & { targetId?: string | undefined; exercise?: ExerciseId | undefined },
   now: Date,
+  options: ReadOptions = {},
 ): Promise<ComparableSets> {
-  return comparables(store, (await getWorkout(store, query, now)).workout, now, query, {});
+  return comparables(store, (await getWorkout(store, query, now)).workout, now, query, {}, options);
 }
 
 async function comparables(
@@ -177,15 +206,19 @@ async function comparables(
   now: Date,
   { targetId, exercise }: { targetId?: string | undefined; exercise?: ExerciseId | undefined },
   scope: { excludeSessionId?: Id; before?: Instant },
+  options: ReadOptions,
 ): Promise<ComparableSets> {
   const steps = flattenWorkout(workout).filter((step) => targetId === undefined || step.targetId === targetId);
   if (steps.length === 0) throw new NotFoundError('Unknown set');
-  const data = prepare(await loadAnalyticsInput(store, now));
+  const data = prepare(await loadAnalyticsInput(store, now, options));
   return {
     asOf: data.asOf,
     sets: steps.map((step) => ({
       targetId: step.targetId,
-      comparable: findComparable(data, comparableQuery(step, { ...scope, ...(exercise && { exercise }) })),
+      comparable: explainPrivateTotals(
+        findComparable(data, comparableQuery(step, { ...scope, ...(exercise && { exercise }) })),
+        options,
+      ),
     })),
   };
 }
@@ -197,8 +230,13 @@ export interface SessionRecords {
 }
 
 /** Records this session holds now. A later correction can revoke one. */
-export async function getSessionRecords(store: TenantStore, sessionId: string, now: Date): Promise<SessionRecords> {
+export async function getSessionRecords(
+  store: TenantStore,
+  sessionId: string,
+  now: Date,
+  options: ReadOptions = {},
+): Promise<SessionRecords> {
   const { id } = await requireSession(store, sessionId);
-  const data = prepare(await loadAnalyticsInput(store, now));
-  return { sessionId: id, asOf: data.asOf, records: recordsSetInSession(data, { sessionId: id }) };
+  const data = prepare(await loadAnalyticsInput(store, now, options));
+  return { sessionId: id, asOf: data.asOf, records: explainPrivateTotals(recordsSetInSession(data, { sessionId: id }), options) };
 }

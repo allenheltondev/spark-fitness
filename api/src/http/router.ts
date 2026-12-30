@@ -233,7 +233,10 @@ function failure(error: unknown, requestId: string): APIGatewayProxyStructuredRe
   );
 }
 
-/** API Gateway answers CORS itself when deployed and replaces these. They serve the local server. */
+/**
+ * For the local server, where the app runs on another port. Deployed, the app and API share an origin
+ * behind CloudFront, no route answers a preflight and `isAllowedOrigin` matches no site.
+ */
 function corsHeaders(origin: string | undefined, isAllowed: RouterOptions['isAllowedOrigin']): Record<string, string> {
   if (!origin || !isAllowed(origin)) return { vary: 'origin' };
   return {

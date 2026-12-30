@@ -22,7 +22,7 @@ export interface Tool {
   name: string;
   title: string;
   description: string;
-  /** Beyond `spark/read`, which every connection needs. */
+  /** In addition to `spark/read`, which every connection needs. */
   permission: Permission;
   annotations: ToolAnnotations;
   schema: z.ZodType;

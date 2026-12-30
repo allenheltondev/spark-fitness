@@ -7,10 +7,12 @@ import {
   MAX_BODY_BYTES,
   PERMISSIONS,
   requirePermission,
+  scopeOf,
   UnauthenticatedError,
   type Authenticate,
   type HttpHandler,
   type Logger,
+  type Permission,
   type Table,
 } from '@spark/api';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -31,6 +33,8 @@ export interface McpHandlerOptions {
   authorizationServer: string;
   /** Public URL of `/mcp`. */
   resourceUrl: (event: APIGatewayProxyEventV2) => string;
+  /** What a client must request for a permission. `spark/read` and so on by default. */
+  scope?: (permission: Permission) => string;
   /** Browsers send an Origin. Everything not allowed here is refused; requests without one pass. */
   isAllowedOrigin?: (origin: string) => boolean;
   now?: () => Date;
@@ -41,7 +45,7 @@ export interface McpHandlerOptions {
  * server and transport. Answers are plain JSON: there is no session, so nothing to stream or resume.
  */
 export function createMcpHandler(options: McpHandlerOptions): HttpHandler {
-  const { logger, isAllowedOrigin = () => false } = options;
+  const { logger, isAllowedOrigin = () => false, scope = (permission) => scopeOf(permission) } = options;
   const now = options.now ?? (() => new Date());
 
   async function dispatch(event: APIGatewayProxyEventV2, calls: CallLog[]): Promise<APIGatewayProxyStructuredResultV2> {
@@ -55,7 +59,7 @@ export function createMcpHandler(options: McpHandlerOptions): HttpHandler {
       const metadata: OAuthProtectedResourceMetadata = {
         resource: options.resourceUrl(event),
         authorization_servers: [options.authorizationServer],
-        scopes_supported: [...ALL_PERMISSIONS],
+        scopes_supported: ALL_PERMISSIONS.map(scope),
         bearer_methods_supported: ['header'],
         resource_name: 'Spark',
       };
@@ -99,7 +103,7 @@ export function createMcpHandler(options: McpHandlerOptions): HttpHandler {
       logger.info('request', { ...fields(), status: response.statusCode, calls });
       return response;
     } catch (error) {
-      const response = refusal(error, metadataUrl(options.resourceUrl(event)));
+      const response = refusal(error, metadataUrl(options.resourceUrl(event)), scope(PERMISSIONS.read));
       if (response) {
         const reason = error instanceof UnauthenticatedError ? error.reason : undefined;
         logger.warn('request rejected', { ...fields(), status: response.statusCode, reason });
@@ -127,14 +131,14 @@ function metadataUrl(resource: string): string {
 }
 
 /** The answers that tell a client how to get a usable token. They never say which check failed. */
-function refusal(error: unknown, metadata: string): APIGatewayProxyStructuredResultV2 | undefined {
+function refusal(error: unknown, metadata: string, readScope: string): APIGatewayProxyStructuredResultV2 | undefined {
   if (error instanceof UnauthenticatedError) {
     // RFC 6750: no error code when no credential was sent.
     const problem = error.reason === 'missing' ? '' : 'error="invalid_token", error_description="The access token is not valid", ';
     return failure(401, error.code, error.message, { 'www-authenticate': `Bearer ${problem}resource_metadata="${metadata}"` });
   }
   if (error instanceof ForbiddenError) {
-    const challenge = `Bearer error="insufficient_scope", scope="${PERMISSIONS.read}", resource_metadata="${metadata}"`;
+    const challenge = `Bearer error="insufficient_scope", scope="${readScope}", resource_metadata="${metadata}"`;
     return failure(403, 'insufficient_scope', error.message, { 'www-authenticate': challenge });
   }
   if (error instanceof AuthUnavailableError) return failure(503, error.code, error.message, { 'retry-after': '1' });

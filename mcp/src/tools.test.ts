@@ -6,6 +6,7 @@ import {
   loadProgressQuery,
   logBodyMetric,
   logSetResult,
+  PRIVATE_BODY_WEIGHT,
   rescheduleWorkout,
   seedDemo,
   skipWorkout,
@@ -13,7 +14,7 @@ import {
 } from '@spark/api';
 import type { Phase, PhaseDraft, PlannedWorkout, SetResult, WorkoutExceptions } from '@spark/domain';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AURORA, BOREALIS, createWorld, draftOf, MONDAY, mutation, plan, read, SUNDAY, write, type World } from './testing';
+import { AURORA, BOREALIS, createWorld, draftOf, MONDAY, mutation, plan, read, sensitive, SUNDAY, write, type World } from './testing';
 
 let world: World;
 beforeEach(async () => {
@@ -225,6 +226,7 @@ describe('isolation', () => {
       ['get_exercise_analytics', { exercise: 'bench.flat.barbell' }],
       ['get_progress_summary', {}],
       ['list_records', {}],
+      ['get_body_metrics', { kind: 'body-weight' }],
       ['evaluate_workout', { phase: strip(hers) }],
     ];
     // A supplied identity has no effect on any of them.
@@ -322,7 +324,7 @@ describe('isolation', () => {
   it('returns the figures and provenance that analytics computes for the app', async () => {
     const { call } = await world.connect(AURORA.subject);
     const { store } = await world.app(AURORA.subject);
-    const input = await loadAnalyticsInput(store, world.state.now);
+    const input = await loadAnalyticsInput(store, world.state.now, { sensitive: true });
     const same = (actual: unknown, expected: unknown) => expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
     const query = { exercise: 'squat.back.barbell', pinReps: 5, pinLoad: { value: 175, unit: 'lb' as const, basis: 'total' as const } };
     same((await call('get_exercise_analytics', query)).data, exerciseAnalytics(input, query));
@@ -388,6 +390,130 @@ describe('permissions', () => {
     expect(edit.text).not.toContain('SECRET');
     expect((await full.call('get_athlete_context')).data.profile).toMatchObject({ goals: 'SECRET goal', preferredLengthUnit: 'cm' });
     expect((await partial.call('update_profile', { profile: { ...editable, goals: 'Mine' }, ...write(3) })).error?.code).toBe('forbidden');
+  });
+});
+
+describe('body weight', () => {
+  const PULL_UP = { exercise: 'pull-up.strict.bodyweight' };
+  const TOOLS: [string, Record<string, unknown>][] = [
+    ['get_exercise_analytics', PULL_UP],
+    ['get_exercise_history', PULL_UP],
+    ['get_progress_summary', {}],
+    ['list_records', PULL_UP],
+    ['get_workout', { phaseId: 'phase-1', occurrenceId: 'day-5', comparables: true }],
+  ];
+  beforeEach(seedBoth);
+
+  it('resolves bodyweight totals for a sensitive caller, from that athlete’s readings', async () => {
+    for (const [athlete, total] of [[AURORA, 161.2], [BOREALIS, 93.6]] as const) {
+      const { call } = await world.connect(athlete.subject);
+      for (const [name, args] of TOOLS) {
+        const { text } = await call(name, args);
+        expect(text, name).toContain(`"totalLoad":{"value":${total}`);
+        expect(text, name).not.toContain(PRIVATE_BODY_WEIGHT);
+      }
+    }
+  });
+
+  it('withholds them from others, says why, and answers the same whatever the body weight is', async () => {
+    const { call } = await world.connect(AURORA.subject, [read, plan]);
+    const answers = () => Promise.all(TOOLS.map(async ([name, args]) => (await call(name, args)).raw));
+    const before = await answers();
+    for (const [i, raw] of before.entries()) {
+      const text = JSON.stringify(raw.structuredContent);
+      expect(text, TOOLS[i]![0]).toContain(PRIVATE_BODY_WEIGHT);
+      // Every bodyweight performance is there, without its total.
+      const loads = text.match(/"load":\{"value":-?[\d.]+,"unit":"lb","basis":"bodyweight"\},"recordedLoad":(null|\{[^}]*\}),"totalLoad":[^,]*/g) ?? [];
+      for (const load of loads) expect(load).toMatch(/"totalLoad":null$/);
+      expect(text).not.toMatch(/161\.2|151\.2|131\.2/);
+    }
+    expect(JSON.stringify(before)).toContain('"basis":"bodyweight"},"totalLoad":null');
+
+    const app = await world.app(AURORA.subject);
+    const heavier = { id: 'weight-new', kind: 'body-weight', value: 199.5, unit: 'lb', observedOn: '2026-01-05' } as const;
+    await logBodyMetric(app.store, mutation(0, heavier), app.ctx());
+    expect(await answers()).toEqual(before);
+    const own = await world.connect(AURORA.subject);
+    expect((await own.call('get_exercise_history', PULL_UP)).text).toContain('"totalLoad":{"value":209.5');
+  });
+
+  it('lists measurements only for a caller with read and sensitive', async () => {
+    const { call } = await world.connect(AURORA.subject, [read, sensitive]);
+    const all = await call('get_body_metrics', { kind: 'body-weight' });
+    expect(all.data).toMatchObject({
+      kind: 'body-weight',
+      items: [{ value: 151.2, observedOn: '2026-01-05' }, { value: 151.8 }, { value: 152.4 }],
+      latestBodyWeight: { value: 151.2, unit: 'lb' },
+      nextCursor: null,
+    });
+    expect((await call('get_body_metrics', { kind: 'waist' })).data).toMatchObject({ items: [{ value: 30.5, unit: 'in' }], latestBodyWeight: { value: 151.2 } });
+    expect((await call('get_body_metrics', { kind: 'chest' })).data).toMatchObject({ items: [], nextCursor: null });
+    expect((await call('get_body_metrics', { kind: 'photo' })).error?.issues).toMatchObject([{ path: 'kind' }]);
+
+    const first = await call('get_body_metrics', { kind: 'body-weight', limit: 2 });
+    expect(first.data.items).toHaveLength(2);
+    const cursor = first.data.nextCursor;
+    expect((await call('get_body_metrics', { kind: 'body-weight', limit: 2, cursor })).data).toMatchObject({ items: [{ value: 152.4 }] });
+
+    const other = await world.connect(BOREALIS.subject);
+    expect((await other.call('get_body_metrics', { kind: 'body-weight', limit: 2, cursor })).error?.code).toBe('validation_failed');
+    expect((await other.call('get_body_metrics', { kind: 'body-weight' })).data).toMatchObject({ items: [{ value: 87.9 }, { value: 87.6 }, { value: 88.2 }] });
+    const partial = await world.connect(AURORA.subject, [read, plan]);
+    expect((await partial.call('get_body_metrics', { kind: 'body-weight' })).error).toMatchObject({ code: 'forbidden' });
+  });
+});
+
+describe('profile', () => {
+  const PRIVATE = { goals: 'SECRET goals', restrictions: 'SECRET restrictions', preferences: 'SECRET preferences' };
+  const editable = ({ revision: _, updatedAt: __, ...rest }: Record<string, unknown>) => rest;
+
+  it('keeps private text from a coach without the sensitive permission, who can neither write nor erase it', async () => {
+    const full = await world.connect(AURORA.subject);
+    const partial = await world.connect(AURORA.subject, [read, plan]);
+    const base = editable({ ...AURORA.profile });
+    await full.call('update_profile', { profile: { ...base, ...PRIVATE }, ...write(1) });
+
+    const { profile, withheld } = (await partial.call('get_athlete_context')).data as { profile: Record<string, unknown>; withheld: string[] };
+    expect(withheld).toEqual(Object.keys(PRIVATE));
+    for (const field of withheld) {
+      expect(profile).not.toHaveProperty(field);
+      const refused = await partial.call('update_profile', { profile: { ...editable(profile), [field]: 'Overwritten' }, ...write(2) });
+      expect(refused.error?.code, field).toBe('forbidden');
+      expect(refused.text, field).not.toContain('SECRET');
+    }
+    // Read, change, write: what the coach cannot see is left out and survives.
+    const edit = await partial.call('update_profile', { profile: { ...editable(profile), preferredLengthUnit: 'cm' }, ...write(2) });
+    expect(JSON.stringify(edit.raw)).not.toContain('SECRET');
+    expect((await full.call('get_athlete_context')).data.profile).toMatchObject({ ...PRIVATE, preferredLengthUnit: 'cm', revision: 3 });
+  });
+
+  it('erases what a caller can see and leaves out, as its description says', async () => {
+    const { client, call } = await world.connect(AURORA.subject);
+    const { description } = (await client.listTools()).tools.find(({ name }) => name === 'update_profile')!;
+    expect(description).toMatch(/REPLACES.*erased.*get_athlete_context.*expectedRevision/);
+    const base = editable({ ...AURORA.profile });
+    await call('update_profile', { profile: { ...base, ...PRIVATE }, ...write(1) });
+    await call('update_profile', { profile: { ...base, goals: 'Kept' }, ...write(2) });
+    const { profile } = (await call('get_athlete_context')).data;
+    expect(profile).toMatchObject({ goals: 'Kept' });
+    expect(profile).not.toHaveProperty('restrictions');
+  });
+
+  it('shows equipment with its loads, availability, units and time zone in the brief', async () => {
+    await seedBoth();
+    const { call } = await world.connect(BOREALIS.subject, [read]);
+    for (const name of ['get_coaching_brief', 'get_athlete_context']) {
+      const { data, text } = await call(name);
+      expect(data.profile, name).toMatchObject({
+        timeZone: 'Europe/London',
+        preferredUnit: 'kg',
+        equipment: expect.arrayContaining([expect.objectContaining({ equipment: 'dumbbells', loading: { type: 'fixed', unit: 'kg', loads: [6, 10, 14, 18, 22] } })]) as unknown[],
+        availability: { sessionMinutes: 45, days: [{ day: 'tue', from: '18:00', to: '19:00' }, { day: 'sat' }] },
+      });
+      expect(text, name).toContain('Time zone Europe/London, loads in kg.');
+      expect(text, name).toContain('dumbbells 6, 10, 14, 18, 22 kg');
+      expect(text, name).toContain('Available: tue 18:00-19:00, sat, about 45 minutes.');
+    }
   });
 });
 

@@ -83,7 +83,7 @@ function parse<S extends z.ZodType>(name: string, schema: S, value: unknown): z.
   return result.value;
 }
 
-const canSeeNotes = ({ principal }: RequestContext) => ({ sensitive: principal.permissions.has(sensitive) });
+const canSeePrivate = ({ principal }: RequestContext) => ({ sensitive: principal.permissions.has(sensitive) });
 const occurrence = ({ params }: RequestContext) => ({
   phaseId: parse('phaseId', IdSchema, params.phaseId),
   occurrenceId: parse('occurrenceId', IdSchema, params.occurrenceId),
@@ -102,7 +102,7 @@ const newestFirst = ({ query, page }: RequestContext) => {
 };
 
 const planRoutes: readonly Route[] = [
-  { method: 'GET', path: '/today', permissions: [read], handle: async (c) => ({ body: await getToday(c.store, c.now, canSeeNotes(c)) }) },
+  { method: 'GET', path: '/today', permissions: [read], handle: async (c) => ({ body: await getToday(c.store, c.now, canSeePrivate(c)) }) },
   {
     method: 'GET',
     path: '/calendar',
@@ -163,7 +163,7 @@ const planRoutes: readonly Route[] = [
     method: 'GET',
     path: '/phases/{phaseId}/workouts/{occurrenceId}/comparables',
     permissions: [read],
-    handle: async (c) => ({ body: await getWorkoutComparables(c.store, { ...occurrence(c), ...slot(c) }, c.now) }),
+    handle: async (c) => ({ body: await getWorkoutComparables(c.store, { ...occurrence(c), ...slot(c) }, c.now, canSeePrivate(c)) }),
   },
   {
     method: 'POST',
@@ -206,26 +206,26 @@ const sessionRoutes: readonly Route[] = [
     path: '/sessions/{sessionId}',
     permissions: [read],
     handle: async (c) => ({
-      body: await getSession(c.store, sessionId(c), { ...canSeeNotes(c), revisions: c.query.revisions === 'true' }),
+      body: await getSession(c.store, sessionId(c), { ...canSeePrivate(c), revisions: c.query.revisions === 'true' }),
     }),
   },
   {
     method: 'GET',
     path: '/sessions/{sessionId}/exceptions',
     permissions: [read],
-    handle: async (c) => ({ body: await getWorkoutExceptions(c.store, sessionId(c), canSeeNotes(c)) }),
+    handle: async (c) => ({ body: await getWorkoutExceptions(c.store, sessionId(c), canSeePrivate(c)) }),
   },
   {
     method: 'GET',
     path: '/sessions/{sessionId}/comparables',
     permissions: [read],
-    handle: async (c) => ({ body: await getSessionComparables(c.store, { sessionId: sessionId(c), ...slot(c) }, c.now) }),
+    handle: async (c) => ({ body: await getSessionComparables(c.store, { sessionId: sessionId(c), ...slot(c) }, c.now, canSeePrivate(c)) }),
   },
   {
     method: 'GET',
     path: '/sessions/{sessionId}/records',
     permissions: [read],
-    handle: async (c) => ({ body: await getSessionRecords(c.store, sessionId(c), c.now) }),
+    handle: async (c) => ({ body: await getSessionRecords(c.store, sessionId(c), c.now, canSeePrivate(c)) }),
   },
   {
     method: 'GET',
@@ -234,7 +234,7 @@ const sessionRoutes: readonly Route[] = [
     handle: async (c) => ({
       body: await getExerciseHistory(c.store, parse('exercise', ExerciseIdSchema, c.params.exercise), {
         ...newestFirst(c),
-        ...canSeeNotes(c),
+        ...canSeePrivate(c),
       }),
     }),
   },
@@ -276,7 +276,7 @@ export const routes: readonly Route[] = [
       body: {
         subject: c.principal.subject,
         permissions: [...c.principal.permissions],
-        profile: (await getProfile(c.store, canSeeNotes(c))) ?? null,
+        profile: (await getProfile(c.store, canSeePrivate(c))) ?? null,
       },
     }),
   },
@@ -285,7 +285,7 @@ export const routes: readonly Route[] = [
     path: '/profile',
     permissions: [read],
     handle: async (c) => {
-      const profile = await getProfile(c.store, canSeeNotes(c));
+      const profile = await getProfile(c.store, canSeePrivate(c));
       if (!profile) throw new NotFoundError('No profile yet. Create one with expectedRevision 0');
       return { body: profile };
     },
@@ -294,7 +294,7 @@ export const routes: readonly Route[] = [
     method: 'PUT',
     path: '/profile',
     permissions: [plan],
-    handle: async (c) => ({ body: await updateProfile(c.store, c.body(UpdateProfileSchema), c.now, canSeeNotes(c)) }),
+    handle: async (c) => ({ body: await updateProfile(c.store, c.body(UpdateProfileSchema), c.now, canSeePrivate(c)) }),
   },
   {
     method: 'GET',

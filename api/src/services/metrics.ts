@@ -180,8 +180,9 @@ export async function getLatestBodyWeight(
   return latestBodyWeight(observations, { on, ...(asOf && { asOf }) }) ?? null;
 }
 
-/** The `bodyWeights` of an `@spark/analytics` input. */
-export async function loadBodyWeightReadings(store: TenantStore, timeZone?: TimeZone) {
+/** The `bodyWeights` of an `@spark/analytics` input, as known at `asOf`. */
+export async function loadBodyWeightReadings(store: TenantStore, timeZone?: TimeZone, asOf?: Instant) {
   const zone = timeZone ?? (await requireProfile(store)).timeZone;
-  return bodyWeightReadings(await loadMetricObservations(store, 'body-weight'), zone);
+  const observations = await loadMetricObservations(store, 'body-weight');
+  return bodyWeightReadings(asOf === undefined ? observations : observations.filter(({ recordedAt }) => recordedAt <= asOf), zone);
 }

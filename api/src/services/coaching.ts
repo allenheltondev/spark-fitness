@@ -19,6 +19,7 @@ import type {
   BodyMetric,
   CalendarEntry,
   Effort,
+  Equipment,
   ExerciseId,
   Id,
   Instant,
@@ -52,6 +53,15 @@ const BRIEF_SESSIONS = 10;
 const BRIEF_PHASES = 20;
 /** After this long, equipment, schedule and goals are worth confirming. */
 const PROFILE_STALE_DAYS = 90;
+/** Equipment that comes in weights, so a target must match one that exists. */
+const LOADED_EQUIPMENT: ReadonlySet<Equipment> = new Set<Equipment>([
+  'barbell',
+  'dumbbells',
+  'kettlebell',
+  'medicine-ball',
+  'cable-machine',
+  'sled',
+]);
 
 // --- Athlete context --------------------------------------------------------------------------
 
@@ -92,6 +102,7 @@ export async function getAthleteContext(store: TenantStore, now: Date, options: 
 export type BriefFlagCode =
   | 'no_profile'
   | 'profile_incomplete'
+  | 'increments_unknown'
   | 'profile_stale'
   | 'sensitive_withheld'
   | 'no_active_phase'
@@ -261,6 +272,11 @@ function flagsOf(brief: Omit<CoachingBrief, 'flags'>, profile: AthleteProfile, t
   const flags: BriefFlag[] = [];
   if (missing.length > 0) {
     flags.push(warn('profile_incomplete', `Not in the profile: ${missing.join(', ')}`, 'Ask before relying on any of these'));
+  }
+  const unknown = (profile.equipment ?? []).filter(({ equipment, loading }) => !loading && LOADED_EQUIPMENT.has(equipment));
+  if (unknown.length > 0) {
+    const message = `No available loads recorded for: ${unknown.map(({ equipment }) => equipment).join(', ')}`;
+    flags.push(warn('increments_unknown', message, 'Ask which weights exist before prescribing loads for them'));
   }
   if (withheld.length > 0) {
     const message = `Not shared with you: ${withheld.join(', ')}, session notes, mood, readiness, set feedback and body measurements`;

@@ -8,7 +8,8 @@
   },
   "scripts": {
     "coach": "node scripts/coach.mjs",
-    "dev": "node scripts/coach.mjs && node scripts/dev.mjs",
+    "dev": "npm run dev:all -- --port 8788 --seed",
+    "dev:all": "node scripts/coach.mjs && node scripts/dev.mjs",
     "build": "node scripts/coach.mjs && node ../scripts/bundle-lambdas.mjs",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit",

@@ -2,6 +2,7 @@ import { exerciseAnalytics, exerciseHistory, listRecords, progressSummary, type 
 import {
   evaluatePhase,
   evaluateWorkoutChanges,
+  explainPrivateTotals,
   getAthleteContext,
   getCoachingBrief,
   getPhase,
@@ -11,6 +12,7 @@ import {
   getWorkoutExceptions,
   getWorkoutsOn,
   invalid,
+  listBodyMetrics,
   listSessions,
   loadAnalyticsInput,
   loadProgressQuery,
@@ -23,10 +25,11 @@ import {
   IdSchema,
   LoadSchema,
   LocalDateSchema,
+  MetricKindSchema,
   PhaseDraftSchema,
   UpdateWorkoutsSchema,
 } from '@spark/domain';
-import type { PlannedWorkout, SetTarget, WorkoutExceptions } from '@spark/domain';
+import type { AthleteProfile, BodyMetric, PlannedWorkout, SetTarget, WorkoutExceptions } from '@spark/domain';
 import { z } from 'zod';
 import { openPage } from '../cursor';
 import { boundExclusions } from './metrics';
@@ -41,11 +44,14 @@ const window = {
 const cursor = z.string().max(2000).optional().describe('nextCursor from the previous page, with every other argument unchanged');
 const limit = (preset: number, max: number) => z.int().min(1).max(max).optional().describe(`Page size. Defaults to ${preset}`);
 
-/** The input every analytics tool shares with the app. Only a sensitive caller may see totals that reveal body weight. */
+/** The input every analytics tool shares with the app. */
 async function analyticsInput({ store, sensitive }: ToolContext, asOf: string, { from, to }: DateWindow = {}): Promise<AnalyticsInput> {
-  const { bodyWeights, ...input } = await loadAnalyticsInput(store, new Date(asOf));
-  return { ...input, ...(sensitive && bodyWeights && { bodyWeights }), ...((from || to) && { window: { from, to } }) };
+  const input = await loadAnalyticsInput(store, new Date(asOf), { sensitive });
+  return { ...input, ...((from || to) && { window: { from, to } }) };
 }
+
+/** What every analytics tool returns. Says which totals are private to the caller, and bounds the size. */
+const present = <T>(result: T, { sensitive }: ToolContext): T => boundExclusions(explainPrivateTotals(result, { sensitive }));
 
 function checkWindow({ from, to }: DateWindow): void {
   if (from && to && to < from) throw invalid('to', 'date_range', 'The range ends before it starts', 'Use a date on or after `from`');
@@ -72,6 +78,25 @@ export const describeWorkout = ({ workout, date, status, phaseId, occurrenceId, 
     ),
   );
 
+/** What limits a plan. `missing` and the flags name the absent parts. */
+const describeProfile = ({ timeZone, preferredUnit, equipment, availability }: AthleteProfile) =>
+  lines(
+    `Time zone ${timeZone}, loads in ${preferredUnit}.`,
+    equipment && `Equipment: ${equipment.map((item) => item.equipment + describeLoading(item.loading)).join('; ') || 'none'}.`,
+    availability &&
+      `Available: ${availability.days.map(({ day, from, to }) => (from ? `${day} ${from}-${to}` : day)).join(', ') || 'no days given'}${availability.sessionMinutes ? `, about ${availability.sessionMinutes} minutes` : ''}.`,
+  );
+
+function describeLoading(loading: NonNullable<AthleteProfile['equipment']>[number]['loading']): string {
+  if (!loading) return '';
+  const { unit } = loading;
+  if (loading.type === 'steps') return ` ${loading.min}-${loading.max} ${unit} in steps of ${loading.step}`;
+  if (loading.type === 'fixed') return ` ${loading.loads.join(', ')} ${unit}`;
+  return ` ${loading.bar} ${unit} with pairs of ${loading.plates.map(({ weight, pairs }) => `${weight} (${pairs})`).join(', ') || 'no plates'}`;
+}
+
+const describeMetric = ({ kind, value, unit, observedOn }: BodyMetric) => `${kind} ${value} ${unit} on ${observedOn}`;
+
 const describeExceptions = ({ session, exceptions, unloggedTargetIds }: WorkoutExceptions) =>
   lines(
     `${session.workoutName} on ${session.localDate} (${session.id}, ${session.status}): ${plural(exceptions.length, 'exception')}, ${unloggedTargetIds.length} not logged.`,
@@ -95,13 +120,13 @@ export const readTools: readonly Tool[] = [
     name: 'get_coaching_brief',
     title: 'Coaching brief',
     description:
-      'Start here, before proposing anything. Returns the athlete’s context, the active phase with the `revision` to send when changing it, all phases, planned days from two weeks back to two weeks ahead, recent sessions with what differed from plan, and `flags` that name missing, stale or ambiguous information. Resolve the warnings with the athlete instead of guessing. A null effort is unknown, never maximal.',
+      'Start here, before proposing anything. Returns the athlete’s context, the active phase with the `revision` to send when changing it, all phases, planned days from two weeks back to two weeks ahead, recent sessions with what differed from plan, equipment with the loads it can make, availability, units and time zone, and `flags` that name missing, stale or ambiguous information. Resolve the warnings with the athlete instead of guessing. A null effort is unknown, never maximal.',
     permission,
     annotations: READ,
     schema: z.object({}),
     async run(_, context) {
       const brief = await getCoachingBrief(context.store, now(context), { sensitive: context.sensitive });
-      const { activePhase, recentSessions, schedule, flags, today } = brief;
+      const { profile, activePhase, recentSessions, schedule, flags, today } = brief;
       const upcoming = schedule.filter(({ date, status }) => status === 'planned' && today && date >= today);
       return {
         data: brief,
@@ -110,6 +135,7 @@ export const readTools: readonly Tool[] = [
             ? `Active phase "${activePhase.name}" (${activePhase.id}), week ${activePhase.week} of ${activePhase.durationWeeks}, revision ${activePhase.revision}.`
             : 'No active phase.',
           today && `Today is ${today}. ${plural(upcoming.length, 'workout')} planned in the next two weeks, ${plural(recentSessions.length, 'recent session')}.`,
+          profile && describeProfile(profile),
           ...flags.map(({ severity, message, action }) => `- ${severity}: ${message}. ${action}.`),
         ),
       };
@@ -120,7 +146,7 @@ export const readTools: readonly Tool[] = [
     name: 'get_athlete_context',
     title: 'Athlete context',
     description:
-      'The athlete’s profile: time zone, units, equipment with its load increments, availability, and with the sensitive permission goals, restrictions, preferences and latest body weight. `missing` names fields nobody filled in and `withheld` those you may not see. Also lists every exercise ID a plan may use. Read this before update_profile.',
+      'The athlete’s profile: time zone, units, equipment with its load increments, availability, and with the sensitive permission goals, restrictions, preferences and latest body weight. `missing` names fields nobody filled in and `withheld` those you may not see. Also lists every exercise ID a plan may use. Read this before update_profile, which replaces the whole profile.',
     permission,
     annotations: READ,
     schema: z.object({}),
@@ -131,7 +157,7 @@ export const readTools: readonly Tool[] = [
         data: { ...athlete, exercises: EXERCISE_CATALOG },
         text: lines(
           profile
-            ? `Profile revision ${profile.revision}: ${profile.timeZone}, loads in ${profile.preferredUnit}. Today is ${athlete.today}.`
+            ? lines(`Profile revision ${profile.revision}. Today is ${athlete.today}.`, describeProfile(profile))
             : 'No profile yet. Create one with update_profile and expectedRevision 0.',
           missing.length > 0 && `Not filled in: ${missing.join(', ')}.`,
           withheld.length > 0 && `Not shared with you: ${withheld.join(', ')}.`,
@@ -181,7 +207,7 @@ export const readTools: readonly Tool[] = [
         planned.map(async (day) => ({
           ...day,
           sessionView: day.session && (await getSession(store, day.session.id, { sensitive })),
-          ...(comparables && { comparables: boundExclusions((await getWorkoutComparables(store, day, time)).sets) }),
+          ...(comparables && { comparables: boundExclusions((await getWorkoutComparables(store, day, time, { sensitive })).sets) }),
         })),
       );
       return {
@@ -216,7 +242,7 @@ export const readTools: readonly Tool[] = [
       });
       const { history } = result;
       return {
-        data: { asOf: page.asOf, ...boundExclusions(result), nextCursor: page.next(result.nextCursor) },
+        data: { asOf: page.asOf, ...present(result, context), nextCursor: page.next(result.nextCursor) },
         text: lines(
           history.status === 'available' ? `${query.exercise}: ${history.display.text}.` : history.missing.message,
           ...(history.value ?? []).map(({ localDate, sets, unloggedTargetIds }) => {
@@ -279,7 +305,7 @@ export const readTools: readonly Tool[] = [
       const result = exerciseAnalytics(await analyticsInput(context, asOf, query), query);
       const { latestEstimate, bestEstimate, records } = result;
       return {
-        data: boundExclusions(result),
+        data: present(result, context),
         text: lines(
           `${query.exercise} as of ${asOf}.`,
           latestEstimate.status === 'available'
@@ -308,7 +334,7 @@ export const readTools: readonly Tool[] = [
       const result = progressSummary(input, scope);
       const { exercises, exceptions, adherence } = result;
       return {
-        data: boundExclusions(result),
+        data: present(result, context),
         text: lines(
           `As of ${asOf}.`,
           `Adherence: ${adherence.status === 'available' ? adherence.display.text : adherence.missing.message}`,
@@ -334,13 +360,39 @@ export const readTools: readonly Tool[] = [
       const page = openPage(pageScope(context, 'list_records', query), cursor, now(context));
       const result = listRecords(await analyticsInput(context, page.asOf), { ...query, limit, cursor: page.after });
       return {
-        data: { ...boundExclusions(result), nextCursor: page.next(result.nextCursor) },
+        data: { ...present(result, context), nextCursor: page.next(result.nextCursor) },
         text: lines(
           result.items.length === 0 && 'No records yet.',
           ...result.items.map(({ exercise, category, kind, qualifier, localDate, metric }) =>
             `- ${exercise.name} ${category}${qualifier ? ` (${qualifier})` : ''}: ${metric.display.text}, ${kind}, ${localDate}`,
           ),
           result.nextCursor && 'More records follow. Pass nextCursor.',
+        ),
+      };
+    },
+  }),
+
+  defineTool({
+    name: 'get_body_metrics',
+    title: 'Body measurements',
+    description:
+      'The athlete’s body weight or one circumference, newest first, in the unit they typed. Corrections replace earlier values and removed entries are left out, so a page can be shorter than `limit` while `nextCursor` says there is more. `latestBodyWeight` is the one that applies today, whatever the `kind`. Read-only: only the athlete records measurements. Private information; never compare it with anyone or infer a diagnosis.',
+    permission: PERMISSIONS.sensitive,
+    annotations: READ,
+    schema: z.object({ kind: MetricKindSchema.describe('What was measured'), limit: limit(25, 100), cursor }),
+    async run({ kind, limit = 25, cursor }, context) {
+      const { store, sensitive } = context;
+      const page = openPage(pageScope(context, 'get_body_metrics', { kind }), cursor, now(context));
+      const [{ items, nextCursor }, { bodyWeight }] = await Promise.all([
+        listBodyMetrics(store, { kind, limit, descending: true, ...(page.after && { cursor: page.after }) }),
+        getAthleteContext(store, now(context), { sensitive }),
+      ]);
+      return {
+        data: { asOf: page.asOf, kind, items, latestBodyWeight: bodyWeight ?? null, nextCursor: page.next(nextCursor) },
+        text: lines(
+          bodyWeight && `Latest ${describeMetric(bodyWeight)}.`,
+          items.length === 0 ? `No ${kind} entries${cursor || nextCursor ? ' on this page' : ''}.` : items.map((item) => `- ${describeMetric(item)}`).join('\n'),
+          nextCursor && 'More entries follow. Pass nextCursor.',
         ),
       };
     },

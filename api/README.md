@@ -18,7 +18,11 @@ npm run dev -w @spark/api -- --port 8787 --seed
 curl -s -X POST localhost:8787/__dev/token -d '{"athlete":"aurora"}'   # or borealis, or any new name
 ~~~
 
+For a coach's access token, add `"permissions":["spark/read"]`. To serve `/mcp` beside these routes on the same data, run `npm run dev:all -w @spark/mcp -- --port 8787 --seed`.
+
 This is the production router over a memory table. A throwaway key pair signs the tokens, and the real verifier checks them. It binds to 127.0.0.1 and refuses `NODE_ENV=production`. `--seed` loads two athletes in the middle of a two-week phase, with eight weeks of earlier lifting. Their record IDs overlap. Aurora has a workout today; Borealis rests today and trains tomorrow. `POST /__dev/reset` restores that state around the current clock; send `{"seed":false}` to start empty. Stopping the server discards data and tokens.
+
+In tests, `startDevServer` accepts `table`, `issuer`, `clock` and `logger`, and returns the ones it uses. `mount` adds another adapter's handlers on the same port.
 
 `POST /__dev/clock` sets the time that services see, for midnight and DST tests. Send `{"now":"2026-03-08T07:59:00.000Z"}` to fix it, `{"advanceSeconds":60}` to move it, or `{"now":null}` for real time. To seed around another date, set the clock and then reset. Tokens keep using real time. Set the browser's clock too, because the API refuses an `at` more than five minutes ahead of its own.
 
@@ -60,6 +64,7 @@ This is the production router over a memory table. A throwaway key pair signs th
 | `SET#<session>#<set>#<revision>` | One observation. Never changes |
 | `RESULT#<session>#<set>` | The latest revision of that set. The only one in exercise history |
 | `EXEC#<session>` | Cursor and timer |
+| `METRIC#<kind>#<observed at>` | One body measurement with all its revisions, at most 50. The key holds the current observation date and the time of day it was entered, so correcting the date moves the record |
 
 One publish can change 98 days, because it commits as a single transaction. A moved day counts twice.
 
@@ -125,8 +130,8 @@ The local day comes from the profile's time zone, so both need a profile. A sess
 | Method and path | Permission |
 |---|---|
 | `GET /health` | None |
-| `GET /me`, `GET /profile` | read |
-| `PUT /profile` | plan |
+| `GET /me`, `GET /profile` | read. Goals, restrictions and preferences also need sensitive |
+| `PUT /profile` | plan. Sending those three also needs sensitive |
 | `GET /records/{type}`, `GET /export` | read, sensitive |
 | `GET /today` | read |
 | `GET /calendar?from&to` (100 days), `GET /workouts?date` | read |
@@ -145,8 +150,14 @@ The local day comes from the profile's time zone, so both need a profile. A sess
 | `PUT /sessions/{sessionId}/execution` | plan, athlete only |
 | `PUT` (log) and `PATCH` (correct) `/sessions/{sessionId}/sets/{targetId}` | plan, athlete only |
 | `POST /sessions/{sessionId}/sets/{targetId}/skip`, `/undo` | plan, athlete only |
+| `GET /metrics?kind`, `GET /metrics/latest-body-weight?on&asOf` | read, sensitive |
+| `POST /metrics`, `PATCH /metrics/{metricId}`, `POST /metrics/{metricId}/void` | plan, sensitive, athlete only |
 
-Session and history lists are newest first; `order=asc` reverses them. "Athlete only" means Spark's own client: a delegated one gets 403. Without `spark/sensitive`, reads leave out notes, mood, readiness and set feedback.
+Session, history and metric lists are newest first; `order=asc` reverses them. "Athlete only" means Spark's own client: a delegated one gets 403. Without `spark/sensitive`, reads leave out notes, mood, readiness and set feedback.
+
+`PUT /profile` replaces the whole profile. A caller without `spark/sensitive` cannot see or send goals, restrictions and preferences, and the stored ones are kept.
+
+**Body weight stays private in analytics too.** A bodyweight total minus its load is the athlete's weight. `loadAnalyticsInput(store, now, { sensitive })` therefore includes body weights only for a sensitive caller. For others `totalLoad` is null, and `explainPrivateTotals` adds a limitation saying that body weight is private. The answer is the same whether or not a weight is recorded. Pass `sensitive` from the verified permissions, and wrap every new analytics result.
 
 ## Responses
 
@@ -171,4 +182,6 @@ Errors are `{"error":{"code","message","requestId"}}`.
 | `spark/plan` | Changes. Logging also needs Spark's own client |
 | `spark/sensitive` | Raw records and exports, which carry notes, mood, readiness and measurements |
 
-Spark's own client sends ID tokens and holds all three. A delegated client sends access tokens and holds the Cognito scopes it was granted. The HTTP function trusts only Spark's client. The MCP adapter should list its own client with `kind: 'delegated'`.
+Spark's own client sends ID tokens and holds all three. A delegated client sends access tokens and holds the Cognito scopes it was granted. The HTTP function trusts only Spark's client; the MCP function trusts only its own, with `kind: 'delegated'`.
+
+A scope is `<resource server>/<name>`. The resource server is `spark` unless the trusted client sets `resource`. The deployed MCP client sets it to the MCP URL, so its tokens carry `https://…/mcp/read` for `spark/read`, and a token with another audience is refused.

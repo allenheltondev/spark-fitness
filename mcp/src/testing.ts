@@ -6,14 +6,14 @@ import {
   createTenantStore,
   keys,
   PERMISSIONS,
+  type MemoryTable,
   type Permission,
-  type Table,
 } from '@spark/api';
 import { fixtures, type PhaseDraft } from '@spark/domain';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { startDevMcpServer } from './dev/server';
+import { startDevStack } from './dev/server';
 import { MCP_PATH } from './http';
 
 export const { read, plan, sensitive } = PERMISSIONS;
@@ -36,7 +36,7 @@ export async function createWorld(now = SUNDAY) {
   const inner = createMemoryTable();
   const log: string[] = [];
   const state = { now: new Date(now), writes: 0 };
-  const table: Table = {
+  const table: MemoryTable = {
     ...inner,
     write: async (writes) => {
       await inner.write(writes);
@@ -44,7 +44,7 @@ export async function createWorld(now = SUNDAY) {
     },
   };
   const issuer = createLocalIssuer();
-  const server = await startDevMcpServer({ table, issuer, clock: () => state.now, logger: createLogger((line) => log.push(line)) });
+  const server = await startDevStack({ table, issuer, clock: () => state.now, logger: createLogger((line) => log.push(line)) });
   const clients: Client[] = [];
 
   /** The athlete's own app, which logs training. */

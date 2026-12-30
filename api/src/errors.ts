@@ -13,6 +13,7 @@ export type RejectionReason =
   | 'expired'
   | 'wrong_issuer'
   | 'wrong_client'
+  | 'wrong_audience'
   | 'wrong_token_use'
   | 'invalid_claims';
 

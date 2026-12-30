@@ -18,7 +18,7 @@ import {
 } from 'aws-jwt-verify/error';
 import type { JwksCache } from 'aws-jwt-verify/jwk';
 import { AuthUnavailableError, UnauthenticatedError, type RejectionReason } from '../errors';
-import { ALL_PERMISSIONS, type Principal, type PrincipalFields } from './principal';
+import { ALL_PERMISSIONS, scopeOf, type Principal, type PrincipalFields } from './principal';
 
 /**
  * first-party: Spark's own app client. Presents ID tokens, the only kind @readysetcloud/ui/auth keeps,
@@ -30,6 +30,12 @@ export type ClientKind = 'first-party' | 'delegated';
 export interface TrustedClient {
   clientId: string;
   kind: ClientKind;
+  /**
+   * The Cognito resource server that defines a delegated client's scopes; `spark` by default. For MCP
+   * it is the public MCP URL, because Cognito refuses custom scopes of any server but the one that the
+   * client names in the OAuth `resource` parameter.
+   */
+  resource?: string;
 }
 
 /** Checks signature, issuer, expiry, client and token use, then returns the claims. Throws otherwise. */
@@ -64,7 +70,7 @@ export function createAuthenticator(options: {
   verifier: TokenVerifier;
   clients: readonly TrustedClient[];
 }): Authenticate {
-  const kinds = new Map(options.clients.map(({ clientId, kind }) => [clientId, kind]));
+  const trusted = new Map(options.clients.map((client) => [client.clientId, client]));
   return async ({ headers }) => {
     const token = bearerToken(headers.authorization);
     let claims: Record<string, unknown>;
@@ -73,7 +79,7 @@ export function createAuthenticator(options: {
     } catch (error) {
       throw translate(error);
     }
-    return toPrincipal(claims, kinds);
+    return toPrincipal(claims, trusted);
   };
 }
 
@@ -84,22 +90,25 @@ function bearerToken(header: string | undefined): string {
   return match[1];
 }
 
-function toPrincipal(claims: Record<string, unknown>, kinds: ReadonlyMap<string, ClientKind>): Principal {
+function toPrincipal(claims: Record<string, unknown>, trusted: ReadonlyMap<string, TrustedClient>): Principal {
   const tokenUse = claims.token_use;
   if (tokenUse !== 'id' && tokenUse !== 'access') throw new UnauthenticatedError('wrong_token_use');
   const clientId = tokenUse === 'id' ? claims.aud : claims.client_id;
-  const kind = typeof clientId === 'string' ? kinds.get(clientId) : undefined;
-  if (typeof clientId !== 'string' || !kind) throw new UnauthenticatedError('wrong_client');
+  const client = typeof clientId === 'string' ? trusted.get(clientId) : undefined;
+  if (!client) throw new UnauthenticatedError('wrong_client');
+  const { kind, resource } = client;
   if (tokenUse !== (kind === 'first-party' ? 'id' : 'access')) throw new UnauthenticatedError('wrong_token_use');
+  // Cognito sets an access token's audience only when the client asked for a `resource`.
+  if (resource !== undefined && claims.aud !== undefined && claims.aud !== resource) throw new UnauthenticatedError('wrong_audience');
   // `sub` becomes part of a storage key, so it must not contain the key delimiter.
   const subject = IdSchema.safeParse(claims.sub);
   if (!subject.success) throw new UnauthenticatedError('invalid_claims');
   const scopes = typeof claims.scope === 'string' ? claims.scope.split(' ') : [];
   const fields: PrincipalFields = {
     subject: subject.data,
-    permissions: new Set(kind === 'first-party' ? ALL_PERMISSIONS : ALL_PERMISSIONS.filter((p) => scopes.includes(p))),
+    permissions: new Set(kind === 'first-party' ? ALL_PERMISSIONS : ALL_PERMISSIONS.filter((p) => scopes.includes(scopeOf(p, resource)))),
     tokenUse,
-    clientId,
+    clientId: client.clientId,
   };
   return fields as Principal;
 }

@@ -1,7 +1,7 @@
 /** Transport-neutral services, storage and identity. The HTTP and MCP adapters call the same code. */
 export * from './errors';
 export { createLogger, redact, type LogFields, type Logger } from './log';
-export { actorOf, ALL_PERMISSIONS, PERMISSIONS, requirePermission, type Permission, type Principal } from './auth/principal';
+export { actorOf, ALL_PERMISSIONS, PERMISSIONS, requirePermission, scopeOf, type Permission, type Principal } from './auth/principal';
 export {
   createAuthenticator,
   createCognitoVerifier,
@@ -20,8 +20,9 @@ export {
   type LocalIssuer,
 } from './auth/localIssuer';
 export { seedAthlete, seedDemo } from './dev/seed';
+export { startDevServer, type DevRuntime, type DevServer, type DevServerOptions } from './dev/server';
 export type { Table } from './store/table';
-export { createMemoryTable } from './store/memoryTable';
+export { createMemoryTable, type MemoryTable } from './store/memoryTable';
 export { createDynamoTable } from './store/dynamoTable';
 export { keys, ranges, type HistoryPosition, type KeyRange, type SortKey, type TimelinePosition } from './store/keys';
 export {

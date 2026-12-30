@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { TenantStore } from '../store/tenantStore';
 import { evaluateWorkoutChanges, getAthleteContext, getCoachingBrief, loadProgressQuery } from './coaching';
 import { getPhase, rescheduleWorkout, updateWorkouts } from './plan';
-import { updateProfile } from './profile';
+import { updateProfile, type ProfileInput } from './profile';
 import { completeSession, correctSetResult, logSetResult, skipSet } from './sessions';
 import { at, BEFORE, createWorld, draftOf, MONDAY, op, publish, start } from './testing';
 
@@ -60,6 +60,16 @@ describe('getCoachingBrief', () => {
     expect(codes(brief)).toEqual(expect.arrayContaining(['unlogged_sets', 'effort_unrated', 'discomfort_reported', 'missed_workouts', 'phase_ending']));
     expect(brief.schedule.find(({ occurrenceId }) => occurrenceId === 'day-1')?.status).toBe('missed');
     expect((await getCoachingBrief(b, monday)).recentSessions).toEqual([]);
+  });
+
+  it('asks for the loads of equipment that comes in weights', async () => {
+    const equipment = [{ equipment: 'rack' }, { equipment: 'kettlebell' }, { equipment: 'dumbbells', loading: { type: 'fixed', unit: 'lb', loads: [20] } }];
+    const profile = { schemaVersion: 1, timeZone: 'America/Chicago', preferredUnit: 'lb', equipment } as ProfileInput;
+    await updateProfile(a, op(1, profile), monday);
+    const { flags, profile: shown } = await getCoachingBrief(a, monday);
+    expect(shown?.equipment).toEqual(equipment);
+    expect(flags.find(({ code }) => code === 'increments_unknown')?.message).toBe('No available loads recorded for: kettlebell');
+    expect(codes(await getCoachingBrief(b, monday))).not.toContain('increments_unknown');
   });
 
   it('picks the phase that covers today and reports overlaps and gaps', async () => {

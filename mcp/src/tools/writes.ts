@@ -81,7 +81,7 @@ export const writeTools: readonly Tool[] = [
   defineTool({
     name: 'update_profile',
     title: 'Update the profile',
-    description: `Replaces the athlete’s profile. Read get_athlete_context first and send every field you can see, because an omitted one is removed; leave out revision and updatedAt. Fields listed there as withheld are kept as they are, and sending them needs the sensitive permission. Record what the athlete told you, never an inference. ${PROTOCOL}`,
+    description: `REPLACES the athlete’s whole profile: any field you can see and leave out is erased. Read get_athlete_context, change what is needed in its \`profile\`, remove \`revision\` and \`updatedAt\`, then send all of it with that revision as expectedRevision. Fields listed there as withheld are kept as they are, and sending them needs the sensitive permission. Record what the athlete told you, never an inference. ${PROTOCOL}`,
     permission,
     annotations: WRITE,
     schema: z.object({ profile: ProfileInputSchema, ...envelope }),
