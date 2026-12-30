@@ -1,0 +1,14 @@
+# Shared defaults only. Pass UserPoolId, AppClientId and AppOrigin on the command line; never commit them.
+version = 1.0
+
+[default.global.parameters]
+stack_name = "spark-fitness"
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+s3_prefix = "spark-fitness"
+
+[default.validate.parameters]
+lint = true

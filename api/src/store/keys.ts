@@ -1,0 +1,80 @@
+import { ExerciseIdSchema, IdSchema, InstantSchema, LocalDateSchema, RevisionSchema } from '@spark/domain';
+import type { ExerciseId, Id, Instant, LocalDate } from '@spark/domain';
+
+declare const sortKey: unique symbol;
+/** A sort key within the caller's own partition. Built only here, so no caller can pass a partition. */
+export type SortKey = string & { readonly [sortKey]: true };
+
+export interface KeyRange {
+  readonly from: SortKey;
+  readonly to: SortKey;
+}
+
+/** Sorts after every character an ID, date or instant may contain. */
+const END = '~';
+const key = (...parts: string[]) => parts.join('#') as SortKey;
+const prefix = (...parts: string[]): KeyRange => ({ from: key(...parts, ''), to: key(...parts, END) });
+
+const id = (value: Id) => IdSchema.parse(value);
+const date = (value: LocalDate) => LocalDateSchema.parse(value);
+const instant = (value: Instant) => InstantSchema.parse(value);
+/** Zero-padded so that revision 10 sorts after 9. */
+const revision = (value: number) => String(RevisionSchema.max(999_999).parse(value)).padStart(6, '0');
+
+export const keys = {
+  profile: () => key('PROFILE'),
+  phase: (phaseId: Id) => key('PHASE', id(phaseId)),
+  day: (localDate: LocalDate, dayId: Id) => key('DAY', date(localDate), id(dayId)),
+  session: (sessionId: Id) => key('SESSION', id(sessionId)),
+  setResult: (sessionId: Id, resultId: Id, resultRevision: number) =>
+    key('SET', id(sessionId), id(resultId), revision(resultRevision)),
+  metric: (kind: Id, time: Instant) => key('METRIC', id(kind), instant(time)),
+  operation: (operationId: Id) => key('OP', id(operationId)),
+};
+
+export const ranges = {
+  profile: (): KeyRange => ({ from: keys.profile(), to: keys.profile() }),
+  phases: () => prefix('PHASE'),
+  days: () => prefix('DAY'),
+  /** Both dates inclusive. */
+  daysBetween: (from: LocalDate, to: LocalDate): KeyRange => ({
+    from: key('DAY', date(from), ''),
+    to: key('DAY', date(to), END),
+  }),
+  sessions: () => prefix('SESSION'),
+  sets: () => prefix('SET'),
+  /** Every revision of every set in one session. */
+  sessionSets: (sessionId: Id) => prefix('SET', id(sessionId)),
+  metrics: () => prefix('METRIC'),
+  metricsOf: (kind: Id) => prefix('METRIC', id(kind)),
+};
+
+/** Everything except idempotency records. New record types are exported without being listed here. */
+export const EXPORT_RANGES: readonly KeyRange[] = [
+  { from: ' ' as SortKey, to: 'OP' as SortKey },
+  { from: 'OP$' as SortKey, to: END as SortKey },
+];
+
+/** Where a set revision appears in its exercise's history. */
+export interface HistoryPosition {
+  exercise: ExerciseId;
+  /** When the set was performed. */
+  at: Instant;
+  sessionId: Id;
+  resultId: Id;
+  revision: number;
+}
+
+export const partitionOf = (subject: Id) => `USER#${id(subject)}`;
+
+export const historyPartition = (partition: string, exercise: ExerciseId) =>
+  `${partition}#EX#${ExerciseIdSchema.parse(exercise)}`;
+
+/** Set IDs repeat across sessions, so the session and revision keep each entry distinct. */
+export const historySort = (position: HistoryPosition) =>
+  key(instant(position.at), id(position.sessionId), id(position.resultId), revision(position.revision));
+
+export const historyRange = (from?: Instant, to?: Instant): KeyRange => ({
+  from: (from ? instant(from) : ' ') as SortKey,
+  to: `${to ? instant(to) : ''}${END}` as SortKey,
+});

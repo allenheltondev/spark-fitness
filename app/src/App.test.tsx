@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { MemoryRouter, Route } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { AuthProvider, createDevAuthClient, useBeforeSignOut, type AuthClient, type BeforeSignOut } from './auth';
 import { TodayScreen } from './screens/TodayScreen';
 import { useTrainingMode } from './training';
 
@@ -12,14 +13,32 @@ function TrainingProbe() {
   return <button onClick={() => setActive((on) => !on)}>toggle</button>;
 }
 
-const renderAt = (path: string) =>
+function SignOutGuard({ handler }: { handler: BeforeSignOut }) {
+  useBeforeSignOut(handler);
+  return null;
+}
+
+interface RenderOptions {
+  client?: AuthClient;
+  beforeSignOut?: BeforeSignOut;
+}
+
+const renderAt = (
+  path: string,
+  { client = createDevAuthClient({ initial: 'aurora' }), beforeSignOut = () => {} }: RenderOptions = {},
+) =>
   render(
     <MemoryRouter initialEntries={[path]}>
-      <App>
-        <Route path="/train" element={<TrainingProbe />} />
-      </App>
+      <AuthProvider client={client}>
+        <SignOutGuard handler={beforeSignOut} />
+        <App>
+          <Route path="/train" element={<TrainingProbe />} />
+        </App>
+      </AuthProvider>
     </MemoryRouter>,
   );
+
+beforeEach(() => localStorage.clear());
 
 const current = () =>
   screen
@@ -56,6 +75,39 @@ describe('shell', () => {
     render(<TodayScreen now={new Date(2030, 0, 7, 12)} />);
     expect(screen.getByText(/January 7/)).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'No workout yet' })).toBeInTheDocument();
+  });
+});
+
+describe('signed out', () => {
+  it('shows only sign-in, at any path', () => {
+    renderAt('/progress', { client: createDevAuthClient() });
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(document.title).toBe('Sign in · Spark');
+  });
+
+  it('opens the requested screen after sign-in and returns to sign-in after sign-out', async () => {
+    renderAt('/settings', { client: createDevAuthClient() });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue as Borealis' }));
+    expect(await screen.findByText('Signed in as Borealis')).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
+
+  it('runs sign-out handlers first and lets them keep the session', async () => {
+    const handler = vi.fn<BeforeSignOut>().mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('offline'));
+    renderAt('/settings', { beforeSignOut: handler });
+    const signOut = screen.getByRole('button', { name: 'Sign out' });
+    fireEvent.click(signOut);
+    await vi.waitFor(() => expect(signOut).toBeEnabled());
+    expect(screen.getByText('Signed in as Aurora')).toBeInTheDocument();
+    fireEvent.click(signOut);
+    expect(await screen.findByRole('alert')).toHaveTextContent('still signed in');
+    fireEvent.click(signOut);
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(handler).toHaveBeenCalledTimes(3);
   });
 });
 

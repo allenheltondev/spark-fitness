@@ -1,0 +1,30 @@
+.sign-in {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-4);
+}
+
+.sign-in__spark {
+  align-self: center;
+}
+
+.sign-in p {
+  color: var(--spark-muted);
+}
+
+.sign-in .brand {
+  margin: 0;
+  color: var(--spark-ivory);
+}
+
+.sign-in .sign-in__error {
+  min-height: 1.5em;
+  color: var(--spark-ivory);
+  font-weight: 700;
+}
+
+.sign-in__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-4);
+}

@@ -1,6 +1,7 @@
 import { AppShell, BottomNav, type NavItem } from '@spark/ui';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { SignInScreen, useAuth } from './auth';
 import { CalendarIcon, ProgressIcon, SettingsIcon, TodayIcon } from './icons';
 import { CalendarScreen } from './screens/CalendarScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
@@ -18,8 +19,30 @@ export const DESTINATIONS: readonly NavItem[] = [
   { id: '/settings', label: 'Settings', href: '/settings', icon: <SettingsIcon /> },
 ];
 
-/** `children` adds routes, which later screens and tests use. */
+/** Needs `AuthProvider` and `ApiProvider`. `children` adds routes, which later screens and tests use. */
 export function App({ children }: { children?: ReactNode }) {
+  const { status, subject } = useAuth();
+  const previousStatus = useRef(status);
+
+  // The control that was used is gone, so give focus a place in the new view.
+  useEffect(() => {
+    if (previousStatus.current === status) return;
+    previousStatus.current = status;
+    document.getElementById('main')?.focus({ preventScroll: true });
+  }, [status]);
+
+  if (status === 'signed-out') {
+    return (
+      <AppShell>
+        <SignInScreen />
+      </AppShell>
+    );
+  }
+  // A different athlete gets a new tree, so no screen state carries over.
+  return <SignedInShell key={subject}>{children}</SignedInShell>;
+}
+
+function SignedInShell({ children }: { children?: ReactNode }) {
   const [trainingViews, setTrainingViews] = useState(0);
   const enterTraining = useCallback(() => {
     setTrainingViews((count) => count + 1);

@@ -1,0 +1,180 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Spark API. HTTP API, one Lambda function and one DynamoDB table. See docs/deployment.md.
+
+Parameters:
+  UserPoolId:
+    Type: String
+    Description: Shared Cognito user pool that signs athlete tokens
+    AllowedPattern: '^[a-z]{2}(-[a-z]+)+-\d_[A-Za-z0-9]+$'
+  AppClientId:
+    Type: String
+    Description: Spark's own app client in that pool. Never reuse another application's client
+    MinLength: 1
+  AppOrigin:
+    Type: String
+    Description: Origin that serves the app, without a trailing slash
+    AllowedPattern: '^https://[^/*]+$'
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 14, 30, 60, 90]
+
+Resources:
+  Table:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+        - { AttributeName: gsi1pk, AttributeType: S }
+        - { AttributeName: gsi1sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        # Exercise history. Only set results carry these keys.
+        - IndexName: gsi1
+          KeySchema:
+            - { AttributeName: gsi1pk, KeyType: HASH }
+            - { AttributeName: gsi1sk, KeyType: RANGE }
+          Projection:
+            ProjectionType: ALL
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      FailOnWarnings: true
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 100
+        ThrottlingRateLimit: 50
+      CorsConfiguration:
+        AllowOrigins: [!Ref AppOrigin]
+        AllowMethods: [GET, PUT, POST, PATCH, DELETE]
+        AllowHeaders: [authorization, content-type]
+        MaxAge: 600
+      # Defence in depth. The function verifies every token again and ignores this result.
+      Auth:
+        DefaultAuthorizer: Cognito
+        Authorizers:
+          Cognito:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}
+              audience: [!Ref AppClientId]
+      AccessLogSettings:
+        DestinationArn: !GetAtt ApiLogGroup.Arn
+        # No path, query, address or identity: those can hold record IDs and cursors.
+        Format: >-
+          {"requestId":"$context.requestId","route":"$context.routeKey","status":"$context.status","ms":"$context.responseLatency"}
+
+  HttpFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      # `npm run build` already produced the bundle.
+      SkipBuild: true
+    Properties:
+      CodeUri: api/dist/http/
+      Handler: index.handler
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      MemorySize: 512
+      Timeout: 10
+      Role: !GetAtt HttpFunctionRole.Arn
+      # Every deploy publishes a version behind this alias, which makes code rollback one command.
+      AutoPublishAlias: live
+      # Also publish when only configuration changes, or the alias would keep the old settings.
+      AutoPublishAliasAllProperties: true
+      LoggingConfig:
+        LogGroup: !Ref HttpFunctionLogGroup
+      Environment:
+        Variables:
+          NODE_OPTIONS: --enable-source-maps
+          TABLE_NAME: !Ref Table
+          USER_POOL_ID: !Ref UserPoolId
+          APP_CLIENT_IDS: !Ref AppClientId
+          ALLOWED_ORIGINS: !Ref AppOrigin
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Method: GET
+            Path: /health
+            Auth:
+              Authorizer: NONE
+        # Methods are listed one by one so that API Gateway keeps answering CORS preflight itself.
+        Get:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Method: GET, Path: '/{proxy+}' }
+        Put:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Method: PUT, Path: '/{proxy+}' }
+        Post:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Method: POST, Path: '/{proxy+}' }
+        Patch:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Method: PATCH, Path: '/{proxy+}' }
+        Delete:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Method: DELETE, Path: '/{proxy+}' }
+
+  HttpFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: spark-api
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # Transactions are authorized as their individual writes. No Scan or UpdateItem.
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:DeleteItem]
+                Resource: !GetAtt Table.Arn
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub ${Table.Arn}/index/gsi1
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt HttpFunctionLogGroup.Arn
+
+  HttpFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+
+Outputs:
+  ApiUrl:
+    Description: Set as VITE_API_URL when building the app
+    Value: !GetAtt Api.ApiEndpoint
+  TableName:
+    Value: !Ref Table
+  FunctionName:
+    Value: !Ref HttpFunction

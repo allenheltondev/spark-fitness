@@ -12,7 +12,7 @@ export default defineConfig({
   use: { baseURL, trace: 'off' },
   projects: [{ name: 'phone', use: { ...devices['Pixel 7'] } }],
   webServer: {
-    command: `npm run dev -w @spark/app -- --host 127.0.0.1 --port ${port} --strictPort`,
+    command: `npm run dev -w @spark/app -- --host 127.0.0.1 --port ${port} --strictPort --bypass-lock`,
     url: baseURL,
     reuseExistingServer: !isCI,
   },
