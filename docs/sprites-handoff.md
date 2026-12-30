@@ -1,6 +1,6 @@
 # Sprite art handoff
 
-The committed atlases are **placeholders**: programmatic vector frames that are aligned and on-model, so screens can be built against them. This is what a replacement needs.
+Eleven clips use illustrated, indexed PNGs. The remaining ten use vector placeholders. Only clips listed in `ART` are regenerated. The committed illustrated sheets are the source artwork.
 
 ## Character
 
@@ -34,26 +34,30 @@ The static SVG pose (`SparkPose`) shares this canvas (view box `-10 -40 220 240`
 
 ## Clips
 
+For Idle, Determined, Ember, Ignition and the Ignition barbell press, align the midpoint between the outer shoe edges to the canvas centre within half a pixel. Measure the shoes independently of the shadow and flame tips.
+
 Loops must join last frame to first. One-shots end on a resting pose. Duration is `frames / fps`.
 
 | Clip id | Frames | fps | ms | Plays | Content |
 |---|---|---|---|---|---|
-| `idle` | 12 | 6 | 2000 | loop | Chill, sitting on the segmented timer: sip, lower, "ahh", blink |
-| `excited` | 8 | 12 | 667 | loop | Crouch, leap, land with squash and stretch |
-| `determined` | 8 | 8 | 1000 | loop | Golden Grit bracing, tremble, sweat. No prop |
-| `ember` | 8 | 10 | 800 | loop | Dark face, flickering flames, embers |
-| `ignition` | 8 | 12 | 667 | loop | Cracked armor and big flames, shaking |
+| `idle` | 16 | 8 | 2000 | loop | Wave and blink |
+| `excited` | 16 | 15 | 1067 | loop | Skipping bounce |
+| `determined` | 16 | 11 | 1455 | loop | Squat, strain and recover |
+| `ember` | 16 | 15 | 1067 | loop | Flaming boxing combination |
+| `ignition` | 16 | 13 | 1231 | loop | Cracked armor, rising fists and flame burst |
+| `ignition-barbell` | 16 | 10 | 1600 | loop | Ignition overhead press |
+| `ember-kettlebell` | 16 | 10 | 1600 | loop | Ember kettlebell lift |
 | `lift-barbell` | 10 | 8 | 1250 | loop | Golden Grit, one barbell rep |
 | `lift-dumbbell` | 10 | 8 | 1250 | loop | Golden Grit, alternating dumbbells |
 | `lift-kettlebell` | 8 | 7 | 1143 | loop | Golden Grit, goblet squat |
-| `water-break` | 12 | 6 | 2000 | loop | Standing: raise bottle, gulp, lower, "ahh" |
-| `celebration` | 12 | 10 | 1200 | once | Jumping, arms up, confetti |
+| `water-break` | 16 | 9 | 1778 | loop | Seated sip and swallow |
+| `celebration` | 16 | 13 | 1231 | once | Leap, confetti and proud landing |
 | `record-sneeze` | 16 | 8 | 2000 | once | "Ah… ah… CHOO": armor flies off, shiny Spark beneath, proud |
 | `rest-hammock` | 8 | 4 | 2000 | loop | Asleep in a swaying hammock |
 | `rest-coffee` | 12 | 5 | 2400 | loop | Sitting with a mug: steam, sip, content |
-| `rest-nap` | 8 | 4 | 2000 | loop | Napping with pillow, blanket, nightcap |
+| `rest-nap` | 20 | 5 | 4000 | loop | Dozing on a mint pillow, with four return frames to ease into the next breath |
 | `rest-hammock-side-eye` | 8 | 5 | 1600 | once | Tapped: unimpressed glance. First and last frames match `rest-hammock` frame 1 |
-| `rest-nap-side-eye` | 8 | 5 | 1600 | once | Same, matching `rest-nap` frame 1 |
+| `rest-nap-side-eye` | 16 | 11 | 1455 | once | Sleepy glance and yawn |
 | `rare-hiccup` | 8 | 8 | 1000 | once | Chill: hiccups up a tiny spark |
 | `rare-wink` | 8 | 8 | 1000 | once | Excited: wink and fist pump |
 | `rare-flex` | 8 | 8 | 1000 | once | Determined: double-bicep flex |
