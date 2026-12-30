@@ -71,7 +71,11 @@ export function Spark({
       loadAtlas,
       reducedMotion: () => reduced,
       onFinish: (finished) => {
-        if (!finished.atlas) setPlayed(undefined);
+        if (finished.atlas) return;
+        setPlayed((current) => {
+          if (current?.result.clip !== finished) return current;
+          return { ...current, result: { ...current.result, status: 'static' } };
+        });
       },
     });
     void controller.play({ sprite, pose }, clip, manifest).then((next) => {
