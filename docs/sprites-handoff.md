@@ -34,7 +34,7 @@ The static SVG pose (`SparkPose`) shares this canvas (view box `-10 -40 220 240`
 
 ## Clips
 
-For Ignition, align the midpoint between the outer shoe edges to the canvas centre within half a pixel. Measure the shoes independently of the shadow and flame tips.
+For Idle, Determined, Ember, Ignition and the Ignition barbell press, align the midpoint between the outer shoe edges to the canvas centre within half a pixel. Measure the shoes independently of the shadow and flame tips.
 
 Loops must join last frame to first. One-shots end on a resting pose. Duration is `frames / fps`.
 
@@ -55,7 +55,7 @@ Loops must join last frame to first. One-shots end on a resting pose. Duration i
 | `record-sneeze` | 16 | 8 | 2000 | once | "Ah… ah… CHOO": armor flies off, shiny Spark beneath, proud |
 | `rest-hammock` | 8 | 4 | 2000 | loop | Asleep in a swaying hammock |
 | `rest-coffee` | 12 | 5 | 2400 | loop | Sitting with a mug: steam, sip, content |
-| `rest-nap` | 16 | 5 | 3200 | loop | Dozing on a mint pillow |
+| `rest-nap` | 20 | 5 | 4000 | loop | Dozing on a mint pillow, with four return frames to ease into the next breath |
 | `rest-hammock-side-eye` | 8 | 5 | 1600 | once | Tapped: unimpressed glance. First and last frames match `rest-hammock` frame 1 |
 | `rest-nap-side-eye` | 16 | 11 | 1455 | once | Sleepy glance and yawn |
 | `rare-hiccup` | 8 | 8 | 1000 | once | Chill: hiccups up a tiny spark |

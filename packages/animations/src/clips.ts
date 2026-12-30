@@ -66,8 +66,8 @@ function sprite(id: string, label: string, options: SpriteOptions): ClipDefiniti
 }
 
 // Illustrated sheets retain the same 11:12 canvas and ground line at a smaller download size.
-function illustrated(id: string, label: string, options: Omit<SpriteOptions, 'frames'>): ClipDefinition {
-  const clip = sprite(id, label, { ...options, frames: 16 });
+function illustrated(id: string, label: string, options: Omit<SpriteOptions, 'frames'>, frames = 16): ClipDefinition {
+  const clip = sprite(id, label, { ...options, frames });
   return { ...clip, atlas: { ...clip.atlas!, frameWidth: 165, frameHeight: 180 } };
 }
 
@@ -107,7 +107,7 @@ export const DEFAULT_MANIFEST: ClipManifest = {
     }),
     sprite('rest-hammock', 'Dozing in a hammock', { moment: 'rest-day', states: ['chill'], emotions: ['sleepy'], frames: 8, fps: 4 }),
     sprite('rest-coffee', 'Having a slow coffee', { moment: 'rest-day', states: ['chill'], emotions: ['happy'], frames: 12, fps: 5 }),
-    illustrated('rest-nap', 'Napping', { moment: 'rest-day', states: ['chill'], emotions: ['sleepy'], fps: 5 }),
+    illustrated('rest-nap', 'Napping', { moment: 'rest-day', states: ['chill'], emotions: ['sleepy'], fps: 5 }, 20),
     sprite('rest-hammock-side-eye', 'A sleepy side-eye from the hammock', { moment: 'sleep-tap', states: ['chill'], emotions: ['neutral'], frames: 8, fps: 5, loop: false }),
     illustrated('rest-nap-side-eye', 'A sleepy side-eye', { moment: 'sleep-tap', states: ['chill'], emotions: ['neutral'], fps: 11, loop: false }),
     sprite('rare-hiccup', 'Hiccuping up a tiny spark', { ...RARE, states: ['chill'], emotions: ['neutral', 'happy'], frames: 8, fps: 8, fallback: 'idle' }),
