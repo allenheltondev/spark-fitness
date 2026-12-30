@@ -1,7 +1,15 @@
-import { ENERGIES, type Energy } from './types';
+import type { SparkProp } from './art/SparkPose';
+import { EMOTIONS, ENERGIES, type Emotion, type Energy } from './types';
 
 export const MOTIONS = ['breathe', 'bounce', 'strain', 'flicker', 'shake'] as const;
 export type Motion = (typeof MOTIONS)[number];
+
+/** Situations with their own clips. Clips without a moment are the ambient ones played during training. */
+export const MOMENTS = ['water-break', 'celebration', 'record', 'rest-day', 'sleep-tap'] as const;
+export type Moment = (typeof MOMENTS)[number];
+
+export type ClipProp = Exclude<SparkProp, 'none'>;
+const CLIP_PROPS: readonly ClipProp[] = ['barbell', 'dumbbell', 'kettlebell'];
 
 /** A grid of equal frames, read left to right, top to bottom. */
 export interface Atlas {
@@ -24,6 +32,11 @@ export interface ClipDefinition {
   anchor: { x: number; y: number };
   /** Energies the clip may play for. */
   states: Energy[];
+  moment?: Moment;
+  /** Equipment drawn into the art. Omit for a neutral pose. */
+  prop?: ClipProp;
+  /** Moods the baked-in face can stand for. Omit if any mood will do. */
+  emotions?: Emotion[];
   durationMs: number;
   loop?: boolean;
   interruptible: boolean;
@@ -65,6 +78,13 @@ function clipErrors(clip: Record<string, unknown>): string[] {
   check(
     Array.isArray(states) && states.length > 0 && states.every((s) => ENERGIES.includes(s as Energy)),
     'states must list at least one known energy',
+  );
+  check(clip.moment === undefined || MOMENTS.includes(clip.moment as Moment), 'unknown moment');
+  check(clip.prop === undefined || CLIP_PROPS.includes(clip.prop as ClipProp), 'unknown prop');
+  check(
+    clip.emotions === undefined ||
+      (Array.isArray(clip.emotions) && clip.emotions.length > 0 && clip.emotions.every((e) => EMOTIONS.includes(e as Emotion))),
+    'emotions must list known emotions',
   );
   check(typeof clip.interruptible === 'boolean', 'interruptible must be a boolean');
   check(clip.loop === undefined || typeof clip.loop === 'boolean', 'loop must be a boolean');

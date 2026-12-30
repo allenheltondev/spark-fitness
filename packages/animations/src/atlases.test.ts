@@ -1,0 +1,109 @@
+// @vitest-environment node
+/// <reference types="node" />
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { inflateSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { ART_IDS } from './art/frames';
+import { DEFAULT_MANIFEST } from './clips';
+import { validateManifest } from './manifest';
+import { defaultClip } from './selection';
+import { ENERGIES } from './types';
+
+const PUBLIC = fileURLToPath(new URL('../../../app/public', import.meta.url));
+const clips = DEFAULT_MANIFEST.clips;
+
+/** Undoes PNG scanline filtering, so hand-exported art validates like generated art. */
+function unfilter(data: Buffer, stride: number, height: number, bpp: number) {
+  const out = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = data[y * (stride + 1)]!;
+    for (let x = 0; x < stride; x++) {
+      const i = y * stride + x;
+      const a = x >= bpp ? out[i - bpp]! : 0;
+      const b = y ? out[i - stride]! : 0;
+      const c = y && x >= bpp ? out[i - stride - bpp]! : 0;
+      const p = a + b - c;
+      const paeth = Math.abs(p - a) <= Math.abs(p - b) && Math.abs(p - a) <= Math.abs(p - c) ? a : Math.abs(p - b) <= Math.abs(p - c) ? b : c;
+      out[i] = data[y * (stride + 1) + 1 + x]! + [0, a, b, (a + b) >> 1, paeth][filter]!;
+    }
+  }
+  return out;
+}
+
+/** Reads an 8-bit, non-interlaced, indexed or RGBA PNG. */
+function readPng(path: string) {
+  const file = readFileSync(path);
+  expect(file.subarray(1, 4).toString()).toBe('PNG');
+  const chunks = new Map<string, Buffer[]>();
+  for (let at = 8; at < file.length; at += 12 + file.readUInt32BE(at)) {
+    const type = file.toString('ascii', at + 4, at + 8);
+    chunks.set(type, [...(chunks.get(type) ?? []), file.subarray(at + 8, at + 8 + file.readUInt32BE(at))]);
+  }
+  const header = chunks.get('IHDR')![0]!;
+  const width = header.readUInt32BE(0);
+  const height = header.readUInt32BE(4);
+  const [depth, colorType, , , interlace] = header.subarray(8);
+  const alpha = chunks.get('tRNS')?.[0];
+  expect({ depth, interlace }).toEqual({ depth: 8, interlace: 0 });
+  // Only these two carry per-pixel transparency.
+  expect(colorType === 6 || (colorType === 3 && alpha !== undefined), 'needs an alpha channel').toBe(true);
+  const bpp = colorType === 6 ? 4 : 1;
+  const pixels = unfilter(inflateSync(Buffer.concat(chunks.get('IDAT')!)), width * bpp, height, bpp);
+  return {
+    width,
+    height,
+    opaque: (x: number, y: number) => {
+      const i = (y * width + x) * bpp;
+      return (colorType === 6 ? pixels[i + 3]! : (alpha![pixels[i]!] ?? 255)) > 8;
+    },
+  };
+}
+
+describe('committed sprite atlases', () => {
+  it('has a valid manifest whose fallbacks resolve', () => {
+    expect(validateManifest(DEFAULT_MANIFEST)).toMatchObject({ ok: true });
+  });
+
+  it('has an atlas for every clip and no strays', () => {
+    const ids = clips.map((clip) => clip.id);
+    expect(readdirSync(`${PUBLIC}/sprites`).sort()).toEqual(ids.map((id) => `${id}.png`).sort());
+    // Generated art is dropped per clip as hand-made art replaces it.
+    expect(ids).toEqual(expect.arrayContaining(ART_IDS));
+  });
+
+  it('gives every energy an ambient clip, and an animated clip for each moment', () => {
+    for (const energy of ENERGIES) expect(defaultClip(DEFAULT_MANIFEST, energy)).toBeDefined();
+    const moments = new Set(clips.map((clip) => clip.moment).filter(Boolean));
+    expect([...moments].sort()).toEqual(['celebration', 'record', 'rest-day', 'sleep-tap', 'water-break']);
+  });
+
+  it('stays within the download budget', () => {
+    const bytes = clips.reduce((sum, clip) => sum + statSync(`${PUBLIC}${clip.atlas!.src}`).size, 0);
+    expect(bytes).toBeLessThan(1.5 * 1024 * 1024);
+  });
+
+  it.each(clips.map((clip) => [clip.id, clip] as const))('%s: frames fit, align and have alpha', (_id, clip) => {
+    const { src, frameWidth, frameHeight, columns } = clip.atlas!;
+    const png = readPng(`${PUBLIC}${src}`);
+    expect(columns).toBeLessThanOrEqual(clip.frames);
+    expect(png.width).toBe(columns * frameWidth);
+    expect(png.height).toBe(Math.ceil(clip.frames / columns) * frameHeight);
+    expect(clip.durationMs).toBe(Math.round((clip.frames / clip.fps) * 1000));
+
+    for (let frame = 0; frame < clip.frames; frame++) {
+      const left = (frame % columns) * frameWidth;
+      const top = Math.floor(frame / columns) * frameHeight;
+      const at = (x: number, y: number) => png.opaque(left + x, top + y);
+      // Nothing touches a cell's edge, so no frame is clipped or bleeds into its neighbour.
+      const sides = Array.from({ length: frameHeight }, (_, y) => at(0, y) || at(frameWidth - 1, y));
+      const ends = Array.from({ length: frameWidth }, (_, x) => at(x, 0) || at(x, frameHeight - 1));
+      expect([...sides, ...ends].includes(true), `frame ${frame} touches its edge`).toBe(false);
+      // Every frame stands on the same ground line, so the character never jumps between frames or clips.
+      let floor = frameHeight - 1;
+      while (floor > 0 && !Array.from({ length: frameWidth }, (_, x) => at(x, floor)).includes(true)) floor--;
+      const scale = frameHeight / 264;
+      expect(Math.abs(floor - 261 * scale), `frame ${frame} floor at ${floor}`).toBeLessThanOrEqual(2 * scale);
+    }
+  });
+});

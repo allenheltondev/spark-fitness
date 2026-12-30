@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_MANIFEST } from './clips';
+import { POSED_MANIFEST } from './clips';
 import type { ClipDefinition, ClipManifest } from './manifest';
 import { createClipSelector, createRandom } from './selection';
 import type { Energy } from './types';
 
 const run = (seed: string, energy: Energy = 'chill', count = 20) => {
-  const selector = createClipSelector(DEFAULT_MANIFEST, seed);
+  const selector = createClipSelector(POSED_MANIFEST, seed);
   return Array.from({ length: count }, (_, i) => selector.next(energy, i * 10_000)?.id);
 };
-const base = DEFAULT_MANIFEST.clips[0]!;
+const base = POSED_MANIFEST.clips[0]!;
 const manifest = (...clips: Partial<ClipDefinition>[]): ClipManifest => ({
   version: 1,
   clips: clips.map((c) => ({ ...base, cooldownMs: 0, states: ['chill'], ...c })),
@@ -54,7 +54,7 @@ describe('seeded selection', () => {
   });
 
   it('reset restarts the sequence and clears cooldowns', () => {
-    const selector = createClipSelector(DEFAULT_MANIFEST, 'r');
+    const selector = createClipSelector(POSED_MANIFEST, 'r');
     const first = [selector.next('chill', 0)?.id, selector.next('chill', 1)?.id];
     selector.reset();
     expect([selector.next('chill', 0)?.id, selector.next('chill', 1)?.id]).toEqual(first);

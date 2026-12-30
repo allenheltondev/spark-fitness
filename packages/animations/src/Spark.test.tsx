@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_MANIFEST } from './clips';
+import { POSED_MANIFEST } from './clips';
 import type { ClipManifest } from './manifest';
 import { Spark } from './Spark';
 import { SparkStage } from './SparkStage';
@@ -18,7 +18,7 @@ const spriteManifest: ClipManifest = {
   version: 1,
   clips: [
     {
-      ...DEFAULT_MANIFEST.clips[0]!,
+      ...POSED_MANIFEST.clips[0]!,
       id: 'sprite',
       atlas: { src: 'gone.png', frameWidth: 1, frameHeight: 1, columns: 1 },
       frames: 1,
@@ -30,6 +30,17 @@ const spriteManifest: ClipManifest = {
 };
 
 describe('Spark', () => {
+  it('uses the sprite that suits the energy, mood and prop, and names a scene', async () => {
+    const loaded = () => Promise.resolve();
+    const { rerender } = render(<Spark energy="determined" prop="kettlebell" loadAtlas={loaded} />);
+    await waitFor(() => expect(spark()).toHaveAttribute('data-clip', 'lift-kettlebell'));
+    rerender(<Spark energy="chill" emotion="sleepy" loadAtlas={loaded} />);
+    await waitFor(() => expect(spark()).toHaveAttribute('data-motion', 'static'));
+    rerender(<Spark energy="chill" clipId="rest-nap" loadAtlas={loaded} />);
+    await waitFor(() => expect(spark()).toHaveAttribute('data-clip', 'rest-nap'));
+    expect(screen.getByText('Chill: easy effort. Spark looks sleepy. Napping.')).toBeInTheDocument();
+  });
+
   it('ignores taps and describes energy and emotion separately', () => {
     render(<Spark energy="ember" emotion="happy" />);
     expect(spark().style.pointerEvents).toBe('none');
@@ -77,9 +88,9 @@ describe('Spark', () => {
   });
 
   it('cancels its animation on energy change and unmount', async () => {
-    const { rerender, unmount } = render(<Spark energy="chill" />);
+    const { rerender, unmount } = render(<Spark energy="chill" manifest={POSED_MANIFEST} />);
     await waitFor(() => expect(animations).toHaveLength(1));
-    rerender(<Spark energy="ignition" />);
+    rerender(<Spark energy="ignition" manifest={POSED_MANIFEST} />);
     await waitFor(() => expect(animations).toHaveLength(2));
     expect(animations[0]!.cancel).toHaveBeenCalled();
     unmount();

@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_MANIFEST } from './clips';
+import { POSED_MANIFEST } from './clips';
 import { AnimationController, atlasKeyframes } from './controller';
 import type { ClipDefinition, ClipManifest } from './manifest';
 import { mockAnimate, type FakeAnimation } from './testing';
 
-const posed = DEFAULT_MANIFEST.clips[0]!;
+const posed = POSED_MANIFEST.clips[0]!;
 const atlas = { src: 'x.png', frameWidth: 10, frameHeight: 10, columns: 2 };
 const sprite: ClipDefinition & { atlas: typeof atlas } = {
   ...posed,

@@ -1,6 +1,6 @@
 import {
   createClipSelector,
-  DEFAULT_MANIFEST,
+  POSED_MANIFEST,
   EMOTIONS,
   ENERGIES,
   ENERGY_LABELS,
@@ -13,6 +13,8 @@ import {
 import { Button, Card, Screen } from '@spark/ui';
 import { useMemo, useState } from 'react';
 import { demoManifest, MISSING_SRC, SPRITE_CLIP_ID } from './demoAtlas';
+import { SpritePreviews } from './SpritePreviews';
+import './playground.css';
 
 const ANCHORS = { Left: 0.25, Centre: 0.5, Right: 0.75 } as const;
 type Anchor = keyof typeof ANCHORS;
@@ -56,7 +58,7 @@ const capitalize = (word: string) => word[0]!.toUpperCase() + word.slice(1);
 
 /** Deterministic preview using a simulated clock, one selection every 4 s so cooldowns show. */
 function sequence(seed: string, energy: Energy, length = 8): string[] {
-  const selector = createClipSelector(DEFAULT_MANIFEST, seed);
+  const selector = createClipSelector(POSED_MANIFEST, seed);
   return Array.from({ length }, (_, i) => selector.next(energy, i * 4000)?.id ?? 'static');
 }
 
@@ -72,10 +74,10 @@ export default function Playground() {
   const motionOff = useReducedMotion() || reduced;
 
   const clips = useMemo(() => sequence(seed, energy), [seed, energy]);
-  const manifest = useMemo(
-    () => (sprite === 'missing' ? demoManifest(MISSING_SRC) : demoManifest()),
-    [sprite],
-  );
+  const manifest = useMemo(() => {
+    if (sprite === 'static') return POSED_MANIFEST;
+    return sprite === 'missing' ? demoManifest(MISSING_SRC) : demoManifest();
+  }, [sprite]);
   const clipId = sprite === 'static' ? clips[step % clips.length] : SPRITE_CLIP_ID;
 
   return (
@@ -149,6 +151,8 @@ export default function Playground() {
           ))}
         </ul>
       </Card>
+
+      <SpritePreviews reducedMotion={reduced} />
     </Screen>
   );
 }

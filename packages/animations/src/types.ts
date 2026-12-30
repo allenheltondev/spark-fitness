@@ -1,6 +1,9 @@
-/** Programmed effort for a set. TODO(domain): alias to the `@spark/domain` energy type once it settles. */
-export const ENERGIES = ['chill', 'excited', 'determined', 'ember', 'ignition'] as const;
-export type Energy = (typeof ENERGIES)[number];
+import { EnergySchema, type Energy } from '@spark/domain';
+
+export type { Energy };
+
+/** Programmed effort for a set, from the domain contract. */
+export const ENERGIES: readonly Energy[] = EnergySchema.options;
 
 /** How Spark feels. Independent of energy. */
 export const EMOTIONS = ['neutral', 'happy', 'focused', 'sleepy', 'proud'] as const;

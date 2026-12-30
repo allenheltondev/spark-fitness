@@ -4,12 +4,13 @@ import { DEFAULT_MANIFEST } from './clips';
 import { AnimationController, type AtlasLoader, type PlayResult } from './controller';
 import type { ClipManifest } from './manifest';
 import { useReducedMotion } from './motion';
+import { defaultClip } from './selection';
 import { describeSpark, type Emotion, type Energy } from './types';
 
 export interface SparkProps {
   energy: Energy;
   emotion?: Emotion;
-  /** Clip to play. Defaults to the first clip for the energy. */
+  /** Clip to play. Defaults to the ambient clip that suits the energy, mood and prop. */
   clipId?: string | undefined;
   /** Change to replay the current clip. */
   playKey?: string | number;
@@ -53,7 +54,9 @@ export function Spark({
   const reduced = reducedMotion || systemReduced;
   const clip = clipId
     ? manifest.clips.find((candidate) => candidate.id === clipId)
-    : manifest.clips.find((candidate) => candidate.states.includes(energy));
+    : defaultClip(manifest, energy, emotion, prop);
+  // Scenes and moments carry their own mood, which the still pose should keep.
+  const mood = (emotion === 'neutral' && clip?.moment && clip.emotions?.[0]) || emotion;
   const spriteRef = useRef<HTMLSpanElement>(null);
   const poseRef = useRef<HTMLSpanElement>(null);
   const request = `${energy}|${clip?.id}|${reduced}|${playKey}`;
@@ -75,8 +78,12 @@ export function Spark({
     return () => controller.dispose();
   }, [clip, manifest, reduced, loadAtlas, request]);
 
-  const rendering = result?.status === 'sprite' ? 'sprite' : 'static';
-  const description = describeSpark(energy, emotion);
+  // While the next atlas loads keep showing sprite art, so a clip change never flashes the still pose.
+  const shown = result ?? (reduced ? undefined : played?.result);
+  const rendering = shown?.status === 'sprite' ? 'sprite' : 'static';
+  const description = clip?.moment
+    ? `${describeSpark(energy, mood)} ${clip.label}.`
+    : describeSpark(energy, mood);
   const showCue = cue === 'visible' || (cue === 'auto' && reduced);
   const art = (
     <span aria-hidden="true" style={{ display: 'block', position: 'relative' }}>
@@ -88,7 +95,7 @@ export function Spark({
           visibility: rendering === 'sprite' ? 'hidden' : 'visible',
         }}
       >
-        <SparkPose energy={energy} emotion={emotion} prop={prop} />
+        <SparkPose energy={energy} emotion={mood} prop={prop === 'none' ? (clip?.prop ?? 'none') : prop} />
       </span>
       <span
         ref={spriteRef}

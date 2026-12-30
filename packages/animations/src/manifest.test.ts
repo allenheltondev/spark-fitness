@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_MANIFEST } from './clips';
+import { DEFAULT_MANIFEST, POSED_MANIFEST } from './clips';
 import { validateManifest, type ClipDefinition } from './manifest';
 import { ENERGIES } from './types';
 
@@ -24,9 +24,11 @@ const errorsFor = (...clips: unknown[]) => {
 
 describe('validateManifest', () => {
   it('accepts the built-in manifest, which covers every energy', () => {
-    expect(validateManifest(DEFAULT_MANIFEST).ok).toBe(true);
-    for (const energy of ENERGIES) {
-      expect(DEFAULT_MANIFEST.clips.some((c) => c.states.includes(energy))).toBe(true);
+    for (const manifest of [DEFAULT_MANIFEST, POSED_MANIFEST]) {
+      expect(validateManifest(manifest).ok).toBe(true);
+      for (const energy of ENERGIES) {
+        expect(manifest.clips.some((c) => c.states.includes(energy))).toBe(true);
+      }
     }
   });
 
@@ -49,6 +51,9 @@ describe('validateManifest', () => {
     ['weight', { weight: 0 }, /weight/],
     ['cooldown', { cooldownMs: -5 }, /cooldownMs/],
     ['atlas', { atlas: { src: 'a.png' } }, /atlas/],
+    ['moment', { moment: 'lunch' }, /moment/],
+    ['prop', { prop: 'anvil' }, /prop/],
+    ['emotions', { emotions: [] }, /emotions/],
     ['fallback target', { fallback: 'missing' }, /does not exist/],
     ['fallback cycle', { fallback: 'a' }, /cycle/],
   ])('rejects a bad %s', (_name, change, message) => {
