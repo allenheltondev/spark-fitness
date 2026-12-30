@@ -155,3 +155,11 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Playwright
+playwright-report/
+test-results/
+/screenshots/
+
+# AWS SAM
+.aws-sam/
