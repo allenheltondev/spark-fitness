@@ -222,7 +222,7 @@ describe('template.yaml', () => {
         TargetOriginId: 'api',
         ViewerProtocolPolicy: 'https-only',
         CachePolicyId: '4135ea2d-6df8-44a3-9df3-4b5a84be39ad',
-        OriginRequestPolicyId: { Ref: 'ApiOriginRequests' },
+        OriginRequestPolicyId: 'b689b0a8-53d0-40ab-baf2-68738e2966ac',
       });
       expect(rewrite(api!, '/api/health')).toBe('/health');
       expect(rewrite(api!, '/api/sessions/api/sets')).toBe('/sessions/api/sets');
@@ -305,7 +305,7 @@ describe('template.yaml', () => {
           TargetOriginId: 'mcp',
           ViewerProtocolPolicy: 'https-only',
           CachePolicyId: '4135ea2d-6df8-44a3-9df3-4b5a84be39ad',
-          OriginRequestPolicyId: { Ref: 'ApiOriginRequests' },
+          OriginRequestPolicyId: 'b689b0a8-53d0-40ab-baf2-68738e2966ac',
           ResponseHeadersPolicyId: { Ref: 'SecurityHeaders' },
         });
         expect(behavior).not.toHaveProperty('FunctionAssociations');
