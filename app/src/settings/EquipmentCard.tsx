@@ -3,6 +3,7 @@ import {
   feasibleLoads,
   LoadingSchema,
   type Equipment,
+  type LengthUnit,
   type WeightUnit,
 } from '@spark/domain';
 import { Button, Card } from '@spark/ui';
@@ -63,7 +64,7 @@ export function EquipmentCard({ profile, save, reload }: ProfileCardProps) {
             key={item.equipment}
             item={item}
             change={(changes) => change(index, changes)}
-            error={(field) => errorAt(`equipment[${index}].loading.${field}`)}
+            error={(field) => errorAt(`equipment[${index}].${field}`)}
             remove={() => {
               reset();
               setItems((all) => all.filter((_, i) => i !== index));
@@ -117,7 +118,7 @@ function EquipmentFields({ item, change, error, remove }: EquipmentFieldsProps) 
       inputMode="decimal"
       value={item[field]}
       onChange={(event) => change({ [field]: event.target.value })}
-      error={error(field)}
+      error={error(`loading.${field}`)}
     />
   );
   const plate = (index: number, field: 'weight' | 'pairs', value: string) =>
@@ -165,14 +166,14 @@ function EquipmentFields({ item, change, error, remove }: EquipmentFieldsProps) 
                 inputMode="decimal"
                 value={row.weight}
                 onChange={(event) => plate(index, 'weight', event.target.value)}
-                error={error(`plates[${index}].weight`)}
+                error={error(`loading.plates[${index}].weight`)}
               />
               <TextInput
                 label="Pairs"
                 inputMode="numeric"
                 value={row.pairs}
                 onChange={(event) => plate(index, 'pairs', event.target.value)}
-                error={error(`plates[${index}].pairs`)}
+                error={error(`loading.plates[${index}].pairs`)}
               />
               <Button
                 variant="quiet"
@@ -189,14 +190,50 @@ function EquipmentFields({ item, change, error, remove }: EquipmentFieldsProps) 
         </>
       )}
       {item.type === 'fixed' && (
-        <TextInput
-          label="Weights"
-          value={item.loads}
-          onChange={(event) => change({ loads: event.target.value })}
-          error={error('loads') ?? (error('loads[0]') && 'Use numbers separated by commas')}
-          hint="Separate with commas, such as 16, 24, 32"
-        />
+        <>
+          <TextInput
+            label="Weights"
+            value={item.loads}
+            onChange={(event) => change({ loads: event.target.value })}
+            error={error('loading.loads') ?? (error('loading.loads[0]') && 'Use numbers separated by commas')}
+            hint="Separate with commas, such as 16, 24, 32"
+          />
+          {(item.equipment === 'kettlebell' || item.equipment === 'dumbbells' || item.singles) && (
+            <TextInput
+              label="Weights you have only one of"
+              value={item.singles}
+              onChange={(event) => change({ singles: event.target.value })}
+              error={error('loading.singles') ?? error('loading.singles[0]')}
+              hint="Leave empty if you have two of each"
+            />
+          )}
+        </>
       )}
+      {item.equipment === 'box' && (
+        <>
+          <TextInput
+            label="Heights"
+            value={item.heights}
+            onChange={(event) => change({ heights: event.target.value })}
+            error={error('heights.values') ?? (error('heights.values[0]') && 'Use numbers separated by commas')}
+            hint="Separate with commas"
+          />
+          <Choice<LengthUnit>
+            legend="Height in"
+            name="height-unit"
+            options={[['in', 'in'], ['cm', 'cm']]}
+            value={item.heightUnit}
+            onChange={(heightUnit) => change({ heightUnit })}
+          />
+        </>
+      )}
+      <TextInput
+        label="When or where (optional)"
+        maxLength={200}
+        value={item.note}
+        onChange={(event) => change({ note: event.target.value })}
+        error={error('note')}
+      />
       <LoadPreview item={item} />
       <Button variant="quiet" block onClick={remove}>
         Remove {name.toLowerCase()}

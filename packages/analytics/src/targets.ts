@@ -459,8 +459,11 @@ function roundDown(dataset: Dataset, exercise: Exercise, raw: Load, equipment: T
   const implement = loadedImplement(exercise);
   const item = equipment?.find((entry) => entry.equipment === implement);
   if (item?.loading) {
-    const fit = roundDownToIncrement(raw, item);
+    const fit = roundDownToIncrement(raw, item, exercise.implementCount);
     if (!fit.feasible) {
+      if (fit.reason === 'pair_unavailable') {
+        throw new Missing('equipment_unavailable', `${exercise.name} needs two of the same weight, and the athlete has one of each. Choose a movement with one ${item.equipment}.`);
+      }
       throw new Missing('below_minimum', `The evidence supports less than the lightest load the athlete’s ${item.equipment} can make. Use a lighter implement or another movement.`);
     }
     const value = convertWeight(fit.load.value, fit.load.unit, raw.unit);

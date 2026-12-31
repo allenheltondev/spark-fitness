@@ -6,6 +6,7 @@ import {
   convertLength,
   convertWeight,
   correctMetric,
+  EquipmentItemSchema,
   feasibleLoads,
   fixtures,
   latestBodyWeight,
@@ -82,6 +83,14 @@ describe('increments', () => {
   it('says why no load is feasible', () => {
     expect(roundDownToIncrement({ value: 40, unit: 'lb' }, barbell)).toEqual({ feasible: false, reason: 'below_minimum' });
     expect(roundDownToIncrement({ value: 4, unit: 'kg' }, dumbbells)).toEqual({ feasible: false, reason: 'below_minimum' });
+    const bells: EquipmentItem = { equipment: 'kettlebell', loading: { type: 'fixed', unit: 'lb', loads: [15, 30, 55], singles: [55] } };
+    expect(roundDownToIncrement({ value: 60, unit: 'lb' }, bells)).toMatchObject({ load: { value: 55 } });
+    expect(roundDownToIncrement({ value: 60, unit: 'lb' }, bells, 2)).toMatchObject({ load: { value: 30 } });
+    const odd: EquipmentItem = { equipment: 'kettlebell', loading: { type: 'fixed', unit: 'lb', loads: [55], singles: [55] } };
+    expect(roundDownToIncrement({ value: 60, unit: 'lb' }, odd, 2)).toEqual({ feasible: false, reason: 'pair_unavailable' });
+    expect(EquipmentItemSchema.safeParse({ ...odd, loading: { ...odd.loading, singles: [40] } }).success).toBe(false);
+    const heights = { unit: 'in', values: [12, 18] };
+    expect([EquipmentItemSchema.safeParse({ equipment: 'box', heights }).success, EquipmentItemSchema.safeParse({ equipment: 'bench', heights }).success]).toEqual([true, false]);
     expect(roundDownToIncrement({ value: 100, unit: 'lb' }, undefined)).toEqual({ feasible: false, reason: 'equipment_unavailable' });
     expect(roundDownToIncrement({ value: 100, unit: 'lb' }, { equipment: 'sled' })).toEqual({ feasible: false, reason: 'loading_unknown' });
   });

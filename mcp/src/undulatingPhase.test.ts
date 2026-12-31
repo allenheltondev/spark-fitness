@@ -19,10 +19,12 @@ const PROFILE = {
   equipment: [
     { equipment: 'barbell', loading: { type: 'plates', unit: 'lb', bar: 45, plates: [45, 25, 10, 5, 2.5].map((weight) => ({ weight, pairs: weight === 45 ? 3 : 1 })) } },
     { equipment: 'dumbbells', loading: { type: 'steps', unit: 'lb', min: 5, max: 50, step: 5 } },
-    { equipment: 'kettlebell', loading: { type: 'fixed', unit: 'lb', loads: [25, 35] } },
+    { equipment: 'kettlebell', loading: { type: 'fixed', unit: 'lb', loads: [25, 35, 60], singles: [60] } },
+    { equipment: 'box', heights: { unit: 'in', values: [12, 18] } },
+    { equipment: 'tire', note: 'Synthetic: outdoors, warm weather only' },
     // The athlete has not said how heavy it is.
     { equipment: 'medicine-ball' },
-    ...['rack', 'bench', 'pull-up-bar', 'box', 'battle-ropes', 'bike', 'resistance-band', 'tire'].map((equipment) => ({ equipment })),
+    ...['rack', 'bench', 'pull-up-bar', 'battle-ropes', 'bike', 'resistance-band'].map((equipment) => ({ equipment })),
   ],
   availability: { sessionMinutes: 60, days: ['mon', 'tue', 'wed', 'thu', 'fri'].map((day) => ({ day, from: '06:00', to: '07:00' })) },
   goals: 'Synthetic: more explosive, keep strength.',

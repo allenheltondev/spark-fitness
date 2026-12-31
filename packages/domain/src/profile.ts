@@ -38,6 +38,8 @@ const FixedLoadingSchema = z.strictObject({
   type: z.literal('fixed'),
   unit: WeightUnitSchema,
   loads: z.array(implementWeight).min(1).max(60),
+  /** Those of `loads` the athlete has only one of, so they cannot be held in both hands. */
+  singles: z.array(implementWeight).max(60).optional(),
 });
 
 /**
@@ -47,6 +49,12 @@ const FixedLoadingSchema = z.strictObject({
 export const LoadingSchema = z
   .discriminatedUnion('type', [StepLoadingSchema, PlateLoadingSchema, FixedLoadingSchema])
   .superRefine((loading, ctx) => {
+    if (loading.type === 'fixed') {
+      loading.singles?.forEach((single, i) => {
+        if (loading.loads.includes(single)) return;
+        ctx.addIssue(customIssue('unknown_single', `${single} is not one of the weights`, 'List it with the weights too', ['singles', i]));
+      });
+    }
     if (loading.type !== 'steps') return;
     if (loading.max < loading.min) {
       ctx.addIssue(customIssue('load_range', 'The heaviest load is below the lightest', 'Raise the maximum', ['max']));
@@ -56,11 +64,22 @@ export const LoadingSchema = z
   });
 export type Loading = z.infer<typeof LoadingSchema>;
 
-export const EquipmentItemSchema = z.strictObject({
-  equipment: EquipmentSchema,
-  /** Omit when the implement has no weights to choose, or they are unknown. */
-  loading: LoadingSchema.optional(),
-});
+export const EquipmentItemSchema = z
+  .strictObject({
+    equipment: EquipmentSchema,
+    /** Omit when the implement has no weights to choose, or they are unknown. */
+    loading: LoadingSchema.optional(),
+    heights: z
+      .strictObject({ unit: LengthUnitSchema, values: z.array(z.number().gt(0).max(300)).min(1).max(20) })
+      .optional()
+      .describe('For a box only'),
+    note: z.string().min(1).max(200).optional().describe('When or where it can be used, such as outdoors in warm weather only'),
+  })
+  .superRefine(({ equipment, heights }, ctx) => {
+    if (heights && equipment !== 'box') {
+      ctx.addIssue(customIssue('heights_not_supported', `Heights do not apply to ${equipment}`, 'Remove them', ['heights']));
+    }
+  });
 export type EquipmentItem = z.infer<typeof EquipmentItemSchema>;
 
 /** Equipment that comes in weights, so a target must match one that exists. */
@@ -151,9 +170,12 @@ export type SensitiveProfileField = (typeof SENSITIVE_PROFILE_FIELDS)[number];
 export const lengthUnitOf = (profile: Pick<AthleteProfile, 'preferredUnit' | 'preferredLengthUnit'>): LengthUnit =>
   profile.preferredLengthUnit ?? (profile.preferredUnit === 'kg' ? 'cm' : 'in');
 
-/** Every load the implement can make, ascending, in `loading.unit`. */
-export function feasibleLoads(loading: Loading): number[] {
-  if (loading.type === 'fixed') return sorted(new Set(loading.loads.map(milli)));
+/** Every load the implement can make, ascending, in `loading.unit`. With `implementCount` 2, only what comes in a pair. */
+export function feasibleLoads(loading: Loading, implementCount = 1): number[] {
+  if (loading.type === 'fixed') {
+    const { loads, singles = [] } = loading;
+    return sorted(new Set(loads.filter((load) => implementCount < 2 || !singles.includes(load)).map(milli)));
+  }
   if (loading.type === 'steps') {
     const [min, max, step] = [milli(loading.min), milli(loading.max), milli(loading.step)];
     return Array.from({ length: Math.floor((max - min) / step) + 1 }, (_, i) => (min + i * step) / 1000);
@@ -177,18 +199,20 @@ const sorted = (values: Set<number>) => [...values].sort((a, b) => a - b).map((v
 export type LoadFit =
   /** In the implement's own unit, since that is what gets picked up. */
   | { feasible: true; load: Weight }
-  | { feasible: false; reason: 'equipment_unavailable' | 'loading_unknown' | 'below_minimum' };
+  | { feasible: false; reason: 'equipment_unavailable' | 'loading_unknown' | 'pair_unavailable' | 'below_minimum' };
 
 /** Absorbs conversion noise, so that an exact match in another unit is not rounded a step down. */
 const EPSILON = 1e-6;
 
 /** The heaviest load the implement can make that does not exceed `load`. Never rounds up. */
-export function roundDownToIncrement(load: Weight, item: EquipmentItem | undefined): LoadFit {
+export function roundDownToIncrement(load: Weight, item: EquipmentItem | undefined, implementCount = 1): LoadFit {
   if (!item) return { feasible: false, reason: 'equipment_unavailable' };
   const { loading } = item;
   if (!loading) return { feasible: false, reason: 'loading_unknown' };
   const limit = convertWeight(load.value, load.unit, loading.unit) + EPSILON;
-  const value = feasibleLoads(loading).findLast((candidate) => candidate <= limit);
+  const loads = feasibleLoads(loading, implementCount);
+  if (loads.length === 0) return { feasible: false, reason: 'pair_unavailable' };
+  const value = loads.findLast((candidate) => candidate <= limit);
   return value === undefined
     ? { feasible: false, reason: 'below_minimum' }
     : { feasible: true, load: { value, unit: loading.unit } };

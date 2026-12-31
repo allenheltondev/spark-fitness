@@ -446,6 +446,21 @@ describe('evaluateWorkoutTargets', () => {
     expect(check(plan([{ load: lb(132.3) }]), [six], { equipment: [PLATES_KG, ...GYM.slice(1)] })).toEqual([]);
   });
 
+  it('lets a weight the athlete has one of go to one hand only', () => {
+    const bells = (loads: number[]): EquipmentItem => ({ equipment: 'kettlebell', loading: { type: 'fixed', unit: 'lb', loads, singles: [55] } });
+    const carry = (exercise: string, loads = [30, 55]) => {
+      const set: SetTarget = { id: 's', exercise, load: { value: 55, unit: 'lb', basis: 'per-hand' }, distance: { value: 40, unit: 'yd' }, restSeconds: 60, energy: 'determined' };
+      const workout: Workout = {
+        schemaVersion: 1, id: 'w', name: 'Synthetic', equipment: ['kettlebell'],
+        blocks: [{ id: 'b', type: 'solo', rounds: 1, movements: [{ id: 'm', exercise, sets: [set] }] }],
+      };
+      return check(workout, [six], { equipment: [bells(loads)] }).filter(({ severity }) => severity === 'error');
+    };
+    expect(carry('carry.suitcase.kettlebell')).toEqual([]);
+    expect(carry('carry.farmer.kettlebell')).toMatchObject([{ code: 'load_not_feasible', suggestedLoad: { value: 30, basis: 'per-hand' } }]);
+    expect(carry('carry.farmer.kettlebell', [55])).toMatchObject([{ code: 'load_not_feasible', remediation: 'Choose a movement that uses one' }]);
+  });
+
   it('names missing equipment and unknown increments once per movement', () => {
     const workout = plan([{ load: lb(100) }, { load: lb(100) }]);
     expect(brief(check(workout, [six], { equipment: GYM.slice(1) }))).toEqual([`error equipment_unavailable ${M}.exercise`]);

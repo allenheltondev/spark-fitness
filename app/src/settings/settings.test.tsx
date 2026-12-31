@@ -62,6 +62,25 @@ const type = (scope: ReturnType<typeof card>, label: string, value: string) =>
 const press = (scope: ReturnType<typeof card>, name: string) => fireEvent.click(scope.getByRole('button', { name }));
 
 describe('profile forms', () => {
+  it('shows and keeps single weights, box heights and notes', async () => {
+    const equipment: AthleteProfile['equipment'] = [
+      { equipment: 'kettlebell', loading: { type: 'fixed', unit: 'lb', loads: [15, 30, 55], singles: [55] } },
+      { equipment: 'box', heights: { unit: 'in', values: [12, 18] } },
+      { equipment: 'tire', note: 'Synthetic: warm weather only' },
+    ];
+    api.getProfile.mockResolvedValue({ ...profile, equipment });
+    await open();
+    const section = card('Equipment and increments');
+    press(section, 'Save equipment');
+    expect(await section.findByText('Saved')).toBeInTheDocument();
+    expect(api.putProfile.mock.calls[0]![0].payload.equipment).toEqual(equipment);
+
+    type(section, 'Weights you have only one of', '40');
+    press(section, 'Save equipment');
+    expect(section.getByLabelText('Weights you have only one of')).toHaveAttribute('aria-invalid', 'true');
+    expect(api.putProfile).toHaveBeenCalledTimes(1);
+  });
+
   it('saves one section on top of the latest revision, keeping the rest', async () => {
     await open();
     const equipment = card('Equipment and increments');

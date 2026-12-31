@@ -125,7 +125,7 @@ class WorkoutCheck {
 
     movement.sets.forEach((target, s) => {
       const at = [...path, 'sets', s];
-      if (target.load && item?.loading) this.checkIncrement(target.load, item, item.loading, [...at, 'load']);
+      if (target.load && item?.loading) this.checkIncrement(target.load, item, item.loading, exercise.implementCount, [...at, 'load']);
       if (setRole(target) !== 'work') return;
       this.checkEffort(target, at);
       if (exercise.loadBasis === 'none') return;
@@ -141,20 +141,24 @@ class WorkoutCheck {
     this.checkRest(movement, work, path);
   }
 
-  private checkIncrement(load: Load, item: EquipmentItem, loading: NonNullable<EquipmentItem['loading']>, path: PropertyKey[]) {
+  private checkIncrement(load: Load, item: EquipmentItem, loading: NonNullable<EquipmentItem['loading']>, count: number | undefined, path: PropertyKey[]) {
     const inUnit = (value: number) => {
       const converted = convertWeight(value, loading.unit, load.unit);
       return loading.unit === load.unit ? converted : roundForDisplay(converted);
     };
-    const nearest = roundDownToIncrement({ value: load.value + DISPLAY_ERROR, unit: load.unit }, item);
+    const nearest = roundDownToIncrement({ value: load.value + DISPLAY_ERROR, unit: load.unit }, item, count);
     if (nearest.feasible && Math.abs(convertWeight(nearest.load.value, loading.unit, load.unit) - load.value) <= DISPLAY_ERROR) return;
-    const below = roundDownToIncrement(load, item);
-    if (below.feasible) {
-      const suggested = { ...load, value: inUnit(below.load.value) };
-      this.add(path, 'error', 'load_not_feasible', `The athlete’s ${item.equipment} cannot make ${formatLoad(load)}`, `Use ${formatLoad(suggested)}, the nearest load below`, suggested);
+    const below = roundDownToIncrement(load, item, count);
+    if (!below.feasible && below.reason === 'pair_unavailable') {
+      this.add(path, 'error', 'load_not_feasible', `This needs two of the same ${item.equipment}, and the athlete has one of each`, 'Choose a movement that uses one');
       return;
     }
-    const lightest = feasibleLoads(loading)[0];
+    if (below.feasible) {
+      const suggested = { ...load, value: inUnit(below.load.value) };
+      this.add(path, 'error', 'load_not_feasible', `The athlete’s ${item.equipment} cannot make ${formatLoad(load)}${count === 2 && loading.type === 'fixed' && loading.singles?.length ? ' with two' : ''}`, `Use ${formatLoad(suggested)}, the nearest load below`, suggested);
+      return;
+    }
+    const lightest = feasibleLoads(loading, count)[0];
     const remediation = lightest === undefined ? 'Use another movement' : `The lightest is ${formatLoad({ ...load, value: inUnit(lightest) })}. Use that only if it suits the athlete, or choose another movement`;
     this.add(path, 'error', 'load_below_minimum', `The athlete’s ${item.equipment} cannot go as light as ${formatLoad(load)}`, remediation);
   }
