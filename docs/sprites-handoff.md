@@ -1,6 +1,6 @@
 # Sprite art handoff
 
-Eleven clips use illustrated, indexed PNGs. The remaining ten use vector placeholders. Only clips listed in `ART` are regenerated. The committed illustrated sheets are the source artwork.
+All 21 clips use illustrated, indexed PNGs. The committed sheets are the source artwork.
 
 ## Character
 
@@ -21,7 +21,7 @@ It must read on midnight navy (about `#11153a`). Flat fills and rounded strokes.
 
 ## Canvas and atlas
 
-- Frame: **242 × 264 px**, transparent. A whole multiple (484 × 528) also works if `atlas.frameWidth/Height` are updated.
+- Frame: **242 × 264 px**, transparent. The compact size (165 × 180) or a whole multiple (484 × 528) also works if `atlas.frameWidth/Height` are updated.
 - Atlas: 4 columns, frames left to right then top to bottom, no padding or margin. Rows = ceil(frames / 4). Unused cells stay transparent.
 - Anchor: bottom centre of the frame (`{ x: 0.5, y: 1 }`), at horizontal pixel 121.
 - Ground line: every frame, airborne ones included, has a ground shadow (centre y 253, half-height 7) whose lowest pixel is at **y ≈ 261** (±2). This keeps clips from jumping.
@@ -68,8 +68,7 @@ States, weights, cooldowns, interruptibility and fallbacks live in `DEFAULT_MANI
 
 1. Save the atlas as `app/public/sprites/<clip-id>.png`.
 2. If frame count, fps or frame size differ, edit that clip's entry in `clips.ts` (`durationMs` is derived).
-3. Delete the clip's entry from `ART` in `packages/animations/src/art/frames.tsx`, so `node scripts/sprites/build.mjs` no longer overwrites it.
-4. Validate:
+3. Validate:
 
 ```sh
 npm test -w @spark/animations

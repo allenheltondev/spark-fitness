@@ -11,10 +11,10 @@ export interface SparkPoseProps {
 
 /** The one silhouette every energy shares. */
 export const STAR =
-  'M10 84 C50 76 92 54 156 8 C142 42 146 66 192 86 C150 102 122 132 100 176 C82 128 54 102 10 84 Z';
+  'M7 81 C76 78 91 12 168 7 C124 31 131 75 194 99 C149 99 111 139 76 175 C91 127 55 92 7 81 Z';
 export const INK = '#1a0f2e';
-export const ORANGE = '#ff7a1a';
-export const DEEP = '#d9480f';
+export const ORANGE = '#ff6908';
+export const DEEP = '#a82d0b';
 export const MINT = '#6ff2b4';
 export const IVORY = '#fff6e0';
 export const GLOW = '#ffd93d';
@@ -26,8 +26,8 @@ const about = (scale: number) => `translate(102 90) scale(${scale}) translate(-1
 export function Limb({ d }: { d: string }) {
   return (
     <>
-      <path d={d} fill="none" stroke={DEEP} strokeWidth="13" strokeLinecap="round" />
-      <path d={d} fill="none" stroke={ORANGE} strokeWidth="8" strokeLinecap="round" />
+      <path d={d} fill="none" stroke={INK} strokeWidth="12" strokeLinecap="round" />
+      <path d={d} fill="none" stroke={ORANGE} strokeWidth="9" strokeLinecap="round" />
     </>
   );
 }
@@ -35,8 +35,10 @@ export function Limb({ d }: { d: string }) {
 export function Fist({ x, y, turn = 0 }: { x: number; y: number; turn?: number }) {
   return (
     <g transform={`translate(${x} ${y}) rotate(${turn})`}>
-      <rect x="-13" y="-12" width="26" height="24" rx="11" fill={ORANGE} stroke={DEEP} strokeWidth="3" />
-      <path d="M-6 -10 v8 M1 -11 v8 M8 -9 v7" stroke={DEEP} strokeWidth="2.5" strokeLinecap="round" />
+      <path d="M-14 2 C-16 -14 3 -18 11 -9 Q16 -4 13 3 Q13 14 0 13 Q-12 13 -14 2Z" fill={ORANGE} stroke={INK} strokeWidth="2" />
+      <path d="M-13 0 Q-5 14 12 4 Q9 14 -2 12 Q-12 10 -13 0" fill={DEEP} />
+      <path d="M-4 -12 Q-7 -8 -6 -4 M3 -12 Q0 -9 1 -4 M13 -2 Q6 -6 6 0 Q6 4 11 4" fill="none" stroke={DEEP} strokeWidth="2" strokeLinecap="round" />
+      <path d="M-12 -2 Q-11 -9 -5 -10Z" fill={IVORY} />
     </g>
   );
 }
@@ -44,8 +46,9 @@ export function Fist({ x, y, turn = 0 }: { x: number; y: number; turn?: number }
 export function Foot({ x, y, turn = 0 }: { x: number; y: number; turn?: number }) {
   return (
     <g transform={`translate(${x} ${y}) rotate(${turn})`}>
-      <ellipse rx="18" ry="11" fill={ORANGE} stroke={DEEP} strokeWidth="3" />
-      <path d="M-11 4 Q0 10 11 4" fill="none" stroke={IVORY} strokeWidth="2.5" strokeLinecap="round" />
+      <path d="M-18 8 C-20 -18 17 -19 18 6 Q18 11 13 11 H-14 Q-18 11 -18 8Z" fill={ORANGE} stroke={INK} strokeWidth="2" />
+      <path d="M-17 7 Q5 11 11 -6 Q18 0 16 9 H-16Z" fill={DEEP} />
+      <path d="M-15 4 Q-13 -8 -1 -9 Q-10 -5 -15 4" fill={IVORY} />
     </g>
   );
 }
@@ -77,13 +80,13 @@ export function Body({ energy, clip, glow = 1 }: { energy: Energy; clip: string;
   const gold = energy === 'determined';
   return (
     <g>
-      <path d={STAR} fill={ORANGE} stroke={DEEP} strokeWidth="5" strokeLinejoin="round" />
+      <path d={STAR} fill={ORANGE} stroke={INK} strokeWidth="2" />
       <path
         d={STAR}
-        transform={about(cracked ? 0.9 : 0.86)}
+        transform={about(cracked ? 0.9 : 0.88)}
         fill={cracked ? '#33202f' : gold ? '#ffbe0b' : GLOW}
       />
-      {gold && <path d={STAR} transform={about(0.62)} fill="#ffd93d" />}
+      {gold && <path d="M48 82 C88 63 97 34 139 21 Q104 52 141 86 Q111 87 87 135 Q84 97 48 82" fill={GLOW} />}
       {energy === 'ember' && <path d={STAR} transform={about(0.66)} fill="#2e1a2c" />}
       {cracked ? (
         <g clipPath={`url(#${clip})`} fill="none" strokeLinecap="round" strokeLinejoin="round">
@@ -100,14 +103,11 @@ export function Body({ energy, clip, glow = 1 }: { energy: Energy; clip: string;
           ))}
         </g>
       ) : (
-        <path
-          d="M36 80 C66 72 100 56 134 30"
-          fill="none"
-          stroke={IVORY}
-          strokeWidth="6"
-          strokeLinecap="round"
-          opacity="0.75"
-        />
+        <g fill={IVORY}>
+          <path d="M62 72 C83 63 107 25 144 16 C112 32 91 67 62 72" />
+          <path d="M47 77 Q55 73 60 74 Q55 78 47 77" />
+          <path d="M84 149 Q91 135 87 122 Q94 136 84 149" />
+        </g>
       )}
       {cracked && <ellipse cx="102" cy="90" rx="34" ry="28" fill="#33202f" />}
     </g>
@@ -167,8 +167,8 @@ export function Features({ energy, eyes, mouth, blush = true }: FaceProps) {
     happy: <path d="M78 87 Q87 74 96 87 M108 87 Q117 74 126 87" {...stroke} />,
     fierce: (
       <>
-        <path d="M80 80 L97 87 Q94 95 86 93 Q80 90 80 80 Z M124 80 L107 87 Q110 95 118 93 Q124 90 124 80 Z" fill={line} />
-        <path d="M76 70 L98 81 M128 70 L106 81" {...stroke} strokeWidth="6" />
+        <path d="M80 75 Q94 79 91 91 C87 99 77 93 80 75 M123 75 Q109 79 112 91 C116 99 126 93 123 75" fill={line} />
+        <path d="M71 67 Q86 77 99 80 M133 67 Q118 77 105 80" {...stroke} strokeWidth="5" />
       </>
     ),
     sleepy: <path d="M79 85 Q87 91 95 85 M109 85 Q117 91 125 85" {...stroke} />,
@@ -198,8 +198,8 @@ export function Features({ energy, eyes, mouth, blush = true }: FaceProps) {
     ),
     grit: (
       <>
-        <rect x="87" y="100" width="30" height="13" rx="5" fill={IVORY} stroke={INK} strokeWidth="3" />
-        <path d="M87 106.5 H117 M97 100 V113 M107 100 V113" stroke={INK} strokeWidth="1.8" />
+        <path d="M85 113 Q87 99 103 99 Q118 99 119 113 Q102 109 85 113Z" fill={IVORY} stroke={INK} strokeWidth="3" />
+        <path d="M96 100 V111 M107 100 V111" stroke={INK} strokeWidth="1.8" />
       </>
     ),
     o: <ellipse cx="102" cy="105" rx="5" ry="6" fill={line} />,
@@ -267,7 +267,9 @@ export function Barbell({ y }: { y: number }) {
       <rect x="14" y={y - 3.5} width="172" height="7" rx="3.5" fill="#c9c6e8" />
       {[14, 186].map((x) => (
         <g key={x}>
-          <rect x={x - 10} y={y - 27} width="20" height="54" rx="7" fill="#453a5e" stroke="#8a7fae" strokeWidth="3" />
+          <ellipse cx={x < 100 ? x - 7 : x + 7} cy={y} rx="11" ry="23" fill="#30233d" stroke="#987b95" strokeWidth="2" />
+          <rect x={x - 10} y={y - 27} width="20" height="54" rx="10" fill="#35253c" stroke="#987b95" strokeWidth="2" />
+          <path transform={`translate(${x} ${y})`} d="M-9 -8 Q-10 -27 0 -26 Q9 -26 9 -15Z" fill="#b28fa4" />
           <rect x={x < 100 ? x + 10 : x - 17} y={y - 10} width="7" height="20" rx="3" fill={MINT} />
         </g>
       ))}
@@ -279,7 +281,8 @@ export function Kettlebell() {
   return (
     <g>
       <path d="M82 158 Q82 132 102 132 Q122 132 122 158" fill="none" stroke="#8a7fae" strokeWidth="9" />
-      <circle cx="102" cy="170" r="25" fill="#453a5e" stroke="#8a7fae" strokeWidth="3" />
+      <circle cx="102" cy="170" r="25" fill="#392b47" stroke="#987b95" strokeWidth="2" />
+      <path d="M81 169 Q84 145 107 149 Q90 153 81 169" fill={IVORY} />
       <path d="M106 156 L94 173 H102 L98 186 L112 167 H103 Z" fill={MINT} />
     </g>
   );
@@ -290,7 +293,7 @@ export function Dumbbell({ x, y, turn = 0 }: { x: number; y: number; turn?: numb
     <g transform={`translate(${x} ${y}) rotate(${turn})`}>
       <rect x="-22" y="-3.5" width="44" height="7" rx="3.5" fill="#c9c6e8" />
       {[-23, 23].map((dx) => (
-        <rect key={dx} x={dx - 7} y="-17" width="14" height="34" rx="5" fill="#453a5e" stroke="#8a7fae" strokeWidth="3" />
+        <rect key={dx} x={dx - 7} y="-17" width="14" height="34" rx="5" fill="#392b47" stroke="#987b95" strokeWidth="2" />
       ))}
     </g>
   );
@@ -460,7 +463,7 @@ export function SparkPose({ energy, emotion, prop = 'none' }: SparkPoseProps) {
         <path d={STAR} transform={about(0.9)} />
       </clipPath>
       {(energy === 'determined' || energy === 'ember' || energy === 'ignition') && (
-        <ellipse cx="102" cy="192" rx="76" ry="6" fill="#000" opacity="0.35" />
+        <ellipse cx="102" cy="192" rx="76" ry="6" fill="#513952" />
       )}
       {behind}
       <g transform={lean ? `rotate(${lean} 102 100)` : undefined}>

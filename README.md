@@ -23,7 +23,7 @@ npm run dev -w @spark/api -- --seed   # local API, in-memory store, synthetic to
 npm run dev:all -w @spark/mcp -- --seed   # the same API plus the MCP server. Prints a key
 ~~~
 
-Run one workspace with `-w`, for example `npm test -w @spark/domain`. Set `E2E_PORT` if 5173 is taken. Specs write synthetic phone evidence to `docs/evidence/`. The character playground at `/playground` exists only in dev builds. The playground includes illustrated and placeholder clips. See [docs/sprites-handoff.md](docs/sprites-handoff.md).
+Run one workspace with `-w`, for example `npm test -w @spark/domain`. Set `E2E_PORT` if 5173 is taken. Specs write synthetic phone evidence to `docs/evidence/`. The character playground at `/playground` exists only in dev builds. The playground includes all 21 illustrated clips. See [docs/sprites-handoff.md](docs/sprites-handoff.md).
 
 The service worker exists only in production builds. [app/src/offline](app/src/offline/README.md) explains what works offline and how changes reconcile. For lost answers, conflicts and leaked keys, see [Recover](docs/acceptance.md#recover).
 
