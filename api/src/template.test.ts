@@ -189,6 +189,19 @@ describe('template.yaml', () => {
       return (runInNewContext(`${FunctionCode}; handler({ request: { uri: ${JSON.stringify(uri)} } })`) as { uri: string }).uri;
     };
 
+    it('keeps cookies away from the API, which refuses requests with over 10 KB of headers', () => {
+      const { FunctionCode } = properties<{ FunctionCode: string }>('ApiPrefixFunction');
+      const authorization = { value: 'Bearer synthetic' };
+      const request = {
+        uri: '/api/profile',
+        headers: { authorization },
+        cookies: { spark_auth: { value: 'synthetic' }, rsc_auth: { value: 'synthetic' } },
+      };
+      const forwarded: unknown = runInNewContext(`${FunctionCode}; handler({ request })`, { request });
+      expect(forwarded).toMatchObject({ uri: '/profile', headers: { authorization } });
+      expect(forwarded).toHaveProperty('cookies', {});
+    });
+
     it('signs its bucket requests and serves only HTTPS', () => {
       expect(config.Origins.map(({ Id }) => Id)).toEqual(['app', 'api']);
       expect(config.Origins[0]).toMatchObject({ Id: 'app', OriginAccessControlId: { Ref: 'AppAccessControl' } });
