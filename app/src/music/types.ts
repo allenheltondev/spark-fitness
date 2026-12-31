@@ -22,6 +22,8 @@ export type Command = 'play' | 'pause' | 'next';
 
 export interface Playback {
   playing: boolean;
+  /** Until this song is over. Only for asking again in time, never for anything on screen. */
+  endsInMs?: number;
   /** ID of the playlist it plays from, if it is one. */
   playlist: string | null;
   /** Null while something other than a song plays, such as an ad or a podcast. */

@@ -216,7 +216,7 @@ test('a playlist for how the workout opens starts from Today with one tap', asyn
   expect((await music(page)).commands).toEqual([]);
 
   await goTo(page, 'Today');
-  const play = button(page, 'Play Easy playlist');
+  const play = button(page, 'Play Slow Lantern Drift');
   await expect(play).toBeEnabled();
   expect((await play.boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await shot(page, 'today-play');
@@ -228,7 +228,7 @@ test('a playlist for how the workout opens starts from Today with one tap', asyn
 
   await simulate(page, 'no-device');
   await advance(page, 15);
-  await expect(page.getByRole('link', { name: 'Open Easy playlist in Spotify' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open Slow Lantern Drift in Spotify' })).toBeVisible();
   await shot(page, 'today-no-device');
 
   // Larger text, by keyboard.
@@ -256,17 +256,19 @@ test('rest offers the playlist for the next effort, and only a tap changes music
     await card(page).getByRole('combobox', { name: new RegExp(`^${mood}`) }).selectOption(name);
   }
   await startWorkout(page);
-  const offers = page.locator('.train').getByRole('button', { name: /playlist$/ });
+  const offers = page.locator('.train').getByRole('button', { name: /^Switch to/ });
   await expect(offers).toHaveCount(0);
 
   // After the warm-up set come the heavy ones.
   await button(page, 'Nailed it').tap();
-  const allOut = button(page, 'Switch to All out playlist');
-  await expect(allOut).toBeInViewport();
+  const allOut = button(page, 'Switch to Loudest Imaginary Garage');
+  await expect(allOut).toBeVisible();
+  await expect(player(page).getByText('All out sets next')).toBeVisible();
+  await allOut.scrollIntoViewIfNeeded();
   expect((await allOut.boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await shot(page, 'rest-switch');
   await allOut.tap();
-  await expect(page.getByText('All out playlist is on.')).toBeFocused();
+  await expect(page.getByText('Switched to Loudest Imaginary Garage.')).toBeFocused();
   await shot(page, 'rest-switched');
   expect((await music(page)).commands).toEqual(['play inventedLoud']);
   await button(page, 'Skip rest').tap();
@@ -282,7 +284,7 @@ test('rest offers the playlist for the next effort, and only a tap changes music
       await button(page, 'Skip rest').tap();
     }
   }
-  const working = button(page, 'Switch to Working playlist');
+  const working = button(page, 'Switch to Steady Cardboard Hours');
   await expect(working).toBeVisible();
   await page.addStyleTag({ content: 'html { font-size: 200%; }' });
   await working.scrollIntoViewIfNeeded();
@@ -492,7 +494,7 @@ test('a reload mid-workout keeps music and playlists, and signing out deletes th
   expect(await stored(page)).not.toMatch(/invented|spotify/i);
 
   await goTo(page, 'Today');
-  await button(page, 'Play Easy playlist').tap();
+  await button(page, 'Play Invented Wire Warm-up').tap();
   await expect.poll(() => spotify.asked.at(-1)).toBe('PUT /v1/me/player/play spotify:playlist:inventedWire');
   await button(page, 'Start workout').tap();
   await expect(h1(page, 'Back squat')).toBeVisible();

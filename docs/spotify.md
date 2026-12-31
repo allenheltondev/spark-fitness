@@ -31,14 +31,14 @@ Code: `app/src/music`. Evidence: [`evidence/issue-17`](evidence/issue-17), with 
 - It is remote control. The Web Playback SDK is not used, so nothing is loaded from Spotify except cover art.
 - `MusicPort` is the one door to Spotify. `spotify.ts` implements it with PKCE. `simulated.ts` is an invented player for tests and the playground.
 - **Workout playlists.** In Settings the athlete picks one of their playlists for each mood: Easy, Working and All out. Today offers the one the workout opens with. One tap plays it on the active device. Without a device, without Premium or while Spotify is failing, the same place is a link that opens the playlist in Spotify.
-- **Changing effort.** A rest before a set with another mood than the last one offers that mood's playlist, once. One tap switches to it. Ignored, the music plays on. Without rest between the two sets there is no offer. It is also absent when that playlist is already playing, when none was chosen, and when no device takes commands.
+- **Changing effort.** A rest before a set with another mood than the last one offers that mood's playlist, once, as a quiet row inside the player with the reason and the playlist's name. One tap switches to it. Ignored, the music plays on. Without rest between the two sets there is no offer. It is also absent when that playlist is already playing, when none was chosen, and when no device takes commands.
 - The mood comes from the energy the coach programmed (`app/src/workout/musicMood.ts`), never from how a set went. A warm-up set is Easy. Every other set takes the hardest energy among its block's working sets: `chill` is Easy, `excited` and `determined` are Working, `ember` and `ignition` are All out. So a block changes music at most once after its warm-up.
 - **Staying connected.** The refresh token and the chosen playlist IDs are kept in the IndexedDB database `spark-music`, encrypted with AES-GCM under a key that scripts cannot export (`vault.ts`). The record opens only for the athlete who saved it. Access tokens, names, covers and what played stay in memory. This protects a copied file, not a phone someone else has unlocked or a script running in Spark's own origin.
 - That database is deleted on disconnect, sign-out, a session that ended, an athlete change, a revoked or expired refresh token, and by the next launch of a build without a client ID. Where nothing can be stored, a connection lasts as long as the page.
 - Tabs take turns to renew and use the newest token, because a rotated one stops working. A disconnect in one tab ends the others at their next renewal, within the hour.
 - `sessionStorage` holds the verifier, `state` and the Spark subject during consent only. The subject stops one athlete from finishing another's connection.
 - Spotify's consent screen always asks which account to use, so a shared phone does not silently reuse someone else's.
-- Reads happen at most every 15 seconds, only with a player on screen or a playlist offered on Today. The playlist list is read when Music settings open, in at most four requests. They back off after failures.
+- Reads happen every 15 seconds, and once just after the current song should end, only with a player on screen or a playlist offered on Today. The playlist list is read when Music settings open, and once per connection when an offer needs a name, in at most four requests each. Without an answer the offer says "Your All out playlist". They back off after failures.
 - Sign-out, an athlete change, a revoked session and disconnect all drop the connection.
 - Training does not import the module. The app loads it beside itself, so a failure removes the player and nothing else. A test enforces the import rule.
 - Podcasts and ads show no controls. Spotify asks for seeking on podcasts.
@@ -145,6 +145,7 @@ These come from background knowledge. Check them before relying on them.
 - No swipe, shake, voice, heart rate or other input.
 - Workout start, sets, rest, timers, energy states, records and ghost races never start, stop, change, queue or time music.
 - The playback module takes one thing from training, the mood of the coming work, and only to decide which playlist to offer. Workout code does not import it.
+- Track position is used for one thing, to ask again when a song should be over.
 - No visual follows track position, tempo or beat. Spark's motion is independent of music.
 - Spark plays no sound while the integration is enabled.
 - No automatic retry of a command. No replay of a command after reconnect or offline.
@@ -167,6 +168,7 @@ The Web Playback SDK would make the browser tab the player. It needs broader sco
 
 **Interface**
 
+- While training, music is a quiet strip without a card or outlines. It must never draw more attention than the set, the timer or their controls.
 - Controls sit above primary actions, per [design](design.md). 48 px targets, keyboard access, labels, large text.
 - Show art, track, artist, attribution and a link whenever playback is shown. Nothing overlaps the art.
 - A Spotify failure never blocks, delays or covers logging or timers.

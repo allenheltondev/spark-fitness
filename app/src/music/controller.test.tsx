@@ -70,6 +70,19 @@ describe('player', () => {
     expect(music.commands).toEqual(['pause', 'next']);
   });
 
+  it('shows the next song soon after the last one ends, not at the next poll', async () => {
+    const playback = (await (await show(), music.read()))!;
+    const read = vi.spyOn(music, 'read').mockResolvedValueOnce({ ...playback, endsInMs: 4_000 }).mockResolvedValue({ ...playback, track: INVENTED_TRACKS[1]! });
+    await pass(15);
+    expect(read).toHaveBeenCalledTimes(1);
+    await pass(5);
+    expect(read).toHaveBeenCalledTimes(1);
+    await pass(1);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('link')).toHaveTextContent(INVENTED_TRACKS[1]!.title);
+    expect(music.commands).toEqual([]);
+  });
+
   it('ignores more taps while one is on its way', async () => {
     await show();
     let done!: () => void;

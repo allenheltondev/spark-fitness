@@ -1,7 +1,7 @@
 import { ENERGY_LABELS, REST_PREVIEW_MS } from '@spark/animations';
 import { isPerformed, timerRemainingMs, type Timer } from '@spark/domain';
 import { Button } from '@spark/ui';
-import { MusicSlot, MusicSwitchSlot } from '../musicSlot';
+import { MusicSlot } from '../musicSlot';
 import { exerciseName } from '../workout/format';
 import { moodChange } from '../workout/musicMood';
 import { blockTitle } from '../workout/WorkoutPreview';
@@ -53,7 +53,6 @@ export function RestView({ training, step: next, block, now, heading, celebratio
           Skip rest
         </Button>
       </div>
-      {mood && <MusicSwitchSlot key={next.targetId} mood={mood} />}
       {result && isPerformed(result) && (
         <EffortChips
           legend={next.blockType === 'solo' ? 'How was that set?' : `How was ${exerciseName(result.exercise)}?`}
@@ -67,7 +66,7 @@ export function RestView({ training, step: next, block, now, heading, celebratio
         <UpNext next={next} block={block} />
       )}
       <LastSet state={state} onUndo={(targetId) => dispatch({ type: 'undo', targetId })} />
-      <MusicSlot />
+      <MusicSlot next={mood} />
     </>
   );
 }

@@ -6,7 +6,6 @@ import { MusicController } from './controller';
 import { createSimulatedMusic, INVENTED_TRACKS, type SimulatedMusic } from './simulated';
 import { MusicPlayer } from './MusicPlayer';
 import { StartMusic } from './StartMusic';
-import { SwitchMusic } from './SwitchMusic';
 import { MusicError } from './types';
 import { WorkoutPlaylists } from './WorkoutPlaylists';
 
@@ -89,7 +88,7 @@ describe('a playlist list that Spotify limits while the player watches', () => {
 });
 
 describe('before a workout', () => {
-  const play = () => screen.getByRole('button', { name: 'Play Easy playlist' });
+  const play = () => screen.getByRole('button', { name: 'Play Slow Lantern Drift' });
 
   it('starts the playlist for the mood on one tap, then shows what plays', async () => {
     controller.pick('easy', 'inventedDrift');
@@ -105,7 +104,7 @@ describe('before a workout', () => {
     controller.pick('easy', 'inventedDrift');
     music.simulate(scenario);
     await show(<StartMusic controller={controller} mood="easy" />);
-    expect(screen.getByRole('link', { name: 'Open Easy playlist in Spotify' })).toHaveAttribute('href', 'https://open.spotify.com/playlist/inventedDrift');
+    expect(screen.getByRole('link', { name: /^Open .* in Spotify$/ })).toHaveAttribute('href', 'https://open.spotify.com/playlist/inventedDrift');
     expect(screen.getByRole('status')).not.toBeEmptyDOMElement();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
@@ -116,7 +115,7 @@ describe('before a workout', () => {
     music.simulate('no-device');
     fireEvent.click(play());
     await pass(0);
-    expect(screen.getByRole('link', { name: 'Open Easy playlist in Spotify' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Slow Lantern Drift in Spotify' })).toBeInTheDocument();
   });
 
   it('works while music plays on a device that then refuses to resume', async () => {
@@ -147,24 +146,22 @@ describe('before a workout', () => {
 describe('when the effort changes', () => {
   /** As in a rest, where the player is on screen too. */
   const rest = () => (
-    <>
-      <SwitchMusic controller={controller} mood="all-out" />
-      <MusicPlayer controller={controller} />
-    </>
+    <MusicPlayer controller={controller} next="all-out" />
   );
-  const offer = () => screen.queryByRole('button', { name: /All out playlist$/ });
+  const offer = () => screen.queryByRole('button', { name: /^(Switch to|Play) (Loudest|Your)/ });
   beforeEach(() => controller.pick('all-out', 'inventedLoud'));
 
   it('switches on one tap, says so where the button was, and changes nothing before', async () => {
     await show(rest());
     await pass(60);
     expect(music.commands).toEqual([]);
-    expect(offer()).toHaveTextContent('Switch to All out playlist');
+    expect(offer()).toHaveAccessibleName('Switch to Loudest Imaginary Garage');
+    expect(screen.getByText('All out sets next')).toBeInTheDocument();
     fireEvent.click(offer()!);
     await pass(0);
     expect(music.commands).toEqual(['play inventedLoud']);
     expect(offer()).not.toBeInTheDocument();
-    expect(screen.getByText('All out playlist is on.')).toHaveFocus();
+    expect(screen.getByText('Switched to Loudest Imaginary Garage.')).toHaveFocus();
   });
 
   it('does not come back while Spotify still answers with the old playlist', async () => {
@@ -183,7 +180,7 @@ describe('when the effort changes', () => {
     expect(offer()).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Pause music' }));
     await pass(0);
-    expect(offer()).toHaveTextContent('Play All out playlist');
+    expect(offer()).toHaveAccessibleName('Play Loudest Imaginary Garage');
   });
 
   it.each(['no-device', 'restricted', 'premium', 'unavailable', 'limited'] as const)('leaves %s to the player', async (scenario) => {
@@ -208,5 +205,24 @@ describe('when the effort changes', () => {
     await pass(0);
     expect(offer()).toBeInTheDocument();
     expect(screen.getByText('Spotify does not allow that right now.')).toBeInTheDocument();
+  });
+
+  it('asks for names once, only when an offer needs one, and does without', async () => {
+    const list = vi.spyOn(music, 'playlists').mockRejectedValue(new MusicError('unavailable'));
+    const { unmount } = render(<MemoryRouter><MusicPlayer controller={controller} /></MemoryRouter>);
+    await pass(0);
+    expect(list).not.toHaveBeenCalled();
+    unmount();
+    await show(rest());
+    expect(offer()).toHaveAccessibleName('Switch to Your All out playlist');
+    await pass(60);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets the names with the connection', async () => {
+    await show(rest());
+    expect(controller.getNames()?.size).toBe(3);
+    act(() => controller.disconnect());
+    expect(controller.getNames()).toBeUndefined();
   });
 });

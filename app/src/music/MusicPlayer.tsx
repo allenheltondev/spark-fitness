@@ -2,8 +2,10 @@ import { Button } from '@spark/ui';
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { MUSIC_PATH } from './authorization';
+import type { MusicMood } from '../musicSlot';
 import type { MusicController, MusicNotice } from './controller';
 import './music.css';
+import { SwitchMusic } from './SwitchMusic';
 import { SPOTIFY_HOME, type Track } from './types';
 
 export const NOTICES: Record<MusicNotice, string> = {
@@ -21,7 +23,7 @@ export const NOTICES: Record<MusicNotice, string> = {
 };
 
 /** Spotify's own file. Its guidelines ask for at least 21px, clear space of half its height and no changes. */
-const icon = Object.values(import.meta.glob<string>('./brand/spotify-icon.svg', { eager: true, query: '?url', import: 'default' }))[0];
+export const icon = Object.values(import.meta.glob<string>('./brand/spotify-icon.svg', { eager: true, query: '?url', import: 'default' }))[0];
 
 export const OpenSpotify = () => (
   <span className="music__brand">
@@ -31,7 +33,7 @@ export const OpenSpotify = () => (
 );
 
 /** `compact` cuts long names to keep the dock low. Settings shows them whole. */
-export function MusicPlayer({ controller, compact = true }: { controller: MusicController; compact?: boolean }) {
+export function MusicPlayer({ controller, compact = true, next }: { controller: MusicController; compact?: boolean; next?: MusicMood }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState);
   useEffect(() => controller.watch(), [controller]);
 
@@ -76,7 +78,7 @@ export function MusicPlayer({ controller, compact = true }: { controller: MusicC
           {track && <Cover key={track.art} track={track} />}
           <span className="music__text">
             {track && (
-              <>
+              <span className="music__song">
                 <span className="music__title">
                   {track.explicit && (
                     <span className="music__explicit" role="img" aria-label="Explicit">
@@ -85,9 +87,9 @@ export function MusicPlayer({ controller, compact = true }: { controller: MusicC
                   )}
                   {track.title}
                 </span>{' '}
-                <span className="music__artist">{track.artist}</span>{' '}
-              </>
-            )}
+                <span className="music__artist">{track.artist}</span>
+              </span>
+            )}{' '}
             <OpenSpotify />
           </span>
         </a>
@@ -101,11 +103,12 @@ export function MusicPlayer({ controller, compact = true }: { controller: MusicC
       <p role="status" className="music__notice">
         {text}
       </p>
+      {next && <SwitchMusic key={next} controller={controller} mood={next} />}
     </Frame>
   );
 }
 
-const Frame = ({ compact, children }: { compact: boolean; children: ReactNode }) => (
+export const Frame = ({ compact, children }: { compact: boolean; children: ReactNode }) => (
   <section className={compact ? 'music music--compact' : 'music'} aria-label="Music">
     {children}
   </section>

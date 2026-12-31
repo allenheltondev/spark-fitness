@@ -12,6 +12,7 @@ const TOKENS = 'https://accounts.spotify.com/api/token';
 const granted = (n: number, extra: object = {}) => ({ access_token: `access-${n}`, refresh_token: `refresh-${n}`, expires_in: 3600, token_type: 'Bearer', ...extra });
 const PLAYING = {
   is_playing: true,
+  progress_ms: 170_000,
   context: { uri: 'spotify:playlist:drift' },
   currently_playing_type: 'track',
   device: { is_restricted: false },
@@ -19,6 +20,7 @@ const PLAYING = {
   item: {
     type: 'track',
     name: 'Paper Lantern Sprint',
+    duration_ms: 180_000,
     explicit: true,
     artists: [{ name: 'The Made-Up Meteors' }, { name: 'Fixture Five' }],
     external_urls: { spotify: 'https://open.spotify.com/track/invented' },
@@ -123,6 +125,7 @@ describe('reading', () => {
     answers = [{ body: PLAYING }];
     expect(await music.read()).toEqual({
       playing: true,
+      endsInMs: 10_000,
       playlist: 'drift',
       track: {
         title: 'Paper Lantern Sprint',

@@ -15,6 +15,8 @@ export type MusicState =
 
 const POLL_MS = 15_000;
 const MAX_POLL_MS = 60_000;
+/** After a song should be over, and the least between two reads because of it. */
+const SONG_END_MS = 1_500;
 /** Spotify needs a moment before its answer shows what a command did. */
 const SETTLE_MS = 1_000;
 /** Why a tap did nothing stays readable, although a read follows at once. */
@@ -27,6 +29,9 @@ const NOTICE_MS = 6_000;
 export class MusicController {
   private state: MusicState = { status: 'disconnected' };
   private readonly listeners = new Set<() => void>();
+  /** Playlist names by ID, in memory only and gone with the connection. */
+  private names: ReadonlyMap<string, string> | undefined;
+  private namesAsked = false;
   private watchers = 0;
   private running = false;
   /** Goes up with every start, stop, connection and disconnection. Older answers are dropped. */
@@ -47,6 +52,7 @@ export class MusicController {
 
   getState = (): MusicState => this.state;
   getPicks = () => this.port.picks;
+  getNames = () => this.names;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
@@ -66,6 +72,8 @@ export class MusicController {
     return () => {
       this.running = false;
       this.era += 1;
+      this.names = undefined;
+      this.namesAsked = false;
       clearTimeout(this.timer);
       window.removeEventListener('online', this.onConnection);
       window.removeEventListener('offline', this.onConnection);
@@ -111,13 +119,25 @@ export class MusicController {
     return playlist ? this.press('play', playlist) : Promise.resolve(false);
   };
 
+  /** One try per connection. A name is a nicety, and every request counts against a shared quota. */
+  askNames = () => {
+    if (this.names || this.namesAsked || !navigator.onLine || this.limited()) return;
+    this.namesAsked = true;
+    void this.playlists();
+  };
+
   /** The athlete's playlists, or why they cannot be shown. */
   playlists = async (): Promise<Playlist[] | MusicNotice> => {
     if (!navigator.onLine) return 'offline';
     if (this.limited()) return 'limited';
     const { era } = this;
     try {
-      return await this.port.playlists();
+      const playlists = await this.port.playlists();
+      if (era === this.era) {
+        this.names = new Map(playlists.map(({ id, name }) => [id, name]));
+        this.notify();
+      }
+      return playlists;
     } catch (error) {
       const problem = error instanceof MusicError ? error.problem : 'unavailable';
       if (era === this.era) this.failStale(error);
@@ -168,6 +188,8 @@ export class MusicController {
 
   private drop(notice?: MusicNotice) {
     this.era += 1;
+    this.names = undefined;
+    this.namesAsked = false;
     this.reading = false;
     this.limitedUntil = 0;
     clearTimeout(this.timer);
@@ -203,11 +225,13 @@ export class MusicController {
     if (this.reading) return;
     this.reading = true;
     const { era, version } = this;
+    let songEnd = Infinity;
     try {
       const playback = await this.port.read();
       // An answer that a command has overtaken says nothing about now: it keeps the wait a 429 asked for.
       if (era !== this.era || version !== this.version) return;
       this.delay = POLL_MS;
+      songEnd = (playback?.endsInMs ?? Infinity) + SONG_END_MS;
       if (navigator.onLine && this.state.status === 'connected') {
         // Another request may have been limited while this one was on its way.
         const notice = this.limited() ? 'limited' : playback === null ? 'no-device' : this.kept();
@@ -222,7 +246,7 @@ export class MusicController {
     } finally {
       if (era === this.era) {
         this.reading = false;
-        this.readIn(version === this.version ? this.delay : SETTLE_MS);
+        this.readIn(version === this.version ? Math.min(this.delay, songEnd) : SETTLE_MS);
       }
     }
   }

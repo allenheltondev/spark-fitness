@@ -7,7 +7,6 @@ import { MusicPlayer } from './MusicPlayer';
 import { StartMusic } from './StartMusic';
 import { createSimulatedMusic } from './simulated';
 import { createSpotifyMusic } from './spotify';
-import { SwitchMusic } from './SwitchMusic';
 import type { MusicPort } from './types';
 
 declare global {
@@ -43,9 +42,9 @@ export default function Music({ clientId, subject, onReady }: { clientId: string
   }, [clientId, port]);
   useEffect(() => {
     onReady({
-      player: (
+      player: (next) => (
         <MusicBoundary>
-          <MusicPlayer controller={controller} />
+          <MusicPlayer controller={controller} {...(next && { next })} />
         </MusicBoundary>
       ),
       settings: (
@@ -56,11 +55,6 @@ export default function Music({ clientId, subject, onReady }: { clientId: string
       start: (mood) => (
         <MusicBoundary>
           <StartMusic controller={controller} mood={mood} />
-        </MusicBoundary>
-      ),
-      change: (mood) => (
-        <MusicBoundary>
-          <SwitchMusic controller={controller} mood={mood} />
         </MusicBoundary>
       ),
     });
