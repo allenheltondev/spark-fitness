@@ -1,4 +1,4 @@
-import { addDays, comparabilityKey, daysBetween, formatWeight, localDateInZone, roundForDisplay, setRole } from '@spark/domain';
+import { addDays, boxHeightCm, comparabilityKey, daysBetween, formatWeight, localDateInZone, roundForDisplay, setRole } from '@spark/domain';
 import type { Exercise, ExerciseId, Id, Instant, LocalDate, WeightUnit } from '@spark/domain';
 import type { AnalyticsSource, Dataset, DatasetSession, Observation } from './dataset';
 import { findExercise, inWindow, prepare, restrict } from './dataset';
@@ -462,7 +462,7 @@ function densityTrend(scope: Scope, exercise: Exercise): MeasuredTrend {
     unit: densityUnit(recent.unit),
     what: 'finished session with a loaded working set',
     limitations: [
-      'Only sessions timed the same way and with the same movements and set counts in that time as the latest one are compared. Reps and loads may differ.',
+      'Only sessions timed the same way and with the same movements, set counts, box heights and round interval in that time as the latest one are compared. Reps and loads may differ.',
       ...scopeNotes(recent, exercise),
     ],
     measure: (side) => {
@@ -472,7 +472,12 @@ function densityTrend(scope: Scope, exercise: Exercise): MeasuredTrend {
       // As in `sessionDensity`: without a time for every block, it divides by the whole session.
       const timing = [...blocks].every((blockId) => blockSpan(side, blockId)) ? 'blocks' : 'session';
       const steps = timing === 'blocks' ? side.steps.filter(({ blockId }) => blocks.has(blockId)) : side.steps;
-      const shape = JSON.stringify(steps.map(({ target }) => [target.exercise, setRole(target)]));
+      const shape = JSON.stringify(
+        steps.map((step) => {
+          const box = side.observations.find((o) => o.step === step)?.result.boxHeight;
+          return [step.target.exercise, setRole(step.target), step.intervalSeconds, box && Math.round(boxHeightCm(box))];
+        }),
+      );
       return {
         candidate: metric.status === 'available' ? { side, shape, timing, value: metric.value, display: metric.display, sources: metric.sourceIds } : null,
         exclusions: metric.exclusions,

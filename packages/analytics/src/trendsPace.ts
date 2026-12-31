@@ -1,6 +1,5 @@
-import { setRole } from '@spark/domain';
 import type { Exercise } from '@spark/domain';
-import { comparabilityKey } from '@spark/domain';
+import { boxHeightCm, comparabilityKey, setRole } from '@spark/domain';
 import type { DatasetSession, Observation } from './dataset';
 import type { Exclusion, ExclusionReason } from './envelope';
 import { activeElapsedMs } from './pace';
@@ -71,7 +70,9 @@ export function longestRun(side: DatasetSession, exercise: Exercise): { run: Pac
           done?.result.reps,
           done?.result.durationSeconds,
           done?.result.distance,
+          done?.result.boxHeight && Math.round(boxHeightCm(done.result.boxHeight)),
           side.steps[other.index - 1]!.restAfter.seconds,
+          other.intervalSeconds,
           ...(withLoad ? [done?.load && loadKey(done.load)] : []),
         ]),
       );

@@ -1,4 +1,4 @@
-import { comparabilityKey, setRole } from '@spark/domain';
+import { comparabilityKey, formatBoxHeight, isSameBox, setRole } from '@spark/domain';
 import type { Exercise } from '@spark/domain';
 import type { Dataset, Observation } from './dataset';
 import { otherVariants } from './dataset';
@@ -81,6 +81,31 @@ export function select(
     }
   }
   return selection;
+}
+
+/**
+ * For one line over time. Work on different boxes does not compare, so a movement that uses one keeps to
+ * the height of its latest qualifying set.
+ */
+export function selectOnLatestBox(
+  dataset: Dataset,
+  exercise: Exercise,
+  rule: Rule,
+  relevant?: (observation: Observation) => boolean,
+): { selection: Selection; limitations: string[] } {
+  const all = select(dataset, exercise, rule, relevant);
+  if (!exercise.equipment.includes('box')) return { selection: all, limitations: [] };
+  const latest = all.qualifying.at(-1)?.result.boxHeight;
+  const selection = select(
+    dataset,
+    exercise,
+    (observation) => {
+      const reasons = rule(observation);
+      return reasons.length > 0 || isSameBox(observation.result.boxHeight, latest) ? reasons : ['different_box'];
+    },
+    relevant,
+  );
+  return { selection, limitations: latest ? [`Only sets on the ${formatBoxHeight(latest)}, the latest used.`] : [] };
 }
 
 /** The winner by `compare`, keeping the earliest on ties, and what it displaced. */

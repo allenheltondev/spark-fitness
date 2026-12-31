@@ -20,7 +20,7 @@ const MOODS: readonly (readonly [NonNullable<Mood['change']>, string])[] = [
 ];
 
 const CATEGORY = {
-  'heaviest-load': () => 'heaviest yet',
+  'heaviest-load': ({ qualifier }: AthleteRecord) => (qualifier ? `heaviest yet, ${qualifier}` : 'heaviest yet'),
   'load-at-reps': (record: AthleteRecord) => `best ${record.qualifier}`,
   'reps-at-load': (record: AthleteRecord) => `most reps at ${record.qualifier}`,
   // A calculation, never presented as something lifted.

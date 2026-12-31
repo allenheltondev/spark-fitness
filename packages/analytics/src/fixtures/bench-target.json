@@ -5,7 +5,8 @@
     "reps": 5,
     "restSeconds": 120,
     "targetRpe": 8,
-    "repsInReserve": 2
+    "repsInReserve": 2,
+    "boxHeight": null
   },
   "steps": [
     {

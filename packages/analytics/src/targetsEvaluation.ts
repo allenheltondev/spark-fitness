@@ -9,6 +9,7 @@ import {
   formatLoad,
   formatPath,
   isBallSlam,
+  isSameBox,
   loadedImplement,
   normalizeLoad,
   roundDownToIncrement,
@@ -288,7 +289,7 @@ class WorkoutCheck {
   ) {
     const { load, reps, targetRpe } = target;
     // A single at full effort has its own warning and no candidate. Without a cap, allow for nothing in reserve.
-    const alike = work.filter((other) => other.reps === reps && other.targetRpe === targetRpe);
+    const alike = work.filter((other) => other.reps === reps && other.targetRpe === targetRpe && isSameBox(other.boxHeight, target.boxHeight));
     const { target: result, raw } = this.work(exercise, target, alike);
     const { candidate } = result;
     for (const { code, message } of result.flags) {
@@ -343,6 +344,7 @@ class WorkoutCheck {
       sets: alike.length,
       reps,
       restSeconds: shortestRest(this.steps, own) ?? target.restSeconds,
+      ...(target.boxHeight && exercise.equipment.includes('box') && { boxHeight: target.boxHeight }),
       ...(target.targetRpe === undefined ? { repsInReserve: 0 } : { targetRpe: target.targetRpe }),
     };
     const key = JSON.stringify(request);

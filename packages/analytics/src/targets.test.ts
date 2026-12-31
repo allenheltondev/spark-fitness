@@ -54,7 +54,7 @@ describe('targets from an estimate', () => {
     expect(sets).toBeCloseTo(138.648649, 5);
     expect(increment).toBe(135);
     expect(result.estimate).toMatchObject({ value: 180, display: '180 lb', localDate: DAY, ageDays: 6 });
-    expect(result.scheme).toEqual({ sets: 3, reps: 5, restSeconds: 120, targetRpe: 8, repsInReserve: 2 });
+    expect(result.scheme).toEqual({ sets: 3, reps: 5, restSeconds: 120, targetRpe: 8, repsInReserve: 2, boxHeight: null });
     expect(result.candidate.limitations.join(' ')).toMatch(/2 reps in reserve, Spark’s figure for RPE 8.*does not guarantee 3 sets of 5/);
   });
 
@@ -606,5 +606,38 @@ describe('evaluateWorkoutTargets', () => {
     // 35 more on 160 moved is 22%.
     const bodyWeights = [{ weight: { value: 150, unit: 'lb' as const }, measuredAt: '2026-03-01T12:00:00.000Z' }];
     expect(brief(evaluateWorkoutTargets(input([pull], { ...NOW, bodyWeights }), workout, profile))).toContain(`warning load_above_evidence ${M}.sets[0].load`);
+  });
+});
+
+describe('work on a box', () => {
+  const STEP_UP = 'step-up.box.dumbbell';
+  const inches = (value: number) => ({ value, unit: 'in' as const });
+  const hand = (value: number) => ({ value, unit: 'lb' as const, basis: 'per-hand' as const });
+  const gym: EquipmentItem[] = [DUMBBELLS, { equipment: 'box', heights: { unit: 'in', values: [20, 30] } }];
+  const at = (records: ReturnType<typeof session>[], boxHeight?: TargetRequest['boxHeight']) =>
+    targetCandidate(input(records, NOW), ask({ exercise: STEP_UP, ...(boxHeight && { boxHeight }) }), { equipment: gym });
+  const low = session('low', DAY, times(3, { exercise: STEP_UP, load: hand(40), box: 20 }));
+
+  it('takes evidence from the same height only', () => {
+    expect(at([low], inches(20))).toMatchObject({ candidate: { value: 40 }, scheme: { boxHeight: inches(20) } });
+    expect(at([low], { value: 50.8, unit: 'cm' }).candidate.value).toBe(40);
+    const high = at([low], inches(30));
+    expect(high).toMatchObject({ candidate: { value: null, missing: { code: 'no_observations' } }, comparison: null });
+    expect(high.candidate.status === 'insufficient' && high.candidate.missing.message).toContain('a load from another height does not carry over');
+    // Not naming a height does not mix them either.
+    expect(missing(at([low]))).toBe('no_observations');
+  });
+
+  it('goes by the box used, and never guesses an unknown one', () => {
+    const swapped = session('swapped', DAY, times(3, { exercise: STEP_UP, load: hand(40), box: 30, usedBox: 20 }));
+    expect(missing(at([swapped], inches(30)))).toBe('no_observations');
+    expect(at([swapped], inches(20))).toMatchObject({ candidate: { value: 40 }, comparison: { sets: { planned: 3, completed: 3, unlogged: 0 } } });
+    const unknown = session('unknown', DAY, times(3, { exercise: STEP_UP, load: hand(40), box: 30, usedBox: null }));
+    expect([20, 30].map((height) => missing(at([unknown], inches(height))))).toEqual(['no_observations', 'no_observations']);
+  });
+
+  it('still warns about discomfort on another height', () => {
+    const sore = session('sore', DAY, times(3, { exercise: STEP_UP, load: hand(40), box: 20, flags: ['discomfort'] }));
+    expect(codes(at([sore], inches(30)))).toContain('discomfort');
   });
 });

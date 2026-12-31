@@ -100,12 +100,16 @@ describe('benchmarks', () => {
   });
 
   it('never races rounds that start on a clock, even a repeat of the same one', () => {
-    const emom = (record: SessionRecord): SessionRecord => ({
+    const emom = (record: SessionRecord, intervalSeconds = 120): SessionRecord => ({
       ...record,
-      session: { ...record.session, prescription: { ...record.session.prescription, blocks: record.session.prescription.blocks.map((block) => ({ ...block, intervalSeconds: 120 })) } },
+      session: { ...record.session, prescription: { ...record.session.prescription, blocks: record.session.prescription.blocks.map((block) => ({ ...block, intervalSeconds })) } },
     });
     const before = emom(run('before', OLD));
     expect(bench([before], before.session.prescription)).toMatchObject({ value: null, missing: { code: 'not_raced' } });
+    // 5 reps are taken to last 15 s, so 75 s intervals leave an estimated 60 s: exactly the rest of the ordinary block.
+    const shorter = emom(run('emom', OLD), 75);
+    expect(bench([shorter])).toMatchObject({ value: null, missing: { code: 'course_changed' } });
+    expect(bench([shorter, run('ordinary', '2026-03-05')])).toMatchObject({ value: { sessionId: 'ordinary' } });
     const again = emom(run('again', NEW));
     expect(ghostRun({ session: again.session, results: again.results, blockId: 'b1', now: at(NEW, 400) })).toMatchObject({ missing: { code: 'not_raced' } });
   });

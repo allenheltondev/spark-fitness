@@ -451,6 +451,22 @@ describe('last comparable performance', () => {
     expect(reps.map(({ qualifier, metric, previous }) => [qualifier, metric.value, previous])).toEqual([['Bodyweight, 20 in box', 8, null], ['Bodyweight, 24 in box', 4, null]]);
   });
 
+  it('keeps one box height per record and per line', () => {
+    const STEP_UP = 'step-up.box.dumbbell';
+    const hand = (value: number) => ({ value, unit: 'lb' as const, basis: 'per-hand' as const });
+    const step = (id: string, date: string, load: number, box: number) => session(id, date, [{ exercise: STEP_UP, load: hand(load), box }]);
+    const history = input([step('low', '2026-03-02', 50, 12), step('high', '2026-03-04', 30, 24), step('higher', '2026-03-06', 35, 24)]);
+    expect(computeRecords(history).filter(({ category }) => category === 'heaviest-load').map(({ qualifier, metric, previous }) => [qualifier, metric.value, previous?.source.sessionId])).toEqual([
+      ['12 in box', 50, undefined],
+      ['24 in box', 35, 'high'],
+    ]);
+    const line = pinnedRepsSeries(history, { exercise: STEP_UP, reps: 5 });
+    expect(line.value?.points.map(({ value }) => value)).toEqual([30, 35]);
+    expect(reasons(line)).toEqual(['low/t1@1 different_box']);
+    expect(line.limitations).toContain('Only sets on the 24 in box, the latest used.');
+    expect(progressSummary(history, { timeZone: 'UTC' }).exercises[0]).toMatchObject({ best: { metric: { value: 35 } } });
+  });
+
   it('builds its query from the slot on screen', () => {
     const { record } = fixtures.ATHLETE_AURORA;
     const steps = flattenWorkout(record.session.prescription);

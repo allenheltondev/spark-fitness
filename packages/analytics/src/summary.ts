@@ -1,4 +1,4 @@
-import { compareInstants, deriveSessionExceptions, localDateInZone, resolveSchedule, setRole } from '@spark/domain';
+import { compareInstants, deriveSessionExceptions, isSameBox, localDateInZone, resolveSchedule, setRole } from '@spark/domain';
 import type { Exercise, Id, LocalDate, Phase, Session, SessionStatus, TimeZone } from '@spark/domain';
 import type { AnalyticsSource, Dataset, DatasetSession } from './dataset';
 import { inWindow, prepare } from './dataset';
@@ -95,22 +95,25 @@ function exerciseProgress(dataset: Dataset): ExerciseProgress[] {
       seen.set(exercise.id, { exercise, lastPerformed: session.localDate, sessions: sessions.add(session.id), order });
     }
   });
-  const best = new Map(
-    computeRecords(dataset)
-      .filter((record) => record.category === 'heaviest-load')
-      .map((record) => [record.exercise.id, record]),
-  );
+  const heaviest = computeRecords(dataset).filter((record) => record.category === 'heaviest-load');
   return [...seen.values()]
     .sort((a, b) => b.order - a.order || (a.exercise.id < b.exercise.id ? -1 : 1))
     .map(({ exercise, lastPerformed, sessions }) => ({
       exercise: summarizeExercise(exercise),
       lastPerformed,
       sessions: sessions.size,
-      latest: latestPerformance(dataset, exercise),
-      best: best.get(exercise.id) ?? null,
+      ...latestAndBest(dataset, exercise, heaviest),
       latestEstimate: latestEstimatedStrength(dataset, { exercise: exercise.id }),
       bestEstimate: bestEstimatedStrength(dataset, { exercise: exercise.id }),
     }));
+}
+
+/** The best is on the same box as the latest, for a movement that uses one. */
+function latestAndBest(dataset: Dataset, exercise: Exercise, heaviest: readonly AthleteRecord[]) {
+  const latest = latestPerformance(dataset, exercise);
+  const box = latest.value?.boxHeight ?? undefined;
+  const best = heaviest.find((record) => record.exercise.id === exercise.id && isSameBox(record.performance.boxHeight ?? undefined, box)) ?? null;
+  return { latest, best };
 }
 
 function latestPerformance(dataset: Dataset, exercise: Exercise): Metric<Performance> {

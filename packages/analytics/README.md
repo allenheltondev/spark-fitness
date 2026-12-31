@@ -31,7 +31,7 @@ Every function takes that input, or the result of `prepare` to share its work. O
 | `progressSummary` | `get_progress_summary` | `latest-performance-v1`, `session-exceptions-v1`, `adherence-v1`, `dots-v1` |
 | `targetCandidate` | A load to consider for a movement and set scheme | `target-epley-inverse-v2`, or `target-carry-forward-v2` as fallback |
 | `trendReport` | `get_trends`: trends, backtest, forecast, density, pace decay and mood | `trend-v2`, `strength-backtest-v1`, `strength-forecast-v2`, density as above, `pace-decay-v1`, `mood-pairs-v1` |
-| `evaluateWorkoutTargets` | A proposed workout against history, equipment and time | `plan-check-v1` (`PLAN_CHECK_VERSION`) |
+| `evaluateWorkoutTargets` | A proposed workout against history, equipment and time | `plan-check-v2` (`PLAN_CHECK_VERSION`) |
 
 Formulas for later features: `epleyEstimate`, `epleyFactor` (divide by it to invert), `densityPerMinute`, `activeElapsedMs`, `ghostLeadSeconds`.
 
@@ -95,7 +95,7 @@ Birth year and height feed no calculation. The rep-to-max formula is not adjuste
 `ghostBenchmarks(source, { workout, excludeSessionId?, before? })` gives each block of a workout the run to race. `ghostRace({ session, results, blockId, now, ghost })` compares a session with it, and is the only place a lead is computed. Mood is never read.
 
 - **Block time** runs from the block's start in `session.blockStarts` to the `completedAt` of its last performed set, less pauses. A correction keeps a set's own time.
-- **Same course:** the same movements, set roles, rounds, reps, durations, distances, loads, box heights and prescribed rest, in order. Otherwise `course_changed`.
+- **Same course:** the same movements, set roles, rounds, reps, durations, distances, loads, box heights, round intervals and prescribed rest, in order. Otherwise `course_changed`.
 - **A rest counts in full**, so cutting one short gains nothing.
 - **Not raced:** warm-up blocks, blocks of timed work only, blocks whose rounds start on an interval, blocks with a jump, and any working set prescribed as a single or at RPE 9 or more (`not_raced`).
 - **A clean run** does every set as prescribed, in order, at no less than the load, reps, duration and distance asked. Discomfort, form breakdown, assistance, a substitution or a skip disqualifies it and calls a live race off.
@@ -120,7 +120,7 @@ Birth year and height feed no calculation. The rep-to-max formula is not adjuste
 
 **4. Stale evidence.** Strength shown long ago may have faded. When the set the load is based on is more than 42 days old, take off 10%. The flag stays. Later caps are not reduced again.
 
-**5. Caps**, from the last session with *similar work*: working sets of the same variant prescribed within 2 reps of the request. They apply to an estimate when that session is at most 28 days old, and always to a fallback.
+**5. Caps**, from the last session with *similar work*: working sets of the same variant prescribed within 2 reps of the request, on the same box height if it uses a box. The height is the one actually used, and an unknown one matches no request that names one. They apply to an estimate when that session is at most 28 days old, and always to a fallback.
 
 - After a miss: at most 5% below the lowest missed load, or 10% if the set fell 3 or more reps short.
 - After discomfort, form breakdown or assistance: no heavier than the lightest flagged load.

@@ -100,6 +100,8 @@ function courseKey(steps: readonly WorkoutStep[], exercises: ExerciseLookup): st
         ...(target.boxHeight ? [Math.round(boxHeightCm(target.boxHeight))] : []),
         load ? [Math.round(convertWeight(load.value, load.unit, 'kg') * 10), load.basis] : null,
         i === 0 ? 0 : steps[i - 1]!.restAfter.seconds,
+        // Rest that is left of an interval is not prescribed rest, even when the estimate is equal.
+        ...(step.intervalSeconds === undefined ? [] : ['every', step.intervalSeconds]),
       ];
     }),
   );

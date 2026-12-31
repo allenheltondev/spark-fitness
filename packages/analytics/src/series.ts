@@ -6,7 +6,7 @@ import { AnalyticsQueryError, available, insufficient } from './envelope';
 import type { Display, Method, Metric, SourceRef } from './envelope';
 import { compareLoads, formatReps, loadKey, toPerformance } from './performance';
 import type { Performance } from './performance';
-import { explainEmpty, liftedRule, pickBest, scopeLimitations, select } from './select';
+import { explainEmpty, liftedRule, pickBest, scopeLimitations, select, selectOnLatestBox } from './select';
 import type { Selection } from './select';
 
 export interface SeriesPoint {
@@ -130,7 +130,7 @@ function heaviestSeries(dataset: Dataset, id: ExerciseId, reps: number, method: 
   const exercise = findExercise(dataset, id);
   if (!exercise) return unknownExercise(method, dataset, id);
   const basis = basisOf(exercise);
-  const selection = select(
+  const { selection, limitations } = selectOnLatestBox(
     dataset,
     exercise,
     liftedRule,
@@ -141,6 +141,7 @@ function heaviestSeries(dataset: Dataset, id: ExerciseId, reps: number, method: 
     unit: dataset.unit,
     basis,
     what,
+    limitations,
     compare: (a, b) => compareLoads(a.load, b.load),
     valueOf: ({ load }) => load?.value ?? 0,
     displayOf: (value) => loadDisplay({ value, unit: dataset.unit, basis: basis ?? 'total' }),
@@ -173,12 +174,13 @@ export function pinnedLoadSeries(source: AnalyticsSource, query: { exercise: Exe
       `${exercise.name} is logged with load basis "${exercise.loadBasis}", so a "${pin.basis}" load cannot be compared.`,
     );
   }
-  const selection = select(dataset, exercise, liftedRule, ({ load }) => !load || isSameLoad(load, pin));
+  const { selection, limitations } = selectOnLatestBox(dataset, exercise, liftedRule, ({ load }) => !load || isSameLoad(load, pin));
   return buildSeries(dataset, exercise, selection, {
     method: 'pinned-load',
     unit: 'reps',
     basis: null,
     what: `set at ${formatLoad(pin)}`,
+    limitations,
     compare: (a, b) => (a.result.reps ?? 0) - (b.result.reps ?? 0),
     valueOf: ({ result }) => result.reps ?? 0,
     displayOf: (value) => ({ value, text: formatReps(value) }),

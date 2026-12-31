@@ -126,3 +126,55 @@ it('respects pairs, slam ratings and box heights, and sees how landings went', a
   const later = await call('evaluate_workout', { phaseId: 'phase-1', changes: [{ occurrenceId, workout: next }] });
   expect(later.data.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'discomfort', severity: 'warning' })]));
 });
+
+it('takes a load for a box only from work on that box', async () => {
+  const STEP_UP = 'step-up.box.dumbbell';
+  const { call } = await world.connect(AURORA.subject);
+  const { revision: _, updatedAt: __, ...profile } = AURORA.profile;
+  const equipment: EquipmentItem[] = [{ equipment: 'dumbbells', loading: { type: 'steps', unit: 'lb', min: 5, max: 50, step: 5 } }, { equipment: 'box', heights: { unit: 'in', values: [12, 18] } }];
+  expect((await call('update_profile', { profile: { ...profile, equipment }, ...write(1) })).error).toBeUndefined();
+
+  const steps = (id: string, height: number, value: number): Workout => ({
+    schemaVersion: 1,
+    id,
+    name: 'Synthetic step-ups',
+    equipment: ['dumbbells', 'box'],
+    blocks: [
+      {
+        id: 'steps',
+        type: 'solo',
+        rounds: 2,
+        movements: [{ id: 'step', exercise: STEP_UP, sets: sets('step', STEP_UP, 2, { reps: 6, restSeconds: 90, targetRpe: 7, load: { value, unit: 'lb', basis: 'per-hand' }, boxHeight: { value: height, unit: 'in' } }) }],
+      },
+    ],
+  });
+  const draft = draftOf();
+  const on = draft.schedule.find(({ id }) => id === 'day-4')!;
+  const phase = { ...draft, workouts: [...draft.workouts, steps('step-day', 18, 25)], schedule: draft.schedule.map((entry) => (entry === on ? { ...on, workoutId: 'step-day' } : entry)) };
+  expect((await call('publish_phase', { phase, ...write(0) })).error).toBeUndefined();
+
+  // Planned on 18 in, done on 12 in.
+  world.state.now = new Date(MONDAY);
+  const { store, ctx } = await world.app(AURORA.subject);
+  await startSession(store, mutation(0, { sessionId: 'session-1', phaseId: 'phase-1', occurrenceId: 'day-4' }), ctx());
+  for (const id of ['step-1', 'step-2']) await logSetResult(store, 'session-1', id, mutation(0, { actual: { boxHeight: { value: 12, unit: 'in' } } }), ctx());
+
+  const ask = (boxHeight?: object) => ({ exercise: STEP_UP, sets: 2, reps: 6, restSeconds: 90, targetRpe: 7, ...(boxHeight && { boxHeight }) });
+  const targets = await call('get_target_weights', { requests: [ask({ value: 12, unit: 'in' }), ask({ value: 18, unit: 'in' }), ask()] });
+  expect(targets.data.candidates).toMatchObject([
+    { candidate: { status: 'available', value: 25 }, scheme: { boxHeight: { value: 12, unit: 'in' } } },
+    { candidate: { status: 'insufficient', missing: { code: 'no_observations' } } },
+    { candidate: { status: 'insufficient', missing: { code: 'no_observations' } } },
+  ]);
+  expect((await call('get_target_weights', { requests: [{ ...ask({ value: 12, unit: 'in' }), exercise: 'bench.flat.barbell' }] })).error).toMatchObject({ code: 'validation_failed' });
+
+  const occurrenceId = draft.schedule.find(({ date }) => date > on.date)!.id;
+  const evaluate = async (height: number) => {
+    const { data } = await call('evaluate_workout', { phaseId: 'phase-1', changes: [{ occurrenceId, workout: steps('next-steps', height, 45) }] });
+    return (data.diagnostics as { code: string }[]).map(({ code }) => code);
+  };
+  expect(await evaluate(12)).toContain('load_above_evidence');
+  const unseen = await evaluate(18);
+  expect(unseen).toContain('insufficient_evidence');
+  expect(unseen).not.toContain('load_above_evidence');
+});

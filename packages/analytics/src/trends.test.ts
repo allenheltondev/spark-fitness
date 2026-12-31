@@ -284,6 +284,26 @@ describe('pace decay', () => {
     expect(pace([session('s1', START, sets(4, { 0: { role: 'warmup' } }))]).series.status).toBe('available');
   });
 
+  it('does not compare an interval block with ordinary rest, or one box with another', () => {
+    const every = (record: SessionRecord, intervalSeconds: number): SessionRecord => ({
+      ...record,
+      session: { ...record.session, prescription: { ...record.session.prescription, blocks: record.session.prescription.blocks.map((block) => ({ ...block, intervalSeconds })) } },
+    });
+    // 5 reps are taken to last 15 s, so a 75 s interval leaves the 60 s that the fixture prescribes.
+    const mixed = [every(session('emom', START, sets(3)), 75), session('rest', week(1), sets(3))];
+    const gap = { points: [{ sessionId: 'rest' }], gaps: [{ sessionId: 'emom', reason: 'different_work' }] };
+    expect(pace(mixed).series.value).toMatchObject(gap);
+    expect(report(mixed).exercise!.density.series.value).toMatchObject(gap);
+
+    const STEP_UP = 'step-up.box.dumbbell';
+    const box = (id: string, date: string, height: number) =>
+      session(id, date, Array.from({ length: 3 }, () => ({ exercise: STEP_UP, load: { value: 30, unit: 'lb' as const, basis: 'per-hand' as const }, box: height })));
+    const heights = report([box('low', START, 12), box('high', week(1), 24)], {}, STEP_UP).exercise!;
+    for (const { series } of [heights.pace, heights.density]) {
+      expect(series.value).toMatchObject({ points: [{ sessionId: 'high' }], gaps: [{ sessionId: 'low', reason: 'different_work' }] });
+    }
+  });
+
   it('trends in percentage points between sessions of the same work', () => {
     // The second round takes 2 minutes and 0, 6, 12 … 30 seconds more than the first: 0, 5 … 25%.
     const records = [0, 5, 10, 15, 20, 25].map((slower, i) => timed(session(`s${i + 1}`, week(i), sets(3)), [2, 4, 6 + (2 * slower) / 100]));

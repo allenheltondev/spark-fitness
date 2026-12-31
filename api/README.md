@@ -179,7 +179,7 @@ Session, history and metric lists are newest first; `order=asc` reverses them. "
 
 `PUT /profile` replaces the whole profile. A caller without `spark/sensitive` cannot see or send goals, restrictions, preferences, background, birth year, height and `strengthSex`, and the stored ones are kept.
 
-`POST /targets/candidates` takes `{"requests":[{"exercise","sets","reps","restSeconds","targetRpe"}]}`, 1 to 20 of them, with `repsInReserve` in place of `targetRpe` if you prefer. It is a POST only because of the body: it writes nothing. `candidates` follows the order of the requests. [Target weights](../packages/analytics/README.md#target-weights) gives the rules.
+`POST /targets/candidates` takes `{"requests":[{"exercise","sets","reps","restSeconds","targetRpe"}]}`, 1 to 20 of them, with `repsInReserve` in place of `targetRpe` if you prefer, and `boxHeight` for a movement that uses a box. It is a POST only because of the body: it writes nothing. `candidates` follows the order of the requests. [Target weights](../packages/analytics/README.md#target-weights) gives the rules.
 
 **Body weight stays private in analytics too.** A bodyweight total minus its load is the athlete's weight. `loadAnalyticsInput(store, now, { sensitive })` therefore includes body weights only for a sensitive caller. For others `totalLoad` is null, and `explainPrivateTotals` adds a limitation saying that body weight is private. The strength score is `private` for them. The answer is the same whether or not a weight is recorded. Pass `sensitive` from the verified permissions, and wrap every new analytics result.
 

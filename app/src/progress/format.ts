@@ -42,7 +42,7 @@ export const instant = (value: string) => new Date(value).toLocaleString(undefin
 
 export const recordLabel = ({ category, qualifier }: AthleteRecord): string =>
   ({
-    'heaviest-load': 'Heaviest lift',
+    'heaviest-load': qualifier ? `Heaviest, ${qualifier}` : 'Heaviest lift',
     'load-at-reps': `Heaviest for ${qualifier}`,
     'reps-at-load': `Most reps at ${qualifier}`,
     'estimated-max': 'Estimated max (calculated)',
