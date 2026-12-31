@@ -3,14 +3,21 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNod
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { SignInScreen, useAuth } from './auth';
 import { CalendarIcon, ProgressIcon, SettingsIcon, TodayIcon } from './icons';
+import { MusicBoundary, MusicContext, type MusicViews } from './musicSlot';
+import { createAccounts, OfflineProvider, SyncNotice } from './offline';
 import { CalendarScreen } from './screens/CalendarScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { TodayScreen } from './screens/TodayScreen';
+import { TrainScreen } from './screens/TrainScreen';
+import { WorkoutScreen } from './screens/WorkoutScreen';
 import { TrainingContext } from './training';
 
 // The dynamic import is dead code in production builds, so no playground chunk is emitted.
 const Playground = import.meta.env.DEV ? lazy(() => import('./playground/Playground')) : undefined;
+
+// The same for the Spotify prototype in every build without a client ID. vite.config.ts writes the value in.
+const loadMusic = import.meta.env.VITE_SPOTIFY_CLIENT_ID ? () => import('./music/Music') : undefined;
 
 export const DESTINATIONS: readonly NavItem[] = [
   { id: '/', label: 'Today', href: '/', icon: <TodayIcon /> },
@@ -34,12 +41,46 @@ export function App({ children }: { children?: ReactNode }) {
   if (status === 'signed-out') {
     return (
       <AppShell>
-        <SignInScreen />
+        <SignedOut />
       </AppShell>
     );
   }
   // A different athlete gets a new tree, so no screen state carries over.
-  return <SignedInShell key={subject}>{children}</SignedInShell>;
+  return (
+    <OfflineProvider key={subject} subject={subject}>
+      <MusicHost subject={subject}>
+        <SignedInShell>{children}</SignedInShell>
+      </MusicHost>
+    </OfflineProvider>
+  );
+}
+
+/** Music loads beside the app, so that nothing waits for it or fails with it. */
+function MusicHost({ subject, children }: { subject: string; children: ReactNode }) {
+  const [views, setViews] = useState<MusicViews | null>(null);
+  const [Music, setMusic] = useState<Awaited<ReturnType<NonNullable<typeof loadMusic>>>['default']>();
+  useEffect(() => {
+    // Without it, training is silent.
+    loadMusic?.().then((module) => setMusic(() => module.default), () => {});
+  }, []);
+  return (
+    <MusicContext value={views}>
+      {children}
+      {Music && (
+        <MusicBoundary>
+          <Music clientId={import.meta.env.VITE_SPOTIFY_CLIENT_ID as string} subject={subject} onReady={setViews} />
+        </MusicBoundary>
+      )}
+    </MusicContext>
+  );
+}
+
+/** A session can end without the sign-out dialog. What nobody needs any more goes now. */
+function SignedOut() {
+  useEffect(() => {
+    createAccounts().sweep(null).catch(() => {});
+  }, []);
+  return <SignInScreen />;
 }
 
 function SignedInShell({ children }: { children?: ReactNode }) {
@@ -86,10 +127,17 @@ function SignedInShell({ children }: { children?: ReactNode }) {
           )
         }
       >
+        {trainingViews === 0 && (
+          <div className="sync-shell">
+            <SyncNotice />
+          </div>
+        )}
         <Suspense fallback={<p role="status">Loading…</p>}>
           <Routes>
             <Route path="/" element={<TodayScreen />} />
             <Route path="/calendar" element={<CalendarScreen />} />
+            <Route path="/calendar/workout/:phaseId/:occurrenceId" element={<WorkoutScreen />} />
+            <Route path="/train/:sessionId" element={<TrainScreen />} />
             <Route path="/progress" element={<ProgressScreen />} />
             <Route path="/settings" element={<SettingsScreen />} />
             {Playground && <Route path="/playground" element={<Playground />} />}

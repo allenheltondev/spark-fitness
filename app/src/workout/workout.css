@@ -1,0 +1,124 @@
+.muted {
+  color: var(--spark-muted);
+}
+
+.summary,
+.preview,
+.detail,
+.movement {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-2);
+}
+
+.summary__stats {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--spark-space-4);
+  font-size: var(--spark-type-lead);
+  font-weight: 800;
+}
+
+.summary__equipment {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spark-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.preview__all {
+  align-self: flex-end;
+}
+
+.preview__blocks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.preview__blocks > li[aria-current='step'] .spark-disclosure {
+  border-color: var(--spark-orange);
+}
+
+.preview__summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.preview__summary li {
+  display: flex;
+  flex-direction: column;
+}
+
+.preview__name {
+  font-weight: 750;
+}
+
+.preview__swap {
+  color: var(--spark-mint);
+  font-weight: 700;
+}
+
+.detail {
+  gap: var(--spark-space-4);
+}
+
+.movement__letter {
+  display: inline-block;
+  min-width: 1.6em;
+  margin-right: var(--spark-space-2);
+  border-radius: var(--spark-radius-sm);
+  background: var(--spark-orange);
+  color: var(--spark-ink);
+  text-align: center;
+}
+
+.sets {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.set {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-1);
+  padding: var(--spark-space-3) 0;
+  border-top: 1px solid var(--spark-border);
+}
+
+.set__label {
+  color: var(--spark-muted);
+  font-size: var(--spark-type-caption);
+  font-weight: 800;
+}
+
+.set__target {
+  font-size: var(--spark-type-title);
+  font-variant-numeric: tabular-nums;
+  font-weight: 850;
+  line-height: 1.2;
+}
+
+.set__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--spark-space-3);
+  row-gap: var(--spark-space-1);
+  color: var(--spark-muted);
+  font-weight: 700;
+}
+
+.set__cue {
+  color: var(--spark-muted);
+}

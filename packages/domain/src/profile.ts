@@ -1,16 +1,192 @@
 import { z } from 'zod';
-import { WeightUnitSchema } from './load';
-import { InstantSchema, RevisionSchema, SchemaVersionSchema, TimeZoneSchema } from './primitives';
+import { EquipmentSchema } from './exercise';
+import { convertWeight, WeightUnitSchema } from './load';
+import type { Weight } from './load';
+import type { Equipment, Exercise } from './exercise';
+import { customIssue, InstantSchema, NoteSchema, RevisionSchema, SchemaVersionSchema, TimeZoneSchema } from './primitives';
+
+export const LengthUnitSchema = z.enum(['cm', 'in']);
+export type LengthUnit = z.infer<typeof LengthUnitSchema>;
+
+const MAX_LOADS = 2000;
+/** Thousandths, so that steps such as 2.5 add up without floating-point drift. */
+const milli = (value: number) => Math.round(value * 1000);
+
+const implementWeight = z.number().min(0).max(5000);
+/** An eighth of a unit covers every real plate and keeps the reachable totals countable. */
+const plateWeight = z.number().gt(0).max(100).multipleOf(0.125, 'Expected a multiple of 0.125');
+
+const StepLoadingSchema = z.strictObject({
+  type: z.literal('steps'),
+  unit: WeightUnitSchema,
+  min: implementWeight,
+  max: implementWeight,
+  step: z.number().min(0.125).max(500),
+});
+
+const PlateLoadingSchema = z.strictObject({
+  type: z.literal('plates'),
+  unit: WeightUnitSchema,
+  bar: implementWeight,
+  /** `pairs` plates of this weight can go on each side. */
+  plates: z
+    .array(z.strictObject({ weight: plateWeight, pairs: z.int().min(1).max(20) }))
+    .max(12),
+});
+
+const FixedLoadingSchema = z.strictObject({
+  type: z.literal('fixed'),
+  unit: WeightUnitSchema,
+  loads: z.array(implementWeight).min(1).max(60),
+});
+
+/**
+ * The loads an implement can make, in the unit printed on it. Dumbbell and kettlebell values are per
+ * implement; barbell values are the total, bar included.
+ */
+export const LoadingSchema = z
+  .discriminatedUnion('type', [StepLoadingSchema, PlateLoadingSchema, FixedLoadingSchema])
+  .superRefine((loading, ctx) => {
+    if (loading.type !== 'steps') return;
+    if (loading.max < loading.min) {
+      ctx.addIssue(customIssue('load_range', 'The heaviest load is below the lightest', 'Raise the maximum', ['max']));
+    } else if ((loading.max - loading.min) / loading.step > MAX_LOADS) {
+      ctx.addIssue(customIssue('load_range', 'The step is too small for this range', 'Use a larger step', ['step']));
+    }
+  });
+export type Loading = z.infer<typeof LoadingSchema>;
+
+export const EquipmentItemSchema = z.strictObject({
+  equipment: EquipmentSchema,
+  /** Omit when the implement has no weights to choose, or they are unknown. */
+  loading: LoadingSchema.optional(),
+});
+export type EquipmentItem = z.infer<typeof EquipmentItemSchema>;
+
+/** Equipment that comes in weights, so a target must match one that exists. */
+export const LOADED_EQUIPMENT: ReadonlySet<Equipment> = new Set<Equipment>([
+  'barbell',
+  'dumbbells',
+  'kettlebell',
+  'medicine-ball',
+  'cable-machine',
+  'sled',
+]);
+
+/** The implement whose weight is the movement's load. Undefined for bodyweight and unloaded movements. */
+export const loadedImplement = (exercise: Exercise): Equipment | undefined =>
+  exercise.loadBasis === 'total' || exercise.loadBasis === 'per-hand'
+    ? exercise.equipment.find((item) => LOADED_EQUIPMENT.has(item))
+    : undefined;
+
+export const WeekdaySchema = z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']);
+export type Weekday = z.infer<typeof WeekdaySchema>;
+
+const ClockTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Expected a time such as 06:30');
+
+export const AvailabilityDaySchema = z
+  .strictObject({ day: WeekdaySchema, from: ClockTimeSchema.optional(), to: ClockTimeSchema.optional() })
+  .superRefine(({ from, to }, ctx) => {
+    if ((from === undefined) !== (to === undefined)) {
+      ctx.addIssue(
+        customIssue('time_window', 'A time window needs both ends', 'Set both times or neither', [from ? 'to' : 'from']),
+      );
+    } else if (from !== undefined && to !== undefined && to <= from) {
+      ctx.addIssue(customIssue('time_window', 'The window ends before it starts', 'Choose a later end time', ['to']));
+    }
+  });
+export type AvailabilityDay = z.infer<typeof AvailabilityDaySchema>;
+
+const unique = <T>(key: (item: T) => string, label: string) => (items: T[], ctx: z.RefinementCtx) => {
+  const seen = new Set<string>();
+  items.forEach((item, i) => {
+    if (seen.has(key(item))) {
+      ctx.addIssue(customIssue('duplicate', `This ${label} is listed twice`, `List each ${label} once`, [i]));
+    }
+    seen.add(key(item));
+  });
+};
+
+export const AvailabilitySchema = z.strictObject({
+  /** Usual time for one session. */
+  sessionMinutes: z.int().min(10).max(300).optional(),
+  days: z
+    .array(AvailabilityDaySchema)
+    .max(7)
+    .superRefine(unique<AvailabilityDay>(({ day }) => day, 'day')),
+});
+export type Availability = z.infer<typeof AvailabilitySchema>;
 
 /**
  * What a session needs to know about the athlete. Carries no athlete ID: identity comes only from
- * verified credentials. Issue #14 extends this with equipment, increments, availability and measurements.
+ * verified credentials. Body measurements are separate dated records, in `metrics`.
  */
 export const AthleteProfileSchema = z.strictObject({
   schemaVersion: SchemaVersionSchema,
   revision: RevisionSchema,
   timeZone: TimeZoneSchema,
   preferredUnit: WeightUnitSchema,
+  /** Defaults to the length unit that goes with `preferredUnit`. */
+  preferredLengthUnit: LengthUnitSchema.optional(),
+  equipment: z
+    .array(EquipmentItemSchema)
+    .max(EquipmentSchema.options.length)
+    .superRefine(unique<EquipmentItem>(({ equipment }) => equipment, 'implement'))
+    .optional(),
+  availability: AvailabilitySchema.optional(),
+  goals: NoteSchema.optional(),
+  restrictions: NoteSchema.optional(),
+  preferences: NoteSchema.optional(),
   updatedAt: InstantSchema.optional(),
 });
 export type AthleteProfile = z.infer<typeof AthleteProfileSchema>;
+
+/** Free text the athlete wrote about themselves. Reading or writing it needs the sensitive permission. */
+export const SENSITIVE_PROFILE_FIELDS = ['goals', 'restrictions', 'preferences'] as const;
+export type SensitiveProfileField = (typeof SENSITIVE_PROFILE_FIELDS)[number];
+
+export const lengthUnitOf = (profile: Pick<AthleteProfile, 'preferredUnit' | 'preferredLengthUnit'>): LengthUnit =>
+  profile.preferredLengthUnit ?? (profile.preferredUnit === 'kg' ? 'cm' : 'in');
+
+/** Every load the implement can make, ascending, in `loading.unit`. */
+export function feasibleLoads(loading: Loading): number[] {
+  if (loading.type === 'fixed') return sorted(new Set(loading.loads.map(milli)));
+  if (loading.type === 'steps') {
+    const [min, max, step] = [milli(loading.min), milli(loading.max), milli(loading.step)];
+    return Array.from({ length: Math.floor((max - min) / step) + 1 }, (_, i) => (min + i * step) / 1000);
+  }
+  let totals = new Set([milli(loading.bar)]);
+  for (const { weight, pairs } of loading.plates) {
+    const next = new Set(totals);
+    for (const total of totals) {
+      for (let n = 1; n <= pairs; n++) {
+        const loaded = total + 2 * n * milli(weight);
+        if (loaded <= milli(5000)) next.add(loaded);
+      }
+    }
+    totals = next;
+  }
+  return sorted(totals);
+}
+
+const sorted = (values: Set<number>) => [...values].sort((a, b) => a - b).map((value) => value / 1000);
+
+export type LoadFit =
+  /** In the implement's own unit, since that is what gets picked up. */
+  | { feasible: true; load: Weight }
+  | { feasible: false; reason: 'equipment_unavailable' | 'loading_unknown' | 'below_minimum' };
+
+/** Absorbs conversion noise, so that an exact match in another unit is not rounded a step down. */
+const EPSILON = 1e-6;
+
+/** The heaviest load the implement can make that does not exceed `load`. Never rounds up. */
+export function roundDownToIncrement(load: Weight, item: EquipmentItem | undefined): LoadFit {
+  if (!item) return { feasible: false, reason: 'equipment_unavailable' };
+  const { loading } = item;
+  if (!loading) return { feasible: false, reason: 'loading_unknown' };
+  const limit = convertWeight(load.value, load.unit, loading.unit) + EPSILON;
+  const value = feasibleLoads(loading).findLast((candidate) => candidate <= limit);
+  return value === undefined
+    ? { feasible: false, reason: 'below_minimum' }
+    : { feasible: true, load: { value, unit: loading.unit } };
+}

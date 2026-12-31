@@ -1,0 +1,113 @@
+.ghost {
+  padding: var(--spark-space-2) var(--spark-space-3);
+  border: 1px dashed var(--spark-border);
+  border-radius: var(--spark-radius-md);
+}
+
+.ghost-mark {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.ghost--none {
+  display: flex;
+  gap: var(--spark-space-2);
+  color: var(--spark-muted);
+  font-weight: 700;
+}
+
+.ghost__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spark-space-1) var(--spark-space-2);
+}
+
+.ghost__lead {
+  font-size: var(--spark-type-lead);
+  font-variant-numeric: tabular-nums;
+  font-weight: 900;
+}
+
+.ghost__lead--ahead {
+  color: var(--spark-mint);
+}
+
+.ghost__lead--behind {
+  color: var(--spark-orange);
+}
+
+.ghost__best {
+  margin-left: auto;
+  color: var(--spark-muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+/* A bar for the sets done here, and the ghost at the sets it had done by now. */
+.ghost__track {
+  position: relative;
+  height: 0.5rem;
+  margin: var(--spark-space-4) 0.625rem var(--spark-space-1);
+  border-radius: 999px;
+  background: var(--spark-surface-raised);
+}
+
+.ghost__you {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--spark-mint);
+}
+
+.ghost__runner {
+  position: absolute;
+  bottom: 100%;
+  color: var(--spark-ivory);
+  line-height: 0;
+  transform: translateX(-50%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ghost__you {
+    transition: width 0.3s ease;
+  }
+
+  .ghost__runner {
+    transition: left 0.3s ease;
+  }
+}
+
+/* Spark gives way to the race, so that the figures and the set stay on one screen. */
+.train__main:has(.ghost) {
+  --train-spark: clamp(80px, 100dvh - 43rem - var(--train-cue), 240px);
+  --train-spark-small: 80px;
+}
+
+.ghost-recap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-weight: 700;
+}
+
+.ghost-recap li {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Large text: below the figures and above nothing that is needed to log. */
+@container train (max-width: 16rem) {
+  /* The set and its figures come first. */
+  .train .ghost {
+    order: 1;
+  }
+
+  .ghost__best {
+    margin-left: 0;
+  }
+}

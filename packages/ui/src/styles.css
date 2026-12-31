@@ -64,14 +64,15 @@ h3 {
 }
 
 h1 {
-  font-size: var(--spark-type-display);
+  /* The viewport cap keeps one long word whole at large text sizes. */
+  font-size: min(var(--spark-type-display), 16vw);
   font-style: italic;
   font-weight: 850;
   letter-spacing: -0.02em;
 }
 
 h2 {
-  font-size: var(--spark-type-title);
+  font-size: min(var(--spark-type-title), 10vw);
   font-weight: 800;
 }
 
@@ -324,6 +325,145 @@ p {
   height: 100%;
   border-radius: inherit;
   background: var(--spark-mint);
+}
+
+.spark-disclosure {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-3);
+  padding: var(--spark-space-3) var(--spark-space-4);
+  border: 1px solid var(--spark-border);
+  border-radius: var(--spark-radius-lg);
+  background: var(--spark-surface);
+}
+
+.spark-disclosure__heading {
+  font-size: var(--spark-type-lead);
+}
+
+.spark-disclosure__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--spark-space-3);
+  width: 100%;
+  min-height: var(--spark-touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Stretches the closed card's tap target over its summary. */
+.spark-disclosure:not(.spark-disclosure--open) .spark-disclosure__toggle::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: '';
+}
+
+.spark-disclosure__marker {
+  color: var(--spark-orange);
+  font-size: var(--spark-type-title);
+  font-style: italic;
+  font-weight: 900;
+}
+
+.spark-disclosure__title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
+.spark-disclosure__meta {
+  color: var(--spark-muted);
+  font-size: var(--spark-type-caption);
+  font-style: normal;
+  font-weight: 750;
+}
+
+.spark-disclosure__chevron {
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-right: 3px solid currentColor;
+  border-bottom: 3px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.spark-disclosure--open .spark-disclosure__chevron {
+  transform: rotate(45deg);
+}
+
+.spark-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.125rem var(--spark-space-3);
+  border: 1px solid var(--spark-border);
+  border-radius: var(--spark-radius-pill);
+  font-size: var(--spark-type-caption);
+  font-weight: 750;
+}
+
+.spark-tag--chill::before,
+.spark-tag--excited::before,
+.spark-tag--determined::before,
+.spark-tag--ember::before,
+.spark-tag--ignition::before {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  content: '';
+}
+
+.spark-tag--chill::before {
+  background: var(--spark-mint);
+}
+
+.spark-tag--excited::before {
+  background: #ffe45c;
+}
+
+.spark-tag--determined::before {
+  background: #ffb224;
+}
+
+.spark-tag--ember::before {
+  background: var(--spark-orange);
+}
+
+.spark-tag--ignition::before {
+  background: #ff4d4d;
+}
+
+.spark-dialog {
+  width: min(34rem, 100%);
+  max-width: 100%;
+  max-height: 90dvh;
+  margin: auto auto 0;
+  padding: var(--spark-space-4) var(--spark-space-4) calc(var(--spark-space-4) + var(--spark-safe-bottom));
+  overflow-y: auto;
+  border: 1px solid var(--spark-border);
+  border-radius: var(--spark-radius-lg) var(--spark-radius-lg) 0 0;
+  background: var(--spark-surface);
+  color: var(--spark-ivory);
+}
+
+.spark-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-4);
+}
+
+.spark-dialog::backdrop {
+  background: rgb(3 4 18 / 80%);
 }
 
 @media (prefers-reduced-motion: reduce) {

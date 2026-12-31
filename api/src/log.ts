@@ -9,7 +9,7 @@ const REDACTED = '[redacted]';
 /** Credentials, identity and anything an athlete typed or measured. */
 const SENSITIVE_KEY =
   /auth|token|secret|password|cookie|credential|cursor|email|name|phone|subject|^sub$|^pk$|gsi1pk|body|payload|data|profile|notes|feedback|mood|readiness|load|reps|effort/i;
-const TOKEN_VALUE = /\bBearer\s+\S+|\beyJ[\w-]+\.[\w-]*\.?[\w-]*/gi;
+const TOKEN_VALUE = /\bBearer\s+\S+|\bsparkmcp_\S+|\beyJ[\w-]+\.[\w-]*\.?[\w-]*/gi;
 
 export function redact(value: unknown, depth = 0): unknown {
   if (typeof value === 'string') return value.replace(TOKEN_VALUE, REDACTED).replace(/USER#[^#\s"]+/g, `USER#${REDACTED}`);

@@ -1,0 +1,174 @@
+import { fixtures, type AthleteProfile, type BodyMetric } from '@spark/domain';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, type ApiClient } from '../api';
+import { ApiContext } from '../api/context';
+import { AuthProvider, createDevAuthClient } from '../auth';
+import { SettingsScreen } from '../screens/SettingsScreen';
+
+const profile: AthleteProfile = {
+  ...fixtures.ATHLETE_AURORA.profile,
+  equipment: [{ equipment: 'dumbbells', loading: { type: 'steps', unit: 'lb', min: 5, max: 50, step: 5 } }],
+  goals: 'Fictional goal',
+};
+const metric: BodyMetric = {
+  schemaVersion: 1,
+  id: 'weight-1',
+  revision: 1,
+  kind: 'body-weight',
+  value: 151.25,
+  unit: 'lb',
+  observedOn: '2026-01-05',
+  recordedAt: '2026-01-05T12:00:00.000Z',
+};
+
+const fake = () => ({
+  getProfile: vi.fn<ApiClient['getProfile']>().mockResolvedValue(profile),
+  putProfile: vi.fn<ApiClient['putProfile']>().mockImplementation(({ expectedRevision, payload }) =>
+    Promise.resolve({ ...payload, revision: expectedRevision + 1 }),
+  ),
+  listBodyMetrics: vi.fn<ApiClient['listBodyMetrics']>().mockResolvedValue({ items: [metric] }),
+  logBodyMetric: vi.fn<ApiClient['logBodyMetric']>().mockResolvedValue(metric),
+  correctBodyMetric: vi.fn<ApiClient['correctBodyMetric']>().mockResolvedValue(metric),
+  voidBodyMetric: vi.fn<ApiClient['voidBodyMetric']>().mockResolvedValue(metric),
+  mcpUrl: 'https://spark.test/api/mcp',
+  listMcpKeys: vi.fn<ApiClient['listMcpKeys']>().mockResolvedValue([]),
+});
+let api: ReturnType<typeof fake>;
+
+beforeEach(() => {
+  localStorage.clear();
+  api = fake();
+});
+
+async function open() {
+  render(
+    <MemoryRouter>
+      <AuthProvider client={createDevAuthClient({ initial: 'aurora' })}>
+        <ApiContext value={api as unknown as ApiClient}>
+          <SettingsScreen />
+        </ApiContext>
+      </AuthProvider>
+    </MemoryRouter>,
+  );
+  await screen.findByRole('list', { name: 'Body weight history' });
+  await screen.findByText(/151\.25/);
+}
+
+const card = (name: string) => within(screen.getByRole('region', { name }));
+const type = (scope: ReturnType<typeof card>, label: string, value: string) =>
+  fireEvent.change(scope.getByLabelText(label), { target: { value } });
+const press = (scope: ReturnType<typeof card>, name: string) => fireEvent.click(scope.getByRole('button', { name }));
+
+describe('profile forms', () => {
+  it('saves one section on top of the latest revision, keeping the rest', async () => {
+    await open();
+    const equipment = card('Equipment and increments');
+    type(equipment, 'Step', '2,5');
+    expect(equipment.getByText('Makes 5 to 50 lb (19 loads)')).toBeInTheDocument();
+    press(equipment, 'Save equipment');
+    expect(await equipment.findByText('Saved')).toBeInTheDocument();
+
+    const units = card('Units and time zone');
+    fireEvent.click(units.getByLabelText('Kilograms (kg)'));
+    press(units, 'Save units');
+    await units.findByText('Saved');
+    const second = api.putProfile.mock.calls[1]![0];
+    expect(second.expectedRevision).toBe(2);
+    expect(second.payload).toMatchObject({
+      preferredUnit: 'kg',
+      goals: 'Fictional goal',
+      equipment: [{ loading: { step: 2.5, unit: 'lb' } }],
+    });
+  });
+
+  it('shows validation errors next to their fields and sends nothing', async () => {
+    await open();
+    const equipment = card('Equipment and increments');
+    type(equipment, 'Heaviest', '1');
+    type(equipment, 'Step', '');
+    press(equipment, 'Save equipment');
+    expect(equipment.getByLabelText('Step')).toHaveAttribute('aria-invalid', 'true');
+    expect(equipment.getByLabelText('Step')).toHaveAccessibleDescription('Enter a number');
+
+    const units = card('Units and time zone');
+    type(units, 'Time zone', 'Mars/Olympus');
+    press(units, 'Save units');
+    expect(units.getByLabelText('Time zone')).toHaveAccessibleDescription(/IANA time zone/);
+    expect(api.putProfile).not.toHaveBeenCalled();
+  });
+
+  it('keeps the edit on a conflict until the athlete reloads', async () => {
+    await open();
+    api.putProfile.mockRejectedValueOnce(new ApiError({ kind: 'revision-conflict', currentRevision: 5 }, 'changed'));
+    type(card('Goals and limits'), 'Goals', 'My edit');
+    press(card('Goals and limits'), 'Save goals and limits');
+    expect(await card('Goals and limits').findByRole('alert')).toHaveTextContent('nothing was saved');
+    expect(card('Goals and limits').getByLabelText('Goals')).toHaveValue('My edit');
+    expect(api.putProfile).toHaveBeenCalledTimes(1);
+
+    api.getProfile.mockResolvedValue({ ...profile, revision: 5, goals: 'Changed elsewhere' });
+    press(card('Goals and limits'), 'Reload latest');
+    expect(await screen.findByDisplayValue('Changed elsewhere')).toBeInTheDocument();
+    expect(api.putProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses the operation ID when a save got no answer', async () => {
+    await open();
+    api.putProfile.mockRejectedValueOnce(new ApiError({ kind: 'network' }, 'offline'));
+    const units = card('Units and time zone');
+    press(units, 'Save units');
+    await units.findByRole('alert');
+    press(units, 'Save units');
+    await units.findByText('Saved');
+    const [first, second] = api.putProfile.mock.calls;
+    expect(second![0].operationId).toBe(first![0].operationId);
+  });
+});
+
+describe('measurements', () => {
+  it('converts the display when the unit changes, without writing the entry', async () => {
+    await open();
+    const measurements = card('Body weight and measurements');
+    expect(measurements.getByText('151.25 lb')).toBeInTheDocument();
+    const units = card('Units and time zone');
+    fireEvent.click(units.getByLabelText('Kilograms (kg)'));
+    press(units, 'Save units');
+    expect(await measurements.findByText('68.6 kg')).toBeInTheDocument();
+    expect(measurements.getByText('Entered as 151.25 lb')).toBeInTheDocument();
+
+    fireEvent.click(units.getByLabelText('Pounds (lb)'));
+    press(units, 'Save units');
+    expect(await measurements.findByText('151.25 lb')).toBeInTheDocument();
+    expect(api.correctBodyMetric).not.toHaveBeenCalled();
+  });
+
+  it('adds, corrects and removes an entry', async () => {
+    await open();
+    const measurements = card('Body weight and measurements');
+    press(measurements, 'Add entry');
+    expect(measurements.getByLabelText('Body weight')).toHaveAccessibleDescription('Enter a number');
+    type(measurements, 'Body weight', '150');
+    type(measurements, 'Date', '2026-01-06');
+    press(measurements, 'Add entry');
+    await measurements.findByText('Added');
+    expect(api.logBodyMetric.mock.calls[0]![0]).toMatchObject({
+      expectedRevision: 0,
+      payload: { kind: 'body-weight', value: 150, unit: 'lb', observedOn: '2026-01-06' },
+    });
+
+    fireEvent.click(measurements.getByRole('button', { name: /^Correct / }));
+    const form = within(measurements.getByRole('form', { name: /^Correct / }));
+    expect(form.getByLabelText('Body weight')).toHaveValue('151.25');
+    type(form, 'Body weight', '150.5');
+    press(form, 'Save correction');
+    await vi.waitFor(() => expect(api.correctBodyMetric).toHaveBeenCalled());
+    expect(api.correctBodyMetric.mock.calls[0]).toMatchObject(['weight-1', { expectedRevision: 1, payload: { value: 150.5 } }]);
+
+    fireEvent.click(await measurements.findByRole('button', { name: /^Remove / }));
+    expect(api.voidBodyMetric).not.toHaveBeenCalled();
+    press(measurements, 'Confirm remove');
+    await vi.waitFor(() => expect(api.voidBodyMetric).toHaveBeenCalled());
+  });
+});

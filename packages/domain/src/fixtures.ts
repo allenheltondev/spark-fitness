@@ -248,6 +248,23 @@ export function buildPhase(options: { unit?: WeightUnit; scale?: number; name?: 
   };
 }
 
+/** The same phase on other dates, so that a demo can sit around today. */
+export function shiftPhase(phase: Phase, days: number): Phase {
+  const at = (instant: Instant) => plusSeconds(instant, days * 86_400);
+  return {
+    ...phase,
+    startDate: addDays(phase.startDate, days),
+    schedule: phase.schedule.map((day) => ({ ...day, date: addDays(day.date, days) })),
+    exceptions: phase.exceptions.map((exception) => ({
+      ...exception,
+      ...(exception.recordedAt && { recordedAt: at(exception.recordedAt) }),
+      ...(exception.type === 'moved' && { toDate: addDays(exception.toDate, days) }),
+    })),
+    recoveryDays: phase.recoveryDays.map((date) => addDays(date, days)),
+    benchmarks: phase.benchmarks.map((benchmark) => ({ ...benchmark, date: addDays(benchmark.date, days) })),
+  };
+}
+
 const plusSeconds = (instant: Instant, seconds: number): Instant =>
   new Date(Date.parse(instant) + seconds * 1000).toISOString();
 

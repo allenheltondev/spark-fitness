@@ -1,6 +1,6 @@
 # Sprite art handoff
 
-Eleven clips use illustrated, indexed PNGs. The remaining ten use vector placeholders. Only clips listed in `ART` are regenerated. The committed illustrated sheets are the source artwork.
+All 21 clips use illustrated, indexed PNGs. The committed sheets are the source artwork.
 
 ## Character
 
@@ -21,14 +21,14 @@ It must read on midnight navy (about `#11153a`). Flat fills and rounded strokes.
 
 ## Canvas and atlas
 
-Check the clip in `packages/animations/src/clips.ts` before exporting. Both formats use transparent cells with an 11:12 aspect ratio and a bottom-centre anchor (`{ x: 0.5, y: 1 }`).
+Check the clip in `packages/animations/src/clips.ts` before exporting. Both sizes use transparent cells with an 11:12 aspect ratio and a bottom-centre anchor (`{ x: 0.5, y: 1 }`).
 
-| Clip format | Cell size | Horizontal centre | Feet | Lowest shadow pixel |
+| Sheet size | Cell size | Horizontal centre | Feet | Lowest shadow pixel |
 |---|---|---|---|---|
-| Illustrated (`illustrated`, including `idle`) | 165 × 180 px | x = 82.5 | y ≈ 172 | y ≈ 178 (177–179) |
-| Generated (`sprite`, including `lift-dumbbell`) | 242 × 264 px | x = 121 | y ≈ 252 | y ≈ 261 (259–263) |
+| Compact (`illustrated()`, such as `idle`) | 165 × 180 px | x = 82.5 | y ≈ 172 | y ≈ 178 (177–179) |
+| Full size (`sprite()`, such as `lift-dumbbell`) | 242 × 264 px | x = 121 | y ≈ 252 | y ≈ 261 (259–263) |
 
-Include the ground shadow even in airborne frames. The alignment test scales the target floor and tolerance by `frameHeight / 264`. For a generated cell, use a shadow centred at y = 253 with half-height 7, a body about 200 px wide and a star tip near y = 53. Scale these guides by the same factor for illustrations.
+Include the ground shadow even in airborne frames. The alignment test scales the target floor and tolerance by `frameHeight / 264`. For a full-size cell, use a shadow centred at y = 253 with half-height 7, a body about 200 px wide and a star tip near y = 53. Scale these guides by the same factor for compact cells.
 
 Pack four columns in reading order with no gaps or margins. Leave unused cells transparent. The loader requires the exact grid dimensions. For example, the 16 frames of `idle.png` form a 660 × 720 px sheet. A mismatched size triggers fallback.
 
@@ -74,8 +74,7 @@ States, weights, cooldowns, interruptibility and fallbacks live in `DEFAULT_MANI
 
 1. Save the atlas as `app/public/sprites/<clip-id>.png`.
 2. If frame count, fps or frame size differ, edit that clip's entry in `clips.ts` (`durationMs` is derived).
-3. Delete the clip's entry from `ART` in `packages/animations/src/art/frames.tsx`, so `node scripts/sprites/build.mjs` no longer overwrites it.
-4. Validate:
+3. Validate:
 
 ```sh
 npm test -w @spark/animations
@@ -83,3 +82,7 @@ E2E_PORT=5182 npm run e2e -- e2e/issue-12-sprites.spec.ts
 ```
 
 Then look at the Playground (`npm run dev -w @spark/app`, `/playground`): "Sprite clips" and "All clip frames".
+
+## Ghost racer
+
+`app/src/ghost/GhostMark.tsx` is a placeholder: a 24 × 24 line-drawn ghost in the text colour, shown about 20 px wide on the race track and beside race notes. Replace it with art that reads at that size on midnight navy and needs no motion.

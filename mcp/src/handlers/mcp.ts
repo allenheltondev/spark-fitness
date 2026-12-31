@@ -1,10 +1,19 @@
-import type { APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
-import { SERVER_NAME } from '../index';
+import { createDynamoTable, createLogger, createMcpKeyAuthenticator, type HttpHandler } from '@spark/api';
+import { createMcpHandler } from '../http';
 
-/** Placeholder until the Streamable HTTP adapter lands. */
-export const handler = (): Promise<APIGatewayProxyStructuredResultV2> =>
-  Promise.resolve({
-    statusCode: 501,
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ error: `${SERVER_NAME} is not implemented` }),
+/** Throws when a setting is missing, so a misconfigured function never serves a request. */
+export function createHandlerFromEnv(env: NodeJS.ProcessEnv): HttpHandler {
+  const tableName = env.TABLE_NAME?.trim();
+  if (!tableName) throw new Error('TABLE_NAME is not set');
+  const table = createDynamoTable({ tableName });
+  const origins = new Set((env.ALLOWED_ORIGINS ?? '').split(',').map((item) => item.trim()).filter(Boolean));
+  return createMcpHandler({
+    authenticate: createMcpKeyAuthenticator({ table }),
+    table,
+    logger: createLogger(),
+    isAllowedOrigin: (origin) => origins.has(origin),
   });
+}
+
+let mcp: HttpHandler | undefined;
+export const handler: HttpHandler = async (event) => (mcp ??= createHandlerFromEnv(process.env))(event);

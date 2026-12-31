@@ -1,30 +1,47 @@
 name: CI
 
+# deploy.yml calls this for main and for pull requests into it, so those run the checks once.
 on:
   pull_request:
-  push:
-    branches: [main]
+    branches-ignore: [main]
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit, branch or tag to check. Defaults to the commit that triggered the workflow
+        type: string
+        default: ''
+    outputs:
+      sha:
+        description: The commit that passed
+        value: ${{ jobs.check.outputs.sha }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Runs for main queue, so production deploys keep the order of the merges.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
+      - id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # The same four steps as `npm run check`.
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test

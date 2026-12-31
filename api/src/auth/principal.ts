@@ -1,7 +1,7 @@
-import type { Id } from '@spark/domain';
+import type { Actor, Id } from '@spark/domain';
 import { ForbiddenError } from '../errors';
 
-/** Also the Cognito resource-server scopes: server `spark`, scopes `read`, `plan` and `sensitive`. */
+/** MCP keys hold them as the scopes `read`, `plan` and `sensitive`. Spark's own client holds them all. */
 export const PERMISSIONS = {
   /** Plans, sessions and history. */
   read: 'spark/read',
@@ -19,13 +19,17 @@ export interface PrincipalFields {
   /** Cognito `sub`. The only value that ever selects a partition. */
   readonly subject: Id;
   readonly permissions: ReadonlySet<Permission>;
-  readonly tokenUse: 'id' | 'access';
+  readonly tokenUse: 'id' | 'access' | 'key';
+  /** The app client, or the ID of an MCP key. */
   readonly clientId: string;
 }
 
-/** A verified caller. The brand means only the authenticator can produce one. */
+/** A verified caller. The brand means only the authenticators can produce one. */
 export type Principal = PrincipalFields & { readonly [verified]: true };
 
 export function requirePermission(principal: Principal, permission: Permission): void {
   if (!principal.permissions.has(permission)) throw new ForbiddenError(permission);
 }
+
+/** Only Spark's own client sends ID tokens; the authenticator enforces it. */
+export const actorOf = (principal: Principal): Actor => (principal.tokenUse === 'id' ? 'athlete' : 'coach');

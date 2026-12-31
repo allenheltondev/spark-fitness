@@ -13,6 +13,7 @@ import {
 import { Button, Card, Screen } from '@spark/ui';
 import { useMemo, useState } from 'react';
 import { demoManifest, MISSING_SRC, SPRITE_CLIP_ID } from './demoAtlas';
+import { MusicPreview } from './MusicPreview';
 import { SpritePreviews } from './SpritePreviews';
 import './playground.css';
 
@@ -152,6 +153,7 @@ export default function Playground() {
         </ul>
       </Card>
 
+      <MusicPreview />
       <SpritePreviews reducedMotion={reduced} />
     </Screen>
   );

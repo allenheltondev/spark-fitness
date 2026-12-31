@@ -1,26 +1,67 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Spark API. HTTP API, one Lambda function and one DynamoDB table. See docs/deployment.md.
+Description: Spark. App hosting, HTTP API, MCP server and one DynamoDB table. See docs/deployment.md.
 
 Parameters:
   UserPoolId:
+    # Published by rsc-core. CloudFormation reads the pool ID from this path at deploy time.
+    Type: AWS::SSM::Parameter::Value<String>
+    Default: /readysetcloud/auth/user-pool-id
+    Description: SSM parameter name that holds the shared rsc-core user pool ID, in this account and region
+  Stage:
     Type: String
-    Description: Shared Cognito user pool that signs athlete tokens
-    AllowedPattern: '^[a-z]{2}(-[a-z]+)+-\d_[A-Za-z0-9]+$'
+    AllowedValues: [staging, production]
+    Description: Names the few resources that need an explicit name, so both stages fit in one account
   AppClientId:
     Type: String
-    Description: Spark's own app client in that pool. Never reuse another application's client
-    MinLength: 1
-  AppOrigin:
+    Default: ''
+    Description: An existing app client of Spark's own in that pool. Leave empty to create one here
+  HostedZoneId:
     Type: String
-    Description: Origin that serves the app, without a trailing slash
-    AllowedPattern: '^https://[^/*]+$'
+    Default: ''
+    AllowedPattern: '^[A-Z0-9]*$'
+    Description: Route 53 zone for the custom domain. Empty serves the app from its cloudfront.net domain
+  DomainName:
+    Type: String
+    Default: ''
+    AllowedPattern: '^[a-z0-9.-]*$'
+    Description: Host name inside that zone. Used only with HostedZoneId
+  SpotifyClientId:
+    Type: String
+    Default: ''
+    AllowedPattern: '^[A-Za-z0-9]*$'
+    Description: Lets a staging app reach Spotify for the private prototype in docs/spotify.md. Empty keeps it closed
   LogRetentionDays:
     Type: Number
     Default: 30
     AllowedValues: [7, 14, 30, 60, 90]
 
+Conditions:
+  CreateAppClient: !Equals [!Ref AppClientId, '']
+  HasCustomDomain: !Not [!Equals [!Ref HostedZoneId, '']]
+  # Never in production, whatever is passed.
+  AllowsSpotify: !And [!Equals [!Ref Stage, staging], !Not [!Equals [!Ref SpotifyClientId, '']]]
+
 Resources:
+  AppClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: CreateAppClient
+    Properties:
+      ClientName: !Sub spark-${Stage}
+      UserPoolId: !Ref UserPoolId
+      # A browser cannot keep a secret.
+      GenerateSecret: false
+      # The two flows @readysetcloud/ui/auth uses. It has no SRP or hosted flow.
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      SupportedIdentityProviders: [COGNITO]
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      # Verification is offline, so an issued ID token works until it expires.
+      IdTokenValidity: 60
+      AccessTokenValidity: 60
+      RefreshTokenValidity: 30
+      TokenValidityUnits: { IdToken: minutes, AccessToken: minutes, RefreshToken: days }
+
   Table:
     Type: AWS::DynamoDB::Table
     DeletionPolicy: Retain
@@ -28,8 +69,6 @@ Resources:
     Properties:
       BillingMode: PAY_PER_REQUEST
       DeletionProtectionEnabled: true
-      PointInTimeRecoverySpecification:
-        PointInTimeRecoveryEnabled: true
       SSESpecification:
         SSEEnabled: true
       AttributeDefinitions:
@@ -41,7 +80,7 @@ Resources:
         - { AttributeName: pk, KeyType: HASH }
         - { AttributeName: sk, KeyType: RANGE }
       GlobalSecondaryIndexes:
-        # Exercise history. Only set results carry these keys.
+        # Exercise history (current set results) and the session timeline.
         - IndexName: gsi1
           KeySchema:
             - { AttributeName: gsi1pk, KeyType: HASH }
@@ -59,11 +98,7 @@ Resources:
       DefaultRouteSettings:
         ThrottlingBurstLimit: 100
         ThrottlingRateLimit: 50
-      CorsConfiguration:
-        AllowOrigins: [!Ref AppOrigin]
-        AllowMethods: [GET, PUT, POST, PATCH, DELETE]
-        AllowHeaders: [authorization, content-type]
-        MaxAge: 600
+      # No CORS. Browsers reach the API through the app's own distribution, under /api.
       # Defence in depth. The function verifies every token again and ignores this result.
       Auth:
         DefaultAuthorizer: Cognito
@@ -72,12 +107,7 @@ Resources:
             IdentitySource: $request.header.Authorization
             JwtConfiguration:
               issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}
-              audience: [!Ref AppClientId]
-      AccessLogSettings:
-        DestinationArn: !GetAtt ApiLogGroup.Arn
-        # No path, query, address or identity: those can hold record IDs and cursors.
-        Format: >-
-          {"requestId":"$context.requestId","route":"$context.routeKey","status":"$context.status","ms":"$context.responseLatency"}
+              audience: [!If [CreateAppClient, !Ref AppClient, !Ref AppClientId]]
 
   HttpFunction:
     Type: AWS::Serverless::Function
@@ -103,8 +133,10 @@ Resources:
           NODE_OPTIONS: --enable-source-maps
           TABLE_NAME: !Ref Table
           USER_POOL_ID: !Ref UserPoolId
-          APP_CLIENT_IDS: !Ref AppClientId
-          ALLOWED_ORIGINS: !Ref AppOrigin
+          APP_CLIENT_IDS: !If [CreateAppClient, !Ref AppClient, !Ref AppClientId]
+          # The handler requires a value. This one matches no Origin header, so no other site gets CORS headers.
+          # The real origin cannot go here: the distribution depends on the API, which depends on this function.
+          ALLOWED_ORIGINS: same-origin
       Events:
         Health:
           Type: HttpApi
@@ -114,7 +146,7 @@ Resources:
             Path: /health
             Auth:
               Authorizer: NONE
-        # Methods are listed one by one so that API Gateway keeps answering CORS preflight itself.
+        # Methods are listed one by one, so a cross-origin preflight finds no route.
         Get:
           Type: HttpApi
           Properties: { ApiId: !Ref Api, Method: GET, Path: '/{proxy+}' }
@@ -163,18 +195,291 @@ Resources:
     Properties:
       RetentionInDays: !Ref LogRetentionDays
 
-  ApiLogGroup:
+  # --- MCP ------------------------------------------------------------------------------------------
+
+  # A function of its own, so that a slow tool call keeps its longer timeout and the app's API does not load
+  # the MCP SDK. It shares the API, and so /api/mcp on the app's domain.
+  McpFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      SkipBuild: true
+    Properties:
+      CodeUri: mcp/dist/mcp/
+      Handler: index.handler
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      MemorySize: 512
+      Timeout: 20
+      Role: !GetAtt McpFunctionRole.Arn
+      AutoPublishAlias: live
+      AutoPublishAliasAllProperties: true
+      LoggingConfig:
+        LogGroup: !Ref McpFunctionLogGroup
+      Environment:
+        Variables:
+          NODE_OPTIONS: --enable-source-maps
+          TABLE_NAME: !Ref Table
+      # No authorizer: it accepts only the user pool's tokens, and this function accepts only MCP keys. Methods
+      # are listed one by one, because only a full match is sure to win over the app's /{proxy+} routes.
+      Events:
+        Post:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Method: POST, Path: /mcp, Auth: { Authorizer: NONE } }
+        # Both answer 405: there is no stream to open and no session to end.
+        Get:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Method: GET, Path: /mcp, Auth: { Authorizer: NONE } }
+        Delete:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Method: DELETE, Path: /mcp, Auth: { Authorizer: NONE } }
+
+  McpFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: spark-mcp
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # The same store as the API function, so the same actions.
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:DeleteItem]
+                Resource: !GetAtt Table.Arn
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub ${Table.Arn}/index/gsi1
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt McpFunctionLogGroup.Arn
+
+  McpFunctionLogGroup:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
     Properties:
       RetentionInDays: !Ref LogRetentionDays
 
+  # --- App hosting ----------------------------------------------------------------------------------
+
+  # Holds only build output, so the default deletion policy applies. CloudFormation still refuses to delete it
+  # until someone empties it.
+  AppBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      VersioningConfiguration: { Status: Enabled }
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-previous-builds
+            Status: Enabled
+            NoncurrentVersionExpiration: { NoncurrentDays: 30 }
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
+
+  AppBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref AppBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub ${AppBucket.Arn}/*
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}
+
+  AppAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub spark-${Stage}-app
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  # Custom error responses would cover the whole distribution and turn API 403s and 404s into index.html.
+  # IDs may contain dots, so only known file types count as files.
+  AppRoutesFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub spark-${Stage}-app-routes
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Serves index.html for app routes such as /calendar
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        var FILE = /\.(js|mjs|css|map|html|json|webmanifest|txt|xml|png|jpe?g|gif|webp|avif|svg|ico|woff2?|mp3|ogg|wav|mp4|webm|wasm|riv)$/i;
+        function handler(event) {
+          var request = event.request;
+          if (!FILE.test(request.uri)) request.uri = '/index.html';
+          return request;
+        }
+
+  ApiPrefixFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub spark-${Stage}-api-prefix
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Removes /api, which the API's routes do not have
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          request.uri = request.uri.replace(/^\/api\//, '/');
+          return request;
+        }
+
+  SecurityHeaders:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub spark-${Stage}-security
+        SecurityHeadersConfig:
+          StrictTransportSecurity: { AccessControlMaxAgeSec: 31536000, IncludeSubdomains: false, Override: true }
+          ContentTypeOptions: { Override: true }
+          FrameOptions: { FrameOption: DENY, Override: true }
+          ReferrerPolicy: { ReferrerPolicy: strict-origin-when-cross-origin, Override: true }
+          ContentSecurityPolicy:
+            Override: true
+            # The API is 'self'. Session tokens are in localStorage, so keep script-src closed.
+            ContentSecurityPolicy: !If
+              - AllowsSpotify
+              - !Sub >-
+                default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://i.scdn.co;
+                connect-src 'self' https://cognito-idp.${AWS::Region}.amazonaws.com https://accounts.spotify.com https://api.spotify.com;
+                object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+              - !Sub >-
+                default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:;
+                connect-src 'self' https://cognito-idp.${AWS::Region}.amazonaws.com;
+                object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: !Sub Spark ${Stage}
+        Enabled: true
+        IPV6Enabled: true
+        HttpVersion: http2and3
+        PriceClass: PriceClass_100
+        DefaultRootObject: index.html
+        Aliases: !If [HasCustomDomain, [!Ref DomainName], !Ref AWS::NoValue]
+        ViewerCertificate:
+          # The shared cloudfront.net certificate does not allow a minimum TLS version.
+          !If
+            - HasCustomDomain
+            - AcmCertificateArn: !Ref Certificate
+              SslSupportMethod: sni-only
+              MinimumProtocolVersion: TLSv1.2_2021
+            - CloudFrontDefaultCertificate: true
+        Origins:
+          - Id: app
+            DomainName: !GetAtt AppBucket.RegionalDomainName
+            OriginAccessControlId: !Ref AppAccessControl
+            S3OriginConfig: { OriginAccessIdentity: '' }
+          - Id: api
+            DomainName: !Sub ${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+        DefaultCacheBehavior:
+          TargetOriginId: app
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          Compress: true
+          # AWS managed CachingOptimized. It follows the Cache-Control that scripts/deploy/app.sh sets per file.
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          ResponseHeadersPolicyId: !Ref SecurityHeaders
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt AppRoutesFunction.FunctionARN
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            # A redirect would come after the token had crossed the network in the clear.
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+            Compress: true
+            # AWS managed CachingDisabled and AllViewerExceptHostHeader. The second forwards Authorization.
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            ResponseHeadersPolicyId: !Ref SecurityHeaders
+            FunctionAssociations:
+              - EventType: viewer-request
+                FunctionARN: !GetAtt ApiPrefixFunction.FunctionARN
+
+  # CloudFront reads certificates only from us-east-1, so a custom domain needs the whole stack there.
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Condition: HasCustomDomain
+    Properties:
+      DomainName: !Ref DomainName
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref DomainName
+          HostedZoneId: !Ref HostedZoneId
+
+  AliasRecordV4:
+    Type: AWS::Route53::RecordSet
+    Condition: HasCustomDomain
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref DomainName
+      Type: A
+      AliasTarget:
+        DNSName: !GetAtt Distribution.DomainName
+        # Every CloudFront distribution uses this fixed zone ID.
+        HostedZoneId: Z2FDTNDATAQYW2
+
+  AliasRecordV6:
+    Type: AWS::Route53::RecordSet
+    Condition: HasCustomDomain
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref DomainName
+      Type: AAAA
+      AliasTarget:
+        DNSName: !GetAtt Distribution.DomainName
+        HostedZoneId: Z2FDTNDATAQYW2
+
 Outputs:
+  AppUrl:
+    Value: !If [HasCustomDomain, !Sub 'https://${DomainName}', !Sub 'https://${Distribution.DomainName}']
   ApiUrl:
-    Description: Set as VITE_API_URL when building the app
-    Value: !GetAtt Api.ApiEndpoint
+    Description: The API through the app's distribution. The app build uses the relative form, /api
+    Value: !If [HasCustomDomain, !Sub 'https://${DomainName}/api', !Sub 'https://${Distribution.DomainName}/api']
+  AppBucketName:
+    Value: !Ref AppBucket
+  DistributionId:
+    Value: !Ref Distribution
+  UserPoolId:
+    Value: !Ref UserPoolId
+  AppClientId:
+    Description: Set as VITE_AUTH_CLIENT_ID when building the app
+    Value: !If [CreateAppClient, !Ref AppClient, !Ref AppClientId]
   TableName:
     Value: !Ref Table
   FunctionName:
     Value: !Ref HttpFunction
+  McpUrl:
+    Description: What an athlete enters in an AI assistant, with a key from the app's Settings
+    Value: !If [HasCustomDomain, !Sub 'https://${DomainName}/api/mcp', !Sub 'https://${Distribution.DomainName}/api/mcp']

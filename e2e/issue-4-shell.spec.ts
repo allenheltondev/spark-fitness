@@ -4,8 +4,8 @@ const shot = (page: Page, name: string) =>
   page.screenshot({ path: `docs/evidence/issue-4/${name}.png`, animations: 'disabled' });
 
 const tab = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name });
-const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
+  page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true });
+const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
 const stageSpark = (page: Page) => page.getByTestId('spark-traveller').getByTestId('spark');
 
 /** Taps the middle of the stage Spark and expects the button underneath to get it. */
@@ -66,11 +66,11 @@ test('playground switches energies without blocking taps', async ({ page }) => {
     await expect(stageSpark(page)).toHaveAttribute('data-motion', 'motion');
     await tapThroughSpark(page, ++taps);
   }
-  await page.getByRole('button', { name: 'Proud' }).tap();
+  await page.getByRole('button', { name: 'Proud', exact: true }).tap();
   await expect(stageSpark(page)).toHaveAttribute('data-energy', 'ignition');
   await expect(stageSpark(page)).toHaveAttribute('data-emotion', 'proud');
   for (const anchor of ['Left', 'Right']) {
-    await page.getByRole('button', { name: anchor }).tap();
+    await page.getByRole('button', { name: anchor, exact: true }).tap();
     await tapThroughSpark(page, ++taps);
   }
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -92,18 +92,18 @@ test('reduced motion shows a still pose with a text cue', async ({ page }) => {
   await shot(page, 'reduced-motion');
 
   await page.goto('/playground');
-  await page.getByRole('button', { name: 'Right' }).tap();
+  await page.getByRole('button', { name: 'Right', exact: true }).tap();
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
   await expect(page.getByText('Motion off · Chill: easy effort')).toBeVisible();
 });
 
 test('a missing sprite falls back to the static pose', async ({ page }) => {
   await page.goto('/playground');
-  await page.getByRole('button', { name: 'Demo sprite' }).tap();
+  await page.getByRole('button', { name: 'Demo sprite', exact: true }).tap();
   await expect(stageSpark(page)).toHaveAttribute('data-rendering', 'sprite');
   await expect(stageSpark(page).locator('[data-spark-sprite]')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Missing sprite' }).tap();
+  await page.getByRole('button', { name: 'Missing sprite', exact: true }).tap();
   await expect(stageSpark(page)).toHaveAttribute('data-missing-sprite', 'true');
   await expect(stageSpark(page)).toHaveAttribute('data-rendering', 'static');
   await expect(stageSpark(page).locator('svg')).toBeVisible();

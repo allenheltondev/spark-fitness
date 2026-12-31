@@ -38,8 +38,8 @@ test.beforeEach(async () => {
 
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `docs/evidence/issue-3/${name}.png`, animations: 'disabled' });
-const continueAs = (page: Page, name: string) => page.getByRole('button', { name: `Continue as ${name}` });
-const signInHeading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Sign in' });
+const continueAs = (page: Page, name: string) => page.getByRole('button', { name: `Continue as ${name}`, exact: true });
+const signInHeading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Sign in', exact: true });
 
 test('two athletes sign in on one phone and see only their own profile', async ({ page }) => {
   await page.goto(`${APP_URL}/settings`);
@@ -58,7 +58,7 @@ test('two athletes sign in on one phone and see only their own profile', async (
   await expect(page.getByText('Signed in as Aurora')).toBeVisible();
   await expect(page.getByText('Time zone America/Chicago, weights in lb')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Sign out' }).tap();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).tap();
   await expect(signInHeading(page)).toBeVisible();
   await continueAs(page, 'Borealis').tap();
   await expect(page.getByText('Time zone Europe/London, weights in kg')).toBeVisible();
@@ -71,7 +71,7 @@ test('signs in and out by keyboard', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.getByRole('main')).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(signInHeading(page)).toBeVisible();
 });
@@ -96,7 +96,7 @@ test('password sign-in explains a failure and fits at 200% text', async ({ page 
   await page.goto(APP_URL);
   await page.getByLabel('Email').fill('aurora@example.com');
   await page.getByLabel('Password').fill('Synthetic1');
-  await page.getByRole('button', { name: 'Sign in' }).tap();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).tap();
   await expect(page.getByRole('alert')).toHaveText('Incorrect email or password.');
   await shot(page, 'sign-in-password');
 

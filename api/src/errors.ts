@@ -14,7 +14,9 @@ export type RejectionReason =
   | 'wrong_issuer'
   | 'wrong_client'
   | 'wrong_token_use'
-  | 'invalid_claims';
+  | 'invalid_claims'
+  | 'unknown_key'
+  | 'wrong_secret';
 
 /** `reason` is for logs and tests. Never tell the caller which check failed. */
 export class UnauthenticatedError extends ServiceError {
@@ -24,18 +26,22 @@ export class UnauthenticatedError extends ServiceError {
   }
 }
 
-/** The signing keys could not be loaded, so the credential was neither accepted nor rejected. */
+/** The signing keys or the MCP key store could not be read, so the credential was neither accepted nor rejected. */
 export class AuthUnavailableError extends ServiceError {
   readonly code = 'auth_unavailable';
-  constructor() {
-    super('Credentials cannot be checked right now');
+  constructor(options?: ErrorOptions) {
+    super('Credentials cannot be checked right now', options);
   }
 }
 
 export class ForbiddenError extends ServiceError {
   readonly code = 'forbidden';
-  constructor(readonly permission: Permission) {
-    super(`This request needs the ${permission} permission`);
+  constructor(readonly permission: Permission | 'athlete') {
+    super(
+      permission === 'athlete'
+        ? 'Only the athlete can do this, from the Spark app'
+        : `This request needs the ${permission} permission`,
+    );
   }
 }
 
@@ -53,6 +59,9 @@ export class RevisionConflictError extends ServiceError {
     super('The record changed since it was read');
   }
 }
+
+/** The caller's `expectedRevision` is out of date, as opposed to losing a race that a rerun can settle. */
+export class StaleRevisionError extends RevisionConflictError {}
 
 export class OperationConflictError extends ServiceError {
   readonly code = 'operation_conflict';

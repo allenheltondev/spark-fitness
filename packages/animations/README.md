@@ -23,12 +23,4 @@ Clips with a `moment` (water break, celebration, record, rest day, sleep tap) pl
 
 ## Sprites
 
-Illustrated PNGs in `app/public/sprites/` are the source art for those clips. The remaining placeholder atlases are rendered from `src/art/frames.tsx`, which reuses the parts of the static poses. Regenerate after changing art or clip timing:
-
-```sh
-node scripts/sprites/build.mjs            # all generated clips
-node scripts/sprites/build.mjs rare-flex rest-coffee # only these
-npm test -w @spark/animations             # bounds, alignment, alpha, budget
-```
-
-It needs only the installed dependencies and the Playwright Chromium. To replace the generated art, see [docs/sprites-handoff.md](../../docs/sprites-handoff.md).
+The illustrated PNGs in `app/public/sprites/` are the source artwork. See [the sprite handoff](../../docs/sprites-handoff.md) for canvas sizes, timing and validation.

@@ -5,7 +5,9 @@ const address = ({ pk, sk }: ItemKey) => JSON.stringify([pk, sk]);
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-export function createMemoryTable(): Table & { clear(): void } {
+export type MemoryTable = Table & { clear(): void };
+
+export function createMemoryTable(): MemoryTable {
   const items = new Map<string, TableItem>();
   return {
     clear: () => items.clear(),

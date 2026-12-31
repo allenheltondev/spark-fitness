@@ -36,9 +36,41 @@ export function densityPerMinute(sets: readonly { totalLoad: number; reps: numbe
 
 export const densityUnit = (unit: WeightUnit): string => `${unit}·reps/min`;
 
+/** When one block ran. */
+export interface BlockSpan {
+  startedAt: Instant;
+  until: Instant;
+}
+
 /**
- * One movement's working density over a whole session. Asks for a single exercise so that
- * different implements are never added together.
+ * A block's recorded start to its last performed set, or to `until` while sets are still open in an
+ * active session. Null without a start, or when sets of the block and another block were interleaved,
+ * since the time between then belongs to neither.
+ */
+export function blockSpan(side: Pick<DatasetSession, 'session' | 'steps' | 'status' | 'until' | 'observations'>, blockId: Id): BlockSpan | null {
+  const startedAt = side.session.blockStarts?.find((start) => start.blockId === blockId)?.startedAt;
+  if (startedAt === undefined) return null;
+  const own = side.observations.filter((o) => o.performed && o.step?.blockId === blockId);
+  if (own.some((o) => compareInstants(o.performedAt, startedAt) < 0)) return null;
+  const open =
+    side.status === 'active' &&
+    side.steps.some((step) => step.blockId === blockId && !side.observations.some((o) => o.step === step));
+  const until = open ? side.until : own.at(-1)?.performedAt;
+  if (until === undefined) return null;
+  const interleaved = side.observations.some(
+    (o) =>
+      o.performed &&
+      o.step?.blockId !== blockId &&
+      compareInstants(o.performedAt, startedAt) > 0 &&
+      compareInstants(o.performedAt, until) < 0,
+  );
+  return interleaved ? null : { startedAt, until };
+}
+
+/**
+ * One movement's working density. Time is that of the blocks holding the counted sets, or the whole
+ * session when any of those has no timing. Asks for a single exercise so that different implements
+ * are never added together.
  */
 export function sessionDensity(source: AnalyticsSource, query: { sessionId: Id; exercise: ExerciseId }): Metric<number> {
   const dataset = prepare(source);
@@ -54,13 +86,18 @@ export function sessionDensity(source: AnalyticsSource, query: { sessionId: Id; 
     const total = totalLoadOf(dataset, observation);
     return total && !total.resolved && reasons.length === 0 ? [total.reason] : reasons;
   });
+  const blockIds = [...new Set(qualifying.flatMap(({ step }) => (step ? [step.blockId] : [])))];
+  const spans = blockIds.map((blockId) => blockSpan(target, blockId));
+  const timed = spans.length > 0 && spans.every((span) => span !== null);
   const input = {
     ...base,
     sampleSize: qualifying.length,
     sourceIds: qualifying.map((observation) => observation.source),
     exclusions,
     limitations: [
-      'Time covers the whole session, including rest and other movements, minus explicit pauses.',
+      timed
+        ? 'Time covers the blocks with this movement, including rest and paired movements, minus explicit pauses.'
+        : 'Time covers the whole session, including rest and other movements, minus explicit pauses.',
       ...(exercise.implementCount === 2 ? ['Both implements count toward the load.'] : []),
       ...scopeLimitations({ ...dataset, sessions: [target] }, exercise).filter((text) => !text.startsWith('Loads are')),
     ],
@@ -75,7 +112,10 @@ export function sessionDensity(source: AnalyticsSource, query: { sessionId: Id; 
       reps: observation.result.reps ?? 0,
     };
   });
-  const value = densityPerMinute(sets, elapsedAt(target, target.until));
+  const elapsed = timed
+    ? spans.reduce((sum, span) => sum + activeElapsedMs({ ...span, pauses: target.session.pauses }), 0)
+    : elapsedAt(target, target.until);
+  const value = densityPerMinute(sets, elapsed);
   if (value === null) return insufficient(input, 'no_elapsed_time', 'The session has no active time yet.');
   return available(input, value, { value: roundForDisplay(value), text: `${roundForDisplay(value)} ${unit}` });
 }

@@ -4,13 +4,15 @@ Issue [#17](https://github.com/allenheltondev/spark-fitness/issues/17). Research
 
 ## Decision
 
-**Conditional go for a private prototype. No-go for the first usable release.** Spark ships with a silent experience and no Spotify integration.
+**The private prototype is built. Still a no-go for the first usable release.** Production ships with a silent experience and no Spotify code.
 
-The main risk is unresolved. The Developer Policy says "Do not create a game". It does not define a game or mention fitness. Spark has a reactive character, ghost races and records. Spotify could read that as a game.
+**Owner's decision, 2026-12-31:** "Spotify is good. It's not a game." The owner accepts the risk below. Spotify has not confirmed it.
 
-Build the prototype only if all of these hold:
+The Developer Policy says "Do not create a game". It does not define a game or mention fitness. Spark has a reactive character, ghost races and records. Spotify could read that as a game.
 
-1. The owner accepts that risk in writing. Record the judgment here.
+The prototype may exist only while all of these hold:
+
+1. The owner accepts that risk in writing. Done, above.
 2. Use is personal and non-commercial. The owner and at most five allowlisted users. The owner has Premium.
 3. It is off by default, behind a build flag, and absent from production builds.
 4. It remote-controls the athlete's own Spotify player. Spark streams no audio.
@@ -18,6 +20,46 @@ Build the prototype only if all of these hold:
 6. It meets every constraint below.
 
 Go no further than the allowlist without written confirmation from Spotify that Spark is not a game. Drop the integration if Spotify says it is, or if Spark becomes commercial.
+
+## The prototype
+
+Code: `app/src/music`. Evidence: [`evidence/issue-17`](evidence/issue-17), with invented tracks and covers.
+
+- **Settings → Music** connects and disconnects. The player sits above the primary actions during a set, in rest and while paused. It has play or pause, next, and a link to Spotify.
+- It is remote control. The Web Playback SDK is not used, so nothing is loaded from Spotify except cover art.
+- `MusicPort` is the one door to Spotify. `spotify.ts` implements it with PKCE. `simulated.ts` is an invented player for tests and the playground.
+- Tokens and metadata stay in memory. `sessionStorage` holds the verifier, `state` and the Spark subject during consent only. The subject stops one athlete from finishing another's connection.
+- Spotify's consent screen always asks which account to use, so a shared phone does not silently reuse someone else's.
+- Reads happen at most every 15 seconds, only with a player on screen. They back off after failures.
+- Sign-out, an athlete change, a revoked session and disconnect all drop the connection.
+- Training does not import the module. The app loads it beside itself, so a failure removes the player and nothing else. A test enforces the import rule.
+- Podcasts and ads show no controls. Spotify asks for seeking on podcasts.
+
+### Turn it on
+
+`VITE_SPOTIFY_CLIENT_ID` turns it on at build time. Unset, the build has no Spotify code or UI. `simulated` uses the invented player, in development builds only. Deployments take it from the GitHub variable `SPOTIFY_CLIENT_ID`, which does two things on staging: it builds the prototype in, and it adds `https://accounts.spotify.com`, `https://api.spotify.com` and `https://i.scdn.co` to the content security policy. Without it both stay as they were. The scripts drop it for production, and the template refuses it there too.
+
+### Try it on staging
+
+No one has done this yet. Only the simulated player and invented answers were tested, and no browser has run the opened security policy.
+
+**Set up once:**
+
+1. Create an app in the [developer dashboard](https://developer.spotify.com/dashboard), for the Web API only, with the redirect URI `https://d2hnk7qnxry13.cloudfront.net/settings`, exactly. The account needs Premium and multi-factor authentication. Add each tester under **User Management**, at most five besides the owner.
+2. Set the variable `SPOTIFY_CLIENT_ID` in the GitHub environment `Staging`. It is public. Never store the client secret anywhere.
+3. Add Spotify's official icon, unchanged, as `app/src/music/brand/spotify-icon.svg`. Attribution requires it.
+4. Write the privacy policy and end user agreement before anyone else connects. Spotify requires both.
+
+**Then**, after the next staging deploy:
+
+1. Start music in the Spotify app. Open **Settings → Music → Connect Spotify**.
+2. Check play, pause and next during a set, and that the browser console shows no security policy errors. The cover host is an assumption. If covers fail, the console names the blocked host, which then belongs in `SecurityHeaders` in `template.yaml`.
+3. Check no active device, airplane mode, access removed on the Spotify account page, an account without Premium, an account not on the list, and the installed app on iOS.
+4. Compare each result with [Failure states](#prototype-constraints). Do not paste real tracks, covers or responses into issues, screenshots or AI tools.
+
+For local work, register `http://127.0.0.1:5173/settings` too and open the app at that address. `localhost` is refused.
+
+To turn it off, delete the variable and deploy again.
 
 ## What the terms say
 
@@ -70,6 +112,9 @@ The December 8, 2026 [announcement](https://developer.spotify.com/blog/2026-12-0
 
 These come from background knowledge. Check them before relying on them.
 
+- Browsers can read `Retry-After` from Spotify's answers. Without it Spark waits 60 seconds.
+- `show_dialog=true` still forces the consent screen. The PKCE page does not mention it.
+- A 403 without a reason means "not allowlisted" on a read and "not allowed now" on a command.
 - A missing active device returns 404 with reason `NO_ACTIVE_DEVICE`. A non-Premium account returns 403 with reason `PREMIUM_REQUIRED`.
 - Users remove app access from their Spotify account page. No client-side token revocation endpoint exists.
 - `open.spotify.com` links open the installed app on most phones.
@@ -97,7 +142,7 @@ The Web Playback SDK would make the browser tab the player. It needs broader sco
 
 - PKCE in the browser with a public client ID. No client secret anywhere. No Spotify calls from Lambda or MCP.
 - Scopes: `user-read-playback-state` and `user-modify-playback-state`. No others.
-- Tokens stay in memory. A reload means reconnecting. Only the one-time verifier and `state` go in `sessionStorage`, deleted after exchange.
+- Tokens stay in memory. A reload means reconnecting. Only the one-time verifier, `state` and the Spark subject go in `sessionStorage`, deleted after exchange.
 - Never put tokens or codes in logs, errors, analytics, URLs kept in history, or the service worker cache. Strip the callback query at once.
 - Clear tokens, metadata and art on disconnect, Spark sign-out and athlete change. Abort requests in flight.
 - Spotify data never reaches Spark's API, database, training history, exports, MCP tools or coach.
@@ -115,8 +160,9 @@ The Web Playback SDK would make the browser tab the player. It needs broader sco
 |---|---|
 | Premium missing | Say playback control needs Premium. Hide controls. Keep "Open Spotify". |
 | No active device | Say "Start music in Spotify, then tap again". Link to Spotify. |
+| Spotify unreachable or failing | Say so. Drop metadata. Disable controls until a read works. |
 | Restricted device or action | Disable the control. |
-| Revoked or expired | Refresh once. On failure, clear and offer reconnect. Never redirect mid-workout without a tap. |
+| Revoked or expired | Refresh once. On failure, clear and offer reconnect in Settings. Never redirect mid-workout without a tap. |
 | Not allowlisted | Say this account has no access. Disconnect. |
 | Rate or quota limit | Pause requests until `Retry-After`. |
 | Offline | Disable controls. Drop metadata. The athlete's own player is unaffected. |
@@ -134,7 +180,7 @@ The Media Session API describes media that the page itself plays. It cannot cont
 
 ## Test matrix
 
-Use a simulated Spotify transport, clock and credentials. No live calls. All data is invented.
+Covered by `app/src/music/*.test.ts*` and `e2e/issue-17-spotify.spec.ts`. Simulated transport, clock and credentials. No live calls. All data is invented.
 
 | Case | Expect |
 |---|---|
@@ -156,7 +202,7 @@ Use a simulated Spotify transport, clock and credentials. No live calls. All dat
 
 ## Open questions for the owner
 
-1. Is Spark a game under the Policy? Will you ask Spotify before any prototype, or accept the risk for private use?
+1. Answered on 2026-12-31: the owner says it is not a game and accepts the risk.
 2. Will Spark ever charge, carry ads or take sponsors? If so, drop playback. A coaching business around Spark may count.
 3. Is a six-user ceiling useful enough to justify the work?
 4. Is reconnecting after each reload acceptable? Keeping a refresh token needs encrypted storage and a new review.

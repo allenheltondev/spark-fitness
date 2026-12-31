@@ -12,10 +12,19 @@ export const METHODS = {
   'lifted-record': 'lifted-record-v1',
   'projected-total': 'projected-total-v1',
   'achieved-total': 'achieved-total-v1',
-  density: 'density-v1',
+  density: 'density-v2',
   'ghost-lead': 'ghost-lead-v1',
+  'ghost-benchmark': 'ghost-benchmark-v1',
+  'ghost-race': 'ghost-race-v1',
   'session-exceptions': 'session-exceptions-v1',
   adherence: 'adherence-v1',
+  'target-epley-inverse': 'target-epley-inverse-v2',
+  'target-carry-forward': 'target-carry-forward-v2',
+  trend: 'trend-v2',
+  'strength-backtest': 'strength-backtest-v1',
+  'strength-forecast': 'strength-forecast-v2',
+  'pace-decay': 'pace-decay-v1',
+  'mood-pairs': 'mood-pairs-v1',
 } as const;
 export type Method = keyof typeof METHODS;
 
@@ -51,6 +60,14 @@ export const EXCLUSION_DETAILS = {
   body_weight_unknown: 'Body weight on that date is unknown',
   implement_count_unknown: 'The number of implements is unknown',
   assistance_exceeds_body_weight: 'Assistance exceeds body weight',
+  not_finished: 'The session was not finished',
+  different_work: 'The session prescribed different work from the latest one',
+  different_timing: 'The session was timed by block and the latest one was not, or the other way round',
+  set_time_unknown: 'No time was recorded for the set',
+  set_time_unreliable: 'The set was logged within 10 seconds of the one before, so its time is not real',
+  work_varied: 'The work or the prescribed rest differed from the round before',
+  too_few_rounds: 'Fewer than 3 matching rounds in a row',
+  mood_one_sided: 'Only one of the two mood ratings was given',
 } as const;
 export type ExclusionReason = keyof typeof EXCLUSION_DETAILS;
 
@@ -73,7 +90,27 @@ export type MissingCode =
   | 'no_elapsed_time'
   | 'checkpoint_not_reached'
   | 'checkpoint_mismatch'
-  | 'no_schedule';
+  | 'no_block_timing'
+  | 'course_changed'
+  | 'not_raced'
+  | 'race_called_off'
+  | 'no_schedule'
+  | 'max_attempt'
+  | 'review_required'
+  | 'body_weight_unavailable'
+  | 'equipment_unavailable'
+  | 'increments_unknown'
+  | 'below_minimum'
+  | 'too_few_sessions'
+  | 'span_too_short'
+  | 'stale'
+  | 'not_current'
+  | 'no_clear_trend'
+  | 'backtest_too_short'
+  | 'not_better_than_baseline'
+  | 'beyond_tested_range'
+  | 'too_few_answers'
+  | 'private';
 
 export interface MissingData {
   code: MissingCode;
