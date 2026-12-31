@@ -1,4 +1,4 @@
-import { lengthUnitOf, type AthleteProfile } from '@spark/domain';
+import type { AthleteProfile } from '@spark/domain';
 import { Button, Card, Screen } from '@spark/ui';
 import { useContext, useState, type ReactNode } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
@@ -13,7 +13,7 @@ import { McpKeysCard } from '../settings/McpKeysCard';
 import { NotesCard } from '../settings/NotesCard';
 import { WEEKDAYS } from '../settings/profileForms';
 import { UnitsCard } from '../settings/UnitsCard';
-import { inputOf, useProfile, type SaveProfile } from '../settings/useProfile';
+import { useProfile, type SaveProfile } from '../settings/useProfile';
 import '../settings/settings.css';
 import { Brand } from './Brand';
 
@@ -50,8 +50,7 @@ const YOU: readonly Section[] = [
     id: 'about',
     title: 'About you',
     summary: () => 'Birth year, height, strength formula',
-    // Starts again when the length unit changes, because its height boxes do.
-    render: ({ api: _, ...props }) => <AboutCard key={lengthUnitOf(inputOf(props.profile))} {...props} />,
+    render: ({ api: _, ...props }) => <AboutCard {...props} />,
   },
 ];
 const TRAINING: readonly Section[] = [

@@ -207,10 +207,12 @@ function AddForm({
   reload: () => void;
 }) {
   const preferred = isWeightKind(kind) ? units.weight : units.length;
-  // Null follows the preferred unit and today, even if the profile loads or changes afterwards.
-  const [draft, setDraft] = useState<{ value: string; unit: MetricUnit | null; observedOn: string | null }>({
+  // Null follows the preferred unit and today, even if the profile loads or changes afterwards. A typed number
+  // keeps the unit it was typed in: 190 lb must never become 190 kg.
+  const [draft, setDraft] = useState<{ value: string; unit: MetricUnit | null; picked: boolean; observedOn: string | null }>({
     value: '',
     unit: null,
+    picked: false,
     observedOn: null,
   });
   const entry = { value: draft.value, unit: draft.unit ?? preferred, observedOn: draft.observedOn ?? today };
@@ -229,7 +231,7 @@ function AddForm({
       'Added',
     );
     if (!done) return;
-    setDraft({ value: '', unit: draft.unit, observedOn: null });
+    setDraft({ value: '', unit: draft.picked ? draft.unit : null, picked: draft.picked, observedOn: null });
     setId(newOperationId());
     await saved();
   }
@@ -243,9 +245,11 @@ function AddForm({
         errors={errorsOf(state)}
         onChange={(next) => {
           reset();
+          const picked = draft.picked || next.unit !== entry.unit;
           setDraft({
             value: next.value,
-            unit: next.unit === preferred ? null : next.unit,
+            unit: picked || next.value.trim() ? next.unit : null,
+            picked,
             observedOn: next.observedOn === today ? null : next.observedOn,
           });
         }}

@@ -91,6 +91,62 @@ describe('menu', () => {
     expect(card('Goals and limits').getByLabelText('Goals')).toHaveValue('Half-written');
   });
 
+  /** Saves kg, and with it cm, in Units. */
+  const switchToMetric = async () => {
+    const units = card('Units and time zone');
+    fireEvent.click(units.getByLabelText('Kilograms (kg)'));
+    fireEvent.click(units.getByLabelText('Centimetres (cm)'));
+    press(units, 'Save units');
+    await units.findByText('Saved');
+  };
+
+  it('keeps the unit a number was typed in when the preferred unit changes', async () => {
+    await open();
+    expect(card('Body weight and measurements').getByLabelText('Unit')).toHaveValue('lb');
+    type(card('Body weight and measurements'), 'Body weight', '190');
+    await switchToMetric();
+    const measurements = card('Body weight and measurements');
+    expect(measurements.getByLabelText('Unit')).toHaveValue('lb');
+    press(measurements, 'Add entry');
+    await measurements.findByText('Added');
+    expect(api.logBodyMetric.mock.calls[0]![0].payload).toMatchObject({ value: 190, unit: 'lb' });
+    // Nothing is typed any more, so the next one follows the preference.
+    expect(measurements.getByLabelText('Unit')).toHaveValue('kg');
+  });
+
+  it('keeps unsaved facts and converts an unsaved height when the length unit changes', async () => {
+    await open();
+    const about = card('About you');
+    type(about, 'Birth year', '1987');
+    fireEvent.click(about.getByLabelText('Female'));
+    type(about, 'Height, feet', '5');
+    type(about, 'Height, inches', '8');
+    await switchToMetric();
+    const metric = card('About you');
+    expect(metric.getByLabelText('Birth year')).toHaveValue('1987');
+    expect(metric.getByLabelText('Female')).toBeChecked();
+    expect(metric.getByLabelText('Height (cm)')).toHaveValue('172.7');
+    press(metric, 'Save about you');
+    await metric.findByText('Saved');
+    expect(api.putProfile.mock.calls[1]![0].payload).toMatchObject({ birthYear: 1987, strengthSex: 'female', height: { value: 172.7, unit: 'cm' } });
+  });
+
+  it('leaves a height it cannot convert as typed, and a saved one as entered', async () => {
+    const height = { value: 171, unit: 'cm' } as const;
+    api.getProfile.mockResolvedValue({ ...profile, height });
+    await open();
+    type(card('About you'), 'Height, inches', 'seven');
+    await switchToMetric();
+    expect(card('About you').getByLabelText('Height, inches')).toHaveValue('seven');
+    // Finishing the number must not swap the boxes under the athlete's fingers.
+    const about = card('About you');
+    type(about, 'Height, inches', '7.3');
+    expect(about.getByLabelText('Height, inches')).toHaveValue('7.3');
+    press(about, 'Save about you');
+    await about.findByText('Saved');
+    expect(api.putProfile.mock.calls[1]![0].payload.height).toEqual(height);
+  });
+
   it('opens a section from its address, and the menu for one that does not exist', async () => {
     await open('/settings/equipment');
     expect(screen.getByRole('heading', { level: 1, name: 'Equipment and increments' })).toBeInTheDocument();

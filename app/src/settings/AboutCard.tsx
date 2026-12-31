@@ -2,7 +2,7 @@ import { lengthUnitOf, PERSONAL_PROFILE_FIELDS, type StrengthSex } from '@spark/
 import { Button, Card } from '@spark/ui';
 import { useState, type FormEvent } from 'react';
 import { Choice, errorsOf, SaveStatus, TextInput, toNumber } from './fields';
-import { heightDraft, heightIssues, heightOf, profileIssues } from './profileForms';
+import { convertHeightDraft, heightDraft, heightIssues, heightOf, profileIssues, type HeightDraft } from './profileForms';
 import type { ProfileCardProps } from './UnitsCard';
 import { inputOf } from './useProfile';
 import { useSave } from './useSave';
@@ -15,9 +15,16 @@ const SEXES = [
 
 /** Optional facts. Birth year and height only inform a coach; the sex picks a strength-score formula. */
 export function AboutCard({ profile, save, reload }: ProfileCardProps) {
-  const unit = lengthUnitOf(inputOf(profile));
+  const preferred = lengthUnitOf(inputOf(profile));
   const [birthYear, setBirthYear] = useState(profile?.birthYear?.toString() ?? '');
-  const [height, setHeight] = useState(() => heightDraft(profile?.height, unit));
+  const [{ height, unit, seen }, setDraft] = useState(() => ({ height: heightDraft(profile?.height, preferred), unit: preferred, seen: preferred }));
+  const setHeight = (next: HeightDraft) => setDraft({ height: next, unit, seen });
+  const isUntouched = JSON.stringify(height) === JSON.stringify(heightDraft(profile?.height, unit));
+  // The boxes change with the preferred unit, once, unless they hold something that cannot be converted.
+  if (seen !== preferred) {
+    const converted = isUntouched ? heightDraft(profile?.height, preferred) : convertHeightDraft(height, unit, preferred);
+    setDraft(converted ? { height: converted, unit: preferred, seen: preferred } : { height, unit, seen: preferred });
+  }
   const [strengthSex, setSex] = useState<StrengthSex | ''>(profile?.strengthSex ?? '');
   const { state, run, invalid, reset } = useSave();
   const errors = errorsOf(state);
@@ -26,13 +33,12 @@ export function AboutCard({ profile, save, reload }: ProfileCardProps) {
   function submit(event: FormEvent) {
     event.preventDefault();
     // Untouched boxes keep the height as it was entered, not as it was rounded or converted.
-    const untouched = JSON.stringify(height) === JSON.stringify(heightDraft(profile?.height, unit));
     const changes = {
       birthYear: toNumber(birthYear),
-      height: untouched ? profile?.height : heightOf(height, unit),
+      height: isUntouched ? profile?.height : heightOf(height, unit),
       strengthSex: strengthSex || undefined,
     };
-    const parts = untouched ? [] : heightIssues(height, unit);
+    const parts = isUntouched ? [] : heightIssues(height, unit);
     const whole = profileIssues({ ...inputOf(profile), ...changes });
     // A wrong box explains more than the wrong total it makes.
     const issues = [...parts, ...whole.filter(({ path }) => parts.length === 0 || !path.startsWith('height'))];
