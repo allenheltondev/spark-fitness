@@ -280,6 +280,28 @@ describe('a read that a tap overtakes', () => {
     expect(spy).toHaveBeenCalledTimes(2);
   });
 
+  it('starts no read under a tap that crosses the poll deadline', async () => {
+    await show();
+    const read = vi.spyOn(music, 'read').mockRejectedValue(new TypeError('Failed to fetch'));
+    const send = defer<void>();
+    vi.spyOn(music, 'send').mockImplementationOnce(() => send.promise);
+    await act(() => vi.advanceTimersByTimeAsync(14_999));
+    await click('Pause music');
+
+    await pass(60);
+    expect(read).not.toHaveBeenCalled();
+    expect(button('Pause music')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByText('Spotify is not answering.')).not.toBeInTheDocument();
+
+    send.resolve();
+    await pass(0);
+    expect(button('Play music')).toBeEnabled();
+    await act(() => vi.advanceTimersByTimeAsync(999));
+    expect(read).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it('still honours a 429 on the older read', async () => {
     const { read, spy } = await pendingRead();
     await click('Pause music');

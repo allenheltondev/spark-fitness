@@ -103,6 +103,8 @@ export class MusicController {
     if (state.status !== 'connected' || state.busy || !navigator.onLine || this.limited()) return;
     const era = this.era;
     this.version += 1;
+    // A read that is already due would start under this command and could end it early.
+    clearTimeout(this.timer);
     this.set({ ...state, busy: true });
     try {
       await this.port.send(command);
@@ -164,7 +166,8 @@ export class MusicController {
     if (state.status !== 'connected' || state.busy || state.notice === 'premium' || !this.watchers || !navigator.onLine || document.visibilityState === 'hidden') return;
     const wait = this.dueAt - Date.now();
     if (wait <= 0) void this.read();
-    else this.timer = setTimeout(() => void this.read(), wait);
+    // Through here again, so that whatever changed while waiting is checked.
+    else this.timer = setTimeout(this.schedule, wait);
   };
 
   private async read() {
