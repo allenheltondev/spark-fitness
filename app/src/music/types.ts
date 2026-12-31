@@ -1,4 +1,6 @@
-/** Everything here lives in memory only. None of it is training data. */
+import type { MusicMood } from '../musicSlot';
+
+/** What is playing lives in memory only. None of this file is training data. */
 export interface Track {
   title: string;
   artist: string;
@@ -7,6 +9,14 @@ export interface Track {
   url: string;
   art: string | null;
 }
+
+export interface Playlist {
+  id: string;
+  name: string;
+}
+
+/** Spotify's ID of the playlist the athlete chose for each mood. Names are always asked for again. */
+export type Picks = Readonly<Partial<Record<MusicMood, string>>>;
 
 export type Command = 'play' | 'pause' | 'next';
 
@@ -45,14 +55,20 @@ export class MusicError extends Error {
 export interface MusicPort {
   /** True once connected. False when the page is leaving for Spotify's consent screen. */
   connect(subject: string): Promise<boolean>;
-  /** Finishes a connection that this same athlete began before the page left. */
+  /** Finishes a connection that this same athlete began before the page left, or returns to one kept on this device. */
   resume(subject: string): Promise<'connected' | 'none' | 'denied' | 'failed'>;
-  /** Forgets everything at once. Answers still on their way are discarded. */
+  /** Forgets everything at once, here and on this device. Answers still on their way are discarded. */
   disconnect(): void;
   /** Null without an active device. */
   read(): Promise<Playback | null>;
-  /** One request to the active device, never repeated. */
-  send(command: Command): Promise<void>;
+  /** One request to the active device, never repeated. `play` can name a playlist, and otherwise resumes. */
+  send(command: Command, playlist?: string): Promise<void>;
+  /** The athlete's own list, up to a limit. */
+  playlists(): Promise<Playlist[]>;
+  readonly picks: Picks;
+  /** Known at once. Settles when it is kept, if this device can keep it. */
+  pick(mood: MusicMood, playlist: string | undefined): Promise<void>;
 }
 
 export const SPOTIFY_HOME = 'https://open.spotify.com';
+export const playlistUrl = (id: string) => `${SPOTIFY_HOME}/playlist/${id}`;

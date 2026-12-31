@@ -1,6 +1,9 @@
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { captureReturn } from './authorization';
 import { createSpotifyMusic } from './spotify';
+import { createVault } from './vault';
 
 // Every identifier, token and track here is invented, and `fetch` never leaves this file.
 const REDIRECT = 'https://spark.test/settings';
@@ -56,6 +59,7 @@ async function connected() {
 beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
+  vi.stubGlobal('indexedDB', new IDBFactory());
   navigate.mockClear();
   request.mockClear();
   answers = [];
@@ -63,7 +67,7 @@ beforeEach(() => {
 });
 
 describe('authorization', () => {
-  it('uses PKCE with two scopes, asks which account, and keeps nothing after the exchange', async () => {
+  it('uses PKCE with three scopes, asks which account, and keeps nothing readable after the exchange', async () => {
     const music = create();
     expect(await music.connect('sub-a')).toBe(false);
     const query = asked();
@@ -71,7 +75,7 @@ describe('authorization', () => {
       client_id: 'invented-client',
       response_type: 'code',
       redirect_uri: REDIRECT,
-      scope: 'user-read-playback-state user-modify-playback-state',
+      scope: 'user-read-playback-state user-modify-playback-state playlist-read-private',
       code_challenge_method: 'S256',
       show_dialog: 'true',
     });
@@ -86,7 +90,9 @@ describe('authorization', () => {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body.code_verifier));
     expect(query.get('code_challenge')).toBe(Buffer.from(digest).toString('base64url'));
     expect([sessionStorage.length, localStorage.length]).toEqual([0, 0]);
-    expect(await music.resume('sub-a')).toBe('none');
+    // The code works once. Coming back again uses what the exchange left on this device.
+    expect(await music.resume('sub-a')).toBe('connected');
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -268,5 +274,145 @@ describe('expiry', () => {
     await expect(read).rejects.toMatchObject({ problem: 'unavailable' });
     await expect(music.read()).rejects.toMatchObject({ problem: 'expired' });
     expect(request).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('staying connected', () => {
+  /** A reload: a new adapter over the same device. */
+  async function reload(subject = 'sub-a') {
+    const music = create();
+    return { music, outcome: await music.resume(subject) };
+  }
+  const kept = () => createVault().load('sub-a');
+
+  it('comes back after a reload with its playlists, asks nothing until it must, and then renews', async () => {
+    await (await connected()).pick('easy', 'drift');
+    const { music, outcome } = await reload();
+    expect(outcome).toBe('connected');
+    expect(music.picks).toEqual({ easy: 'drift' });
+    expect(request).not.toHaveBeenCalled();
+    answers = [{ body: granted(2) }, { status: 204 }];
+    await music.read();
+    expect(form(0)).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'refresh-1' });
+    expect(await kept()).toEqual({ refresh: 'refresh-2', picks: { easy: 'drift' } });
+  });
+
+  it('opens nothing for another athlete, and deletes it', async () => {
+    await connected();
+    const { music, outcome } = await reload('sub-b');
+    expect(outcome).toBe('none');
+    await expect(music.read()).rejects.toMatchObject({ problem: 'expired' });
+    expect((await reload()).outcome).toBe('none');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('keeps nothing readable, and a key that no script can take out', async () => {
+    await (await connected()).pick('easy', 'drift');
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const open = indexedDB.open('spark-music');
+      open.onsuccess = () => resolve(open.result);
+    });
+    const all = await new Promise<unknown[]>((resolve) => {
+      const get = db.transaction('kept').objectStore('kept').getAll();
+      get.onsuccess = () => resolve(get.result);
+    });
+    db.close();
+    const [key, sealed] = all as [CryptoKey, { iv: Uint8Array; data: ArrayBuffer }];
+    expect(key.extractable).toBe(false);
+    expect(Buffer.from(sealed.data).toString('latin1')).not.toMatch(/refresh-1|drift|sub-a/);
+  });
+
+  it.each([
+    ['disconnecting', (music: ReturnType<typeof create>) => Promise.resolve(music.disconnect())],
+    [
+      'revoked access',
+      async (music: ReturnType<typeof create>) => {
+        answers = [{ status: 401 }, { status: 400, body: { error: 'invalid_grant' } }];
+        await expect(music.read()).rejects.toMatchObject({ problem: 'expired' });
+      },
+    ],
+  ])('deletes everything after %s', async (_, end) => {
+    const music = await connected();
+    await music.pick('easy', 'drift');
+    await end(music);
+    expect(music.picks).toEqual({});
+    expect(await kept()).toBeUndefined();
+    expect((await reload()).outcome).toBe('none');
+  });
+
+  it('stays connected when a renewal after a reload fails for lack of a connection', async () => {
+    await connected();
+    const { music } = await reload();
+    answers = [new TypeError('offline')];
+    await expect(music.read()).rejects.toMatchObject({ problem: 'unavailable' });
+    expect((await reload()).outcome).toBe('connected');
+  });
+
+  it('uses the token that another tab rotated', async () => {
+    const first = await connected();
+    const { music: second } = await reload();
+    answers = [{ body: granted(2) }, { status: 204 }];
+    await second.read();
+    now += 3_600_000;
+    request.mockClear();
+    answers = [{ body: granted(3) }, { status: 204 }];
+    await first.read();
+    expect(form(0).refresh_token).toBe('refresh-2');
+  });
+
+  it('ends here once another tab has disconnected, and brings nothing back', async () => {
+    const first = await connected();
+    const { music: second } = await reload();
+    second.disconnect();
+    await first.pick('easy', 'drift');
+    expect(await kept()).toBeUndefined();
+    now += 3_600_000;
+    await expect(first.read()).rejects.toMatchObject({ problem: 'expired' });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('lasts as long as the page where nothing can be stored', async () => {
+    vi.stubGlobal('indexedDB', { open: () => { throw new Error('blocked'); }, deleteDatabase: () => { throw new Error('blocked'); } });
+    const music = await connected();
+    await music.pick('easy', 'drift');
+    expect(music.picks).toEqual({ easy: 'drift' });
+    now += 3_600_000;
+    answers = [{ body: granted(2) }, { status: 204 }];
+    expect(await music.read()).toBeNull();
+    expect((await reload()).outcome).toBe('none');
+  });
+});
+
+describe('playlists', () => {
+  const page = (ids: string[], next: string | null = null) => ({ body: { items: ids.map((id) => ({ id, name: `List ${id}` })), next } });
+
+  it('reads every page, and skips what it cannot use', async () => {
+    const music = await connected();
+    answers = [page(['a'], 'more'), { body: { items: [null, { id: '../evil', name: 'x' }, { id: 'b', name: '' }], next: null } }];
+    expect(await music.playlists()).toEqual([{ id: 'a', name: 'List a' }, { id: 'b', name: 'Untitled playlist' }]);
+    expect(request.mock.calls.map(([url]) => new URL(url).search)).toEqual(['?limit=50&offset=0', '?limit=50&offset=50']);
+  });
+
+  it('stops after four pages', async () => {
+    const music = await connected();
+    answers = Array.from({ length: 5 }, (_, n) => page([`p${n}`], 'more'));
+    expect(await music.playlists()).toHaveLength(4);
+  });
+
+  it('does not take a refusal for a lost connection', async () => {
+    const music = await connected();
+    answers = [{ status: 403, body: {} }, { status: 204 }];
+    await expect(music.playlists()).rejects.toMatchObject({ problem: 'restricted' });
+    expect(await music.read()).toBeNull();
+  });
+
+  it('starts one on the active device', async () => {
+    const music = await connected();
+    answers = [{ status: 204 }];
+    await music.send('play', 'drift');
+    const [url, init] = request.mock.calls[0]!;
+    expect([init.method, url]).toEqual(['PUT', `${PLAYER}/play`]);
+    expect(JSON.parse(init.body as string)).toEqual({ context_uri: 'spotify:playlist:drift' });
+    expect(init.headers).toMatchObject({ 'content-type': 'application/json' });
   });
 });

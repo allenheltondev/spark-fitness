@@ -1,0 +1,120 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MusicController } from './controller';
+import { createSimulatedMusic, INVENTED_TRACKS, type SimulatedMusic } from './simulated';
+import { StartMusic } from './StartMusic';
+import { MusicError } from './types';
+import { WorkoutPlaylists } from './WorkoutPlaylists';
+
+let music: SimulatedMusic;
+let controller: MusicController;
+let stop: () => void;
+const pass = (seconds: number) => act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  music = createSimulatedMusic();
+  controller = new MusicController(music, 'sub-a');
+  stop = controller.start();
+  await controller.connect();
+});
+afterEach(() => {
+  cleanup();
+  stop();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+async function show(ui: ReactElement) {
+  render(<MemoryRouter>{ui}</MemoryRouter>);
+  await pass(0);
+}
+
+describe('choosing', () => {
+  const select = (name: RegExp) => screen.getByRole('combobox', { name });
+
+  it('keeps one playlist per mood, links to it, and plays nothing', async () => {
+    await show(<WorkoutPlaylists controller={controller} />);
+    fireEvent.change(select(/^Easy/), { target: { value: 'inventedDrift' } });
+    expect(select(/^Easy/)).toHaveDisplayValue('Slow Lantern Drift');
+    expect(screen.getByRole('link', { name: 'OPEN SPOTIFY at your Easy playlist' })).toHaveAttribute('href', 'https://open.spotify.com/playlist/inventedDrift');
+    expect(music.picks).toEqual({ easy: 'inventedDrift' });
+    fireEvent.change(select(/^Easy/), { target: { value: '' } });
+    expect(music.picks).toEqual({});
+    expect(music.commands).toEqual([]);
+  });
+
+  it('keeps a choice that the list does not show', async () => {
+    controller.pick('all-out', 'elsewhere');
+    await show(<WorkoutPlaylists controller={controller} />);
+    expect(select(/^All out/)).toHaveDisplayValue('Your choice, not in this list');
+  });
+
+  it('says why there is no list, and tries again on a tap', async () => {
+    vi.spyOn(music, 'playlists').mockRejectedValueOnce(new MusicError('unavailable'));
+    await show(<WorkoutPlaylists controller={controller} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Spotify is not answering.');
+    expect(select(/^Easy/)).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await pass(0);
+    expect(select(/^Easy/)).toBeEnabled();
+  });
+});
+
+describe('before a workout', () => {
+  const play = () => screen.getByRole('button', { name: 'Play Easy playlist' });
+
+  it('starts the playlist for the mood on one tap, then shows what plays', async () => {
+    controller.pick('easy', 'inventedDrift');
+    await show(<StartMusic controller={controller} mood="easy" />);
+    expect(music.commands).toEqual([]);
+    fireEvent.click(play());
+    await pass(1);
+    expect(music.commands).toEqual(['play inventedDrift']);
+    expect(screen.getByText(INVENTED_TRACKS[1]!.title)).toBeInTheDocument();
+  });
+
+  it.each(['no-device', 'premium', 'unavailable'] as const)('opens the playlist in Spotify instead when %s', async (scenario) => {
+    controller.pick('easy', 'inventedDrift');
+    music.simulate(scenario);
+    await show(<StartMusic controller={controller} mood="easy" />);
+    expect(screen.getByRole('link', { name: 'Open Easy playlist in Spotify' })).toHaveAttribute('href', 'https://open.spotify.com/playlist/inventedDrift');
+    expect(screen.getByRole('status')).not.toBeEmptyDOMElement();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('offers the link when the device went away before the tap', async () => {
+    controller.pick('easy', 'inventedDrift');
+    await show(<StartMusic controller={controller} mood="easy" />);
+    music.simulate('no-device');
+    fireEvent.click(play());
+    await pass(0);
+    expect(screen.getByRole('link', { name: 'Open Easy playlist in Spotify' })).toBeInTheDocument();
+  });
+
+  it('works while music plays on a device that then refuses to resume', async () => {
+    controller.pick('easy', 'inventedDrift');
+    vi.spyOn(music, 'read').mockResolvedValue({ playing: true, track: null, can: { play: false, pause: true, next: true } });
+    await show(<StartMusic controller={controller} mood="easy" />);
+    expect(play()).toBeEnabled();
+  });
+
+  it('points to settings before the first choice, and is quiet about a mood left out', async () => {
+    const read = vi.spyOn(music, 'read');
+    await show(<StartMusic controller={controller} mood="easy" />);
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/settings/music');
+    act(() => controller.pick('all-out', 'inventedLoud'));
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    await pass(60);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('is absent while disconnected', async () => {
+    controller.pick('easy', 'inventedDrift');
+    await show(<StartMusic controller={controller} mood="easy" />);
+    act(() => controller.disconnect());
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+});

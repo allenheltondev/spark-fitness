@@ -6,7 +6,9 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { useAction, useCalendar, useDataSource, useToday } from '../data';
 import { longDate, relativeDay, startOfWeek } from '../dates';
+import { MusicStartSlot } from '../musicSlot';
 import { RestDayStats } from '../progress';
+import { openingMood } from '../workout/musicMood';
 import { WorkoutPreview, WorkoutSummary } from '../workout/WorkoutPreview';
 import { Brand } from './Brand';
 import { EmptyState } from './EmptyState';
@@ -113,6 +115,7 @@ function Planned({ view }: { view: ViewOf<'workout'> }) {
         <Spark energy="excited" emotion="happy" size="5.5rem" cue="hidden" />
       </div>
       <WorkoutSummary workout={workout.workout} />
+      <MusicStartSlot mood={openingMood(workout.workout)} />
       <Button block disabled={busy} onClick={() => void start(workout)}>
         {busy ? 'Starting…' : 'Start workout'}
       </Button>

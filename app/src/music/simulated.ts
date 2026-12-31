@@ -1,4 +1,4 @@
-import { MusicError, SPOTIFY_HOME, type Command, type MusicPort, type Playback, type Track } from './types';
+import { MusicError, SPOTIFY_HOME, type Command, type MusicPort, type Picks, type Playback, type Playlist, type Track } from './types';
 
 const cover = (from: string, to: string) =>
   `data:image/svg+xml,${encodeURIComponent(
@@ -10,6 +10,12 @@ export const INVENTED_TRACKS: readonly Track[] = [
   { title: 'Paper Lantern Sprint', artist: 'The Made-Up Meteors', explicit: false, url: `${SPOTIFY_HOME}/`, art: cover('#3a4bd8', '#6ff2b4') },
   { title: 'Cardboard Thunder (Extended Garage Rehearsal)', artist: 'Placeholder Parade & Friends', explicit: true, url: `${SPOTIFY_HOME}/`, art: cover('#8a2b6b', '#ffb03a') },
   { title: 'Test Tone Tango', artist: 'Fixture Five', explicit: false, url: `${SPOTIFY_HOME}/`, art: cover('#1c6b5a', '#fff6e0') },
+];
+
+export const INVENTED_PLAYLISTS: readonly Playlist[] = [
+  { id: 'inventedDrift', name: 'Slow Lantern Drift' },
+  { id: 'inventedSteady', name: 'Steady Cardboard Hours' },
+  { id: 'inventedLoud', name: 'Loudest Imaginary Garage' },
 ];
 
 export const SCENARIOS = {
@@ -27,14 +33,15 @@ export type Scenario = keyof typeof SCENARIOS;
 
 export interface SimulatedMusic extends MusicPort {
   simulate(scenario: Scenario): void;
-  /** Every command that reached the simulated player, in order. */
-  readonly commands: readonly Command[];
+  /** Every command that reached the simulated player, in order. A playlist follows its `play`. */
+  readonly commands: readonly string[];
   readonly connected: boolean;
 }
 
 /** A Spotify player without Spotify, for tests and the playground. It makes no request. */
 export function createSimulatedMusic(): SimulatedMusic {
-  const commands: Command[] = [];
+  const commands: string[] = [];
+  let picks: Picks = {};
   let connected = false;
   let playing = true;
   let index = 0;
@@ -62,6 +69,7 @@ export function createSimulatedMusic(): SimulatedMusic {
     resume: () => Promise.resolve('none'),
     disconnect() {
       connected = false;
+      picks = {};
     },
     // Async functions, so that a failure rejects as it would over the network.
     // eslint-disable-next-line @typescript-eslint/require-await
@@ -76,12 +84,25 @@ export function createSimulatedMusic(): SimulatedMusic {
       };
     },
     // eslint-disable-next-line @typescript-eslint/require-await
-    async send(command) {
-      commands.push(command);
+    async send(command: Command, playlist) {
+      commands.push(playlist ? `${command} ${playlist}` : command);
       check();
       if (scenario === 'no-device' || scenario === 'restricted') throw new MusicError(scenario);
-      if (command === 'next') index += 1;
+      if (command === 'next' || playlist) index += 1;
       playing = command !== 'pause';
+    },
+    // eslint-disable-next-line @typescript-eslint/require-await
+    async playlists() {
+      check();
+      return [...INVENTED_PLAYLISTS];
+    },
+    get picks() {
+      return picks;
+    },
+    pick(mood, playlist) {
+      const { [mood]: _, ...others } = picks;
+      picks = playlist ? { ...others, [mood]: playlist } : others;
+      return Promise.resolve();
     },
   };
 }

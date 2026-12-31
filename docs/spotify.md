@@ -8,6 +8,8 @@ Issue [#17](https://github.com/allenheltondev/spark-fitness/issues/17). Research
 
 **Owner's decision, 2026-12-31:** "Spotify is good. It's not a game." The owner accepts the risk below. Spotify has not confirmed it. Later the same day the owner asked for it in production, which replaces the earlier rule that kept it out. Spotify's rules limit who may use it and forbid commercial use. They do not depend on the environment.
 
+**Owner's decision, 2026-12-31, second round:** the audience is the owner and two people close to them. The owner asked for a connection that survives a reload, and for playlists chosen by how hard the work is. This replaces two earlier rules: that tokens stay in memory only, and that the module knows nothing about the workout. It now learns one word, the mood the workout opens with. It still never acts without a tap.
+
 The Developer Policy says "Do not create a game". It does not define a game or mention fitness. Spark has a reactive character, ghost races and records. Spotify could read that as a game.
 
 The prototype may exist only while all of these hold:
@@ -28,9 +30,14 @@ Code: `app/src/music`. Evidence: [`evidence/issue-17`](evidence/issue-17), with 
 - **Settings → Music** (`/settings/music`) connects and disconnects. Spotify returns to `/settings`, the registered address, and the app opens Music from there. The player sits above the primary actions during a set, in rest and while paused. It has play or pause, next, and a link to Spotify.
 - It is remote control. The Web Playback SDK is not used, so nothing is loaded from Spotify except cover art.
 - `MusicPort` is the one door to Spotify. `spotify.ts` implements it with PKCE. `simulated.ts` is an invented player for tests and the playground.
-- Tokens and metadata stay in memory. `sessionStorage` holds the verifier, `state` and the Spark subject during consent only. The subject stops one athlete from finishing another's connection.
+- **Workout playlists.** In Settings the athlete picks one of their playlists for each mood: Easy, Working and All out. Today offers the one for the workout's first set. One tap plays it on the active device. Without a device, without Premium or while Spotify is failing, the same place is a link that opens the playlist in Spotify.
+- The mood comes from the energy the coach programmed (`app/src/workout/musicMood.ts`): `chill` and any warm-up set are Easy, `excited` and `determined` are Working, `ember` and `ignition` are All out.
+- **Staying connected.** The refresh token and the chosen playlist IDs are kept in the IndexedDB database `spark-music`, encrypted with AES-GCM under a key that scripts cannot export (`vault.ts`). The record opens only for the athlete who saved it. Access tokens, names, covers and what played stay in memory. This protects a copied file, not a phone someone else has unlocked or a script running in Spark's own origin.
+- That database is deleted on disconnect, sign-out, a session that ended, an athlete change, a revoked or expired refresh token, and by the next launch of a build without a client ID. Where nothing can be stored, a connection lasts as long as the page.
+- Tabs take turns to renew and use the newest token, because a rotated one stops working. A disconnect in one tab ends the others at their next renewal, within the hour.
+- `sessionStorage` holds the verifier, `state` and the Spark subject during consent only. The subject stops one athlete from finishing another's connection.
 - Spotify's consent screen always asks which account to use, so a shared phone does not silently reuse someone else's.
-- Reads happen at most every 15 seconds, only with a player on screen. They back off after failures.
+- Reads happen at most every 15 seconds, only with a player on screen or a playlist offered on Today. The playlist list is read when Music settings open, in at most four requests. They back off after failures.
 - Sign-out, an athlete change, a revoked session and disconnect all drop the connection.
 - Training does not import the module. The app loads it beside itself, so a failure removes the player and nothing else. A test enforces the import rule.
 - Podcasts and ads show no controls. Spotify asks for seeking on podcasts.
@@ -54,7 +61,8 @@ No one has done this yet. Only the simulated player and invented answers were te
 
 **Then**, after the next deploy of that environment (a merge to `main` for production, a pull request for staging):
 
-1. Start music in the Spotify app. Open **Settings → Music → Connect Spotify**.
+1. Start music in the Spotify app. Open **Settings → Music → Connect Spotify**. Anyone connected before playlists existed must connect again, to grant the new permission.
+   Choose playlists, reload, and check that Music is still connected. Then play one from Today.
 2. Check play, pause and next during a set, and that the browser console shows no security policy errors. The cover host is an assumption. If covers fail, the console names the blocked host, which then belongs in `SecurityHeaders` in `template.yaml`.
 3. Check no active device, airplane mode, access removed on the Spotify account page, an account without Premium, an account not on the list, and the installed app on iOS.
 4. Compare each result with [Failure states](#prototype-constraints). Do not paste real tracks, covers or responses into issues, screenshots or AI tools.
@@ -118,6 +126,9 @@ These come from background knowledge. Check them before relying on them.
 - `show_dialog=true` still forces the consent screen. The PKCE page does not mention it.
 - A 403 without a reason means "not allowlisted" on a read and "not allowed now" on a command.
 - A missing active device returns 404 with reason `NO_ACTIVE_DEVICE`. A non-Premium account returns 403 with reason `PREMIUM_REQUIRED`.
+- `PUT /me/player/play` accepts a browser request with a JSON body, and starting a playlist follows the athlete's own shuffle setting.
+- Keeping a playlist's ID is not keeping "Spotify Content". The Terms do not mention IDs. They forbid persistent copies of content, which they define to include playlists and metadata. Spark treats IDs as user data all the same: encrypted, and deleted on disconnect.
+- The encryption-at-rest rule was read from a summary of the Terms, not word for word.
 - Users remove app access from their Spotify account page. No client-side token revocation endpoint exists.
 - `open.spotify.com` links open the installed app on most phones.
 - Installed PWAs, especially on iOS, can lose session state across an OAuth redirect.
@@ -127,10 +138,10 @@ These come from background knowledge. Check them before relying on them.
 
 **Playback**
 
-- Only play, pause, next and "Open Spotify". Each runs from its own button tap.
+- Only play, pause, next, play a chosen playlist and "Open Spotify". Each runs from its own button tap.
 - No swipe, shake, voice, heart rate or other input.
 - Workout start, sets, rest, timers, energy states, records and ghost races never start, stop, change, queue or time music.
-- The playback module takes no workout state. Workout code does not import it.
+- The playback module takes one thing from training, the mood a workout opens with, and only to decide which playlist to offer. Workout code does not import it.
 - No visual follows track position, tempo or beat. Spark's motion is independent of music.
 - Spark plays no sound while the integration is enabled.
 - No automatic retry of a command. No replay of a command after reconnect or offline.
@@ -143,10 +154,11 @@ The Web Playback SDK would make the browser tab the player. It needs broader sco
 **Authorization and data**
 
 - PKCE in the browser with a public client ID. No client secret anywhere. No Spotify calls from Lambda or MCP.
-- Scopes: `user-read-playback-state` and `user-modify-playback-state`. No others.
-- Tokens stay in memory. A reload means reconnecting. Only the one-time verifier, `state` and the Spark subject go in `sessionStorage`, deleted after exchange.
+- Scopes: `user-read-playback-state`, `user-modify-playback-state` and `playlist-read-private`. No others.
+- Access tokens stay in memory. The refresh token is kept encrypted, as described above. Only the one-time verifier, `state` and the Spark subject go in `sessionStorage`, deleted after exchange.
 - Never put tokens or codes in logs, errors, analytics, URLs kept in history, or the service worker cache. Strip the callback query at once.
-- Clear tokens, metadata and art on disconnect, Spark sign-out and athlete change. Abort requests in flight.
+- Never read what is in a playlist, sort or score songs, or look up tempo elsewhere. Spotify forbids analysis and closed its tempo and recommendation endpoints to new apps in [November 2024](https://developer.spotify.com/blog/2024-11-27-changes-to-the-web-api).
+- Clear tokens, playlist choices, metadata and art on disconnect, Spark sign-out and athlete change. Abort requests in flight.
 - Spotify data never reaches Spark's API, database, training history, exports, MCP tools or coach.
 - Fixtures and screenshots use invented tracks and placeholder art. No real Spotify content in the repo or in AI tools.
 
@@ -182,7 +194,7 @@ The Media Session API describes media that the page itself plays. It cannot cont
 
 ## Test matrix
 
-Covered by `app/src/music/*.test.ts*` and `e2e/issue-17-spotify.spec.ts`. Simulated transport, clock and credentials. No live calls. All data is invented.
+Covered by `app/src/music/*.test.ts*`, `app/src/workout/musicMood.test.ts` and `e2e/issue-17-spotify.spec.ts`. Simulated transport, clock and credentials. No live calls. All data is invented.
 
 | Case | Expect |
 |---|---|
@@ -193,7 +205,12 @@ Covered by `app/src/music/*.test.ts*` and `e2e/issue-17-spotify.spec.ts`. Simula
 | Non-Premium | Controls hidden. Link remains. |
 | Access token expiry | One refresh, one retry of the read. Commands need a new tap after failure. |
 | Refresh rotation | New refresh token replaces old. |
-| `invalid_grant` (revoked or six months) | Tokens cleared. Reconnect offered. Logging unaffected. |
+| Reload, with or without a connection | Still connected, with the same playlists. |
+| Another athlete on the same device | Opens nothing. The first athlete's record is deleted. |
+| Two tabs | The newest token is used. A disconnect is never undone. |
+| Playlist chosen, Today opened | Nothing plays until a tap. |
+| Playlist without a device | A link to the playlist in Spotify. |
+| `invalid_grant` (revoked or six months) | Tokens and playlist choices cleared. Reconnect offered. Logging unaffected. |
 | Refresh network error, 429 or 5xx | Token kept. Backoff. |
 | Not allowlisted 403 | Disconnected with a clear message. |
 | `QUOTA_EXCEEDED` | No retry before `Retry-After`. |
@@ -206,7 +223,7 @@ Covered by `app/src/music/*.test.ts*` and `e2e/issue-17-spotify.spec.ts`. Simula
 
 1. Answered on 2026-12-31: the owner says it is not a game and accepts the risk.
 2. Will Spark ever charge, carry ads or take sponsors? If so, drop playback. A coaching business around Spark may count.
-3. Is a six-user ceiling useful enough to justify the work?
-4. Is reconnecting after each reload acceptable? Keeping a refresh token needs encrypted storage and a new review.
+3. Answered on 2026-12-31: yes. It is for the owner and two others.
+4. Answered on 2026-12-31: no. The connection is kept, encrypted. A security review of `vault.ts` is still wanted.
 5. Who writes the privacy policy and end user agreement?
 6. Should the shipped app offer a music-app link at all? Which services?

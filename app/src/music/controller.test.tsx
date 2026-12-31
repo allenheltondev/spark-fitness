@@ -397,7 +397,7 @@ it('shares no code with training, in either direction', () => {
   const music = imports.filter(({ file }) => file.startsWith('./'));
   expect(music.length).toBeGreaterThan(5);
   for (const { file, from } of music) {
-    for (const name of from) expect(name, file).toMatch(/^(\.\/.*|\.\.\/musicSlot|@spark\/ui|react|react-router-dom)$/);
+    for (const name of from) expect(name, file).toMatch(/^(\.\/.*|\.\.\/musicSlot|@spark\/ui|idb|react|react-router-dom)$/);
   }
   const users = imports.filter(({ file, from }) => !file.startsWith('./') && from.some((name) => /(^|\/)music\//.test(name)));
   expect(users.map(({ file }) => file).sort()).toEqual(['../App.tsx', '../main.tsx', '../playground/MusicPreview.tsx']);

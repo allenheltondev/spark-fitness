@@ -1,9 +1,14 @@
 import { clearPending, savePending, takeReturn } from './authorization';
-import { MusicError, SPOTIFY_HOME, type Command, type MusicPort, type Playback, type Track } from './types';
+import { MusicError, SPOTIFY_HOME, type Command, type MusicPort, type Picks, type Playback, type Playlist, type Track } from './types';
+import { createVault, exclusive, type Vault } from './vault';
 
 const ACCOUNTS = 'https://accounts.spotify.com';
 const PLAYER = 'https://api.spotify.com/v1/me/player';
-const SCOPES = 'user-read-playback-state user-modify-playback-state';
+const PLAYLISTS = 'https://api.spotify.com/v1/me/playlists';
+const SCOPES = 'user-read-playback-state user-modify-playback-state playlist-read-private';
+/** Four requests at most, because every athlete here shares one quota. */
+const PLAYLIST_PAGE = 50;
+const MAX_PLAYLISTS = 200;
 const TIMEOUT_MS = 10_000;
 /** Renews this long before the hour is over, so that a tap does not meet an expired token. */
 const EARLY_MS = 60_000;
@@ -22,6 +27,7 @@ export interface SpotifyOptions {
   navigate: (url: string) => void;
   fetch?: typeof fetch;
   now?: () => number;
+  vault?: Vault;
 }
 
 interface Tokens {
@@ -30,10 +36,17 @@ interface Tokens {
   expiresAt: number;
 }
 
-/** Remote control of the athlete's own Spotify player: PKCE, no secret, tokens in this closure only. */
-export function createSpotifyMusic({ clientId, redirectUri, navigate, now = Date.now, ...options }: SpotifyOptions): MusicPort {
+/**
+ * Remote control of the athlete's own Spotify player: PKCE and no secret. The access token stays in this
+ * closure. The refresh token and the chosen playlists are also kept encrypted, so that a reload changes nothing.
+ */
+export function createSpotifyMusic({ clientId, redirectUri, navigate, now = Date.now, vault = createVault(), ...options }: SpotifyOptions): MusicPort {
   const request = options.fetch ?? ((input, init) => fetch(input, init));
   let tokens: Tokens | undefined;
+  let picks: Picks = {};
+  let subject = '';
+  /** Whether this connection is on the device. Without storage it lasts as long as the page. */
+  let kept = false;
   let refreshing: Promise<void> | undefined;
   /** Replaced on every disconnect. Work begun under an earlier one may not change anything. */
   let connection = new AbortController();
@@ -43,7 +56,10 @@ export function createSpotifyMusic({ clientId, redirectUri, navigate, now = Date
     connection = new AbortController();
     tokens = undefined;
     refreshing = undefined;
+    picks = {};
+    kept = false;
     clearPending();
+    vault.clear().catch(() => {});
   }
 
   async function call(url: string, init: RequestInit): Promise<Response> {
@@ -74,27 +90,42 @@ export function createSpotifyMusic({ clientId, redirectUri, navigate, now = Date
     const { access_token: access, refresh_token: refresh = tokens?.refresh, expires_in: seconds } = body;
     if (typeof access !== 'string' || typeof refresh !== 'string' || typeof seconds !== 'number') throw new MusicError('unavailable');
     tokens = { access, refresh, expiresAt: now() + seconds * 1000 };
+    // Before anything uses it: with rotation, the one that is stored no longer works.
+    if (kept) await vault.change(subject, (before) => ({ ...before, refresh })).catch(() => {});
+    if (signal.aborted) throw new MusicError('unavailable');
+  }
+
+  /** Another tab may have rotated the token, or disconnected, since this one last looked. */
+  async function refresh(signal: AbortSignal): Promise<void> {
+    const stored = kept ? await vault.load(subject).catch(() => null) : null;
+    if (signal.aborted || !tokens) throw new MusicError('unavailable');
+    if (stored === undefined) {
+      forget();
+      throw new MusicError('expired');
+    }
+    await requestTokens({ grant_type: 'refresh_token', refresh_token: stored?.refresh ?? tokens.refresh });
   }
 
   /** One at a time: with rotation, a second refresh would use a token that no longer works. */
   function renew(): Promise<void> {
     if (!tokens) return Promise.reject(new MusicError('expired'));
-    const current = (refreshing ??= requestTokens({ grant_type: 'refresh_token', refresh_token: tokens.refresh }).finally(() => {
+    const { signal } = connection;
+    const current = (refreshing ??= exclusive('spark-music-refresh', () => refresh(signal)).finally(() => {
       if (refreshing === current) refreshing = undefined;
     }));
     return current;
   }
 
-  async function attempt(url: string, method: string) {
+  async function attempt(url: string, method: string, body?: object) {
     if (tokens && tokens.expiresAt - EARLY_MS <= now()) await renew();
     if (!tokens) throw new MusicError('expired');
     const { access } = tokens;
-    return { access, response: await call(url, { method, headers: { authorization: `Bearer ${access}` } }) };
+    return { access, response: await call(url, { method, headers: { authorization: `Bearer ${access}`, ...(body && { 'content-type': 'application/json' }) }, ...(body && { body: JSON.stringify(body) }) }) };
   }
 
   /** A refused token is renewed once. Only a read then asks again: a command waits for another tap. */
-  async function authorized(url: string, method: 'GET' | 'PUT' | 'POST'): Promise<Response> {
-    const { access, response } = await attempt(url, method);
+  async function authorized(url: string, method: 'GET' | 'PUT' | 'POST', body?: object): Promise<Response> {
+    const { access, response } = await attempt(url, method, body);
     if (response.status !== 401) return response;
     // Another request may have renewed it in the meantime.
     if (tokens?.access === access) await renew();
@@ -102,13 +133,13 @@ export function createSpotifyMusic({ clientId, redirectUri, navigate, now = Date
   }
 
   return {
-    async connect(subject) {
+    async connect(athlete) {
       forget();
       const { signal } = connection;
       const [state, verifier] = [random(), random()];
       const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
       if (signal.aborted) return false;
-      savePending({ subject, state, verifier });
+      savePending({ subject: athlete, state, verifier });
       const query = new URLSearchParams({
         client_id: clientId,
         response_type: 'code',
@@ -124,11 +155,25 @@ export function createSpotifyMusic({ clientId, redirectUri, navigate, now = Date
       return false;
     },
 
-    async resume(subject) {
-      const answer = takeReturn(subject);
+    async resume(athlete) {
+      const { signal } = connection;
+      subject = athlete;
+      const answer = takeReturn(athlete);
+      if (answer === 'none') {
+        const stored = await vault.load(athlete).catch(() => undefined);
+        if (signal.aborted || !stored) return 'none';
+        // The first request renews it, so returning works without a connection too.
+        tokens = { access: '', refresh: stored.refresh, expiresAt: 0 };
+        picks = stored.picks;
+        kept = true;
+        return 'connected';
+      }
       if (typeof answer === 'string') return answer;
       try {
         await requestTokens({ grant_type: 'authorization_code', code: answer.code, redirect_uri: redirectUri, code_verifier: answer.verifier });
+        const { refresh } = tokens!;
+        kept = await vault.save(athlete, { refresh, picks }).then(() => !signal.aborted, () => false);
+        if (signal.aborted) return 'failed';
         return 'connected';
       } catch {
         return 'failed';
@@ -152,14 +197,46 @@ export function createSpotifyMusic({ clientId, redirectUri, navigate, now = Date
       throw new MusicError('no-access');
     },
 
-    async send(command) {
+    async send(command, playlist) {
       const [method, path] = REQUESTS[command];
-      const response = await authorized(`${PLAYER}${path}`, method);
+      const response = await authorized(`${PLAYER}${path}`, method, playlist ? { context_uri: `spotify:playlist:${playlist}` } : undefined);
       if (response.ok) return;
       if (response.status === 401) throw new MusicError('retry');
       if (response.status === 404) throw new MusicError('no-device');
       if (response.status !== 403) throw new MusicError('unavailable');
       throw new MusicError((await reason(response)) === 'PREMIUM_REQUIRED' ? 'premium' : 'restricted');
+    },
+
+    async playlists() {
+      const found: Playlist[] = [];
+      for (let offset = 0; offset < MAX_PLAYLISTS; offset += PLAYLIST_PAGE) {
+        const response = await authorized(`${PLAYLISTS}?limit=${PLAYLIST_PAGE}&offset=${offset}`, 'GET');
+        if (response.status === 401) {
+          forget();
+          throw new MusicError('expired');
+        }
+        if (response.status === 403) throw new MusicError('restricted');
+        if (!response.ok) throw new MusicError('unavailable');
+        const { items, next } = (await json(response)) as { items?: ({ id?: unknown; name?: unknown } | null)[]; next?: unknown };
+        for (const item of items ?? []) {
+          const { id, name } = item ?? {};
+          // The ID becomes part of links and commands.
+          if (typeof id === 'string' && /^\w+$/.test(id) && typeof name === 'string') found.push({ id, name: name || 'Untitled playlist' });
+        }
+        if (!next) break;
+      }
+      return found;
+    },
+
+    get picks() {
+      return picks;
+    },
+
+    async pick(mood, playlist) {
+      const { [mood]: _, ...others } = picks;
+      picks = playlist ? { ...others, [mood]: playlist } : others;
+      const chosen = picks;
+      if (kept) await vault.change(subject, (before) => ({ ...before, picks: chosen })).catch(() => {});
     },
   };
 }

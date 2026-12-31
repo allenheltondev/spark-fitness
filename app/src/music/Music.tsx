@@ -4,6 +4,7 @@ import { RETURN_PATH } from './authorization';
 import { MusicController } from './controller';
 import { MusicCard } from './MusicCard';
 import { MusicPlayer } from './MusicPlayer';
+import { StartMusic } from './StartMusic';
 import { createSimulatedMusic } from './simulated';
 import { createSpotifyMusic } from './spotify';
 import type { MusicPort } from './types';
@@ -49,6 +50,11 @@ export default function Music({ clientId, subject, onReady }: { clientId: string
       settings: (
         <MusicBoundary>
           <MusicCard controller={controller} />
+        </MusicBoundary>
+      ),
+      start: (mood) => (
+        <MusicBoundary>
+          <StartMusic controller={controller} mood={mood} />
         </MusicBoundary>
       ),
     });
