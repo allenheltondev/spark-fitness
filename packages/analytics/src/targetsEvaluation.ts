@@ -1,24 +1,29 @@
 import {
+  boxHeightCm,
+  compareWeights,
   convertWeight,
   estimateWorkoutMinutes,
   feasibleLoads,
   flattenWorkout,
+  formatBoxHeight,
   formatLoad,
   formatPath,
+  isBallSlam,
   loadedImplement,
   normalizeLoad,
   roundDownToIncrement,
   roundForDisplay,
   setRole,
+  slamRatingUnknown,
 } from '@spark/domain';
-import type { AthleteProfile, Energy, EquipmentItem, Exercise, Load, Movement, PlanDiagnostic, SetTarget, Workout, WorkoutStep } from '@spark/domain';
+import type { AthleteProfile, BoxHeight, Energy, Equipment, EquipmentItem, Exercise, Load, Movement, PlanDiagnostic, SetTarget, Workout, WorkoutStep } from '@spark/domain';
 import type { AnalyticsSource, Dataset } from './dataset';
 import { findExercise, prepare } from './dataset';
 import { currentBodyWeight, missingEquipment, shortestRest, workTarget } from './targets';
 import type { TargetFlagCode, WorkedTarget } from './targets';
 
 /** Version of every threshold below. README.md explains each one. */
-export const PLAN_CHECK_VERSION = 'plan-check-v1';
+export const PLAN_CHECK_VERSION = 'plan-check-v2';
 
 export const PLAN_RULES = {
   /** A prescribed load this far above the evidence is a warning, then an error. */
@@ -26,6 +31,8 @@ export const PLAN_RULES = {
   /** Loaded sets at this effort or above need rest. */
   heavyRpe: 8,
   heavyRestSeconds: 90,
+  /** Time to change the weight on an implement between two movements that share it. */
+  changeSeconds: { barbell: 60, adjustable: 20 },
   /** Singles above this effort are attempts at a max. */
   maxSingleRpe: 9,
   /** Effort each energy goes with. Energy is focus within the effort cap, never permission to pass it. */
@@ -76,6 +83,8 @@ class WorkoutCheck {
     this.workout.blocks.forEach((block, b) =>
       block.movements.forEach((movement, m) => this.checkMovement(movement, ['blocks', b, 'movements', m])),
     );
+    this.checkChanges();
+    this.checkNotes();
     return this.found;
   }
 
@@ -123,9 +132,18 @@ class WorkoutCheck {
       this.add(path, severity, code, message, remediation);
     };
 
+    if (missing.length === 0 && isBallSlam(exercise) && (item === undefined || slamRatingUnknown(item))) {
+      note('warning', 'slam_rating_unknown', 'Which of the athlete’s medicine balls can be slammed is not recorded', 'Ask, and add slamRated to the profile, before prescribing slams');
+    }
+    const heights = equipment?.find((entry) => entry.equipment === 'box')?.heights;
+
     movement.sets.forEach((target, s) => {
       const at = [...path, 'sets', s];
-      if (target.load && item?.loading) this.checkIncrement(target.load, item, item.loading, exercise.implementCount, [...at, 'load']);
+      if (heights && exercise.equipment.includes('box')) {
+        if (!target.boxHeight) note('info', 'box_height_unspecified', 'The box height is not prescribed', 'Add boxHeight, so that the athlete knows and later sessions compare');
+        else this.checkHeight(target.boxHeight, heights, [...at, 'boxHeight']);
+      }
+      if (target.load && item?.loading) this.checkIncrement(target.load, item, item.loading, exercise, [...at, 'load']);
       if (setRole(target) !== 'work') return;
       this.checkEffort(target, at);
       if (exercise.loadBasis === 'none') return;
@@ -141,26 +159,88 @@ class WorkoutCheck {
     this.checkRest(movement, work, path);
   }
 
-  private checkIncrement(load: Load, item: EquipmentItem, loading: NonNullable<EquipmentItem['loading']>, count: number | undefined, path: PropertyKey[]) {
+  private checkIncrement(load: Load, item: EquipmentItem, loading: NonNullable<EquipmentItem['loading']>, exercise: Exercise, path: PropertyKey[]) {
     const inUnit = (value: number) => {
       const converted = convertWeight(value, loading.unit, load.unit);
       return loading.unit === load.unit ? converted : roundForDisplay(converted);
     };
-    const nearest = roundDownToIncrement({ value: load.value + DISPLAY_ERROR, unit: load.unit }, item, count);
+    const nearest = roundDownToIncrement({ value: load.value + DISPLAY_ERROR, unit: load.unit }, item, exercise);
     if (nearest.feasible && Math.abs(convertWeight(nearest.load.value, loading.unit, load.unit) - load.value) <= DISPLAY_ERROR) return;
-    const below = roundDownToIncrement(load, item, count);
+    const below = roundDownToIncrement(load, item, exercise);
+    if (!below.feasible && below.reason === 'not_slam_rated') {
+      this.add(path, 'error', 'load_not_feasible', 'None of the athlete’s medicine balls is rated for slams', 'Choose a throw instead');
+      return;
+    }
     if (!below.feasible && below.reason === 'pair_unavailable') {
       this.add(path, 'error', 'load_not_feasible', `This needs two of the same ${item.equipment}, and the athlete has one of each`, 'Choose a movement that uses one');
       return;
     }
     if (below.feasible) {
       const suggested = { ...load, value: inUnit(below.load.value) };
-      this.add(path, 'error', 'load_not_feasible', `The athlete’s ${item.equipment} cannot make ${formatLoad(load)}${count === 2 && loading.type === 'fixed' && loading.singles?.length ? ' with two' : ''}`, `Use ${formatLoad(suggested)}, the nearest load below`, suggested);
+      this.add(path, 'error', 'load_not_feasible', `The athlete’s ${item.equipment} cannot make ${formatLoad(load)}${loading.type !== 'fixed' ? '' : isBallSlam(exercise) && loading.slamRated ? ' for slams' : exercise.implementCount === 2 && loading.singles?.length ? ' with two' : ''}`, `Use ${formatLoad(suggested)}, the nearest load below`, suggested);
       return;
     }
-    const lightest = feasibleLoads(loading, count)[0];
+    const lightest = feasibleLoads(loading, exercise)[0];
     const remediation = lightest === undefined ? 'Use another movement' : `The lightest is ${formatLoad({ ...load, value: inUnit(lightest) })}. Use that only if it suits the athlete, or choose another movement`;
     this.add(path, 'error', 'load_below_minimum', `The athlete’s ${item.equipment} cannot go as light as ${formatLoad(load)}`, remediation);
+  }
+
+  private checkHeight(height: BoxHeight, { unit, values }: NonNullable<EquipmentItem['heights']>, path: PropertyKey[]) {
+    const cm = boxHeightCm(height) + DISPLAY_ERROR;
+    const known = values.map((value) => ({ value, unit })).sort((a, b) => a.value - b.value);
+    if (known.some((box) => Math.abs(boxHeightCm(box) - boxHeightCm(height)) <= DISPLAY_ERROR)) return;
+    const below = known.findLast((box) => boxHeightCm(box) <= cm);
+    this.add(path, 'error', 'height_not_available', `The athlete has no ${formatBoxHeight(height)}`, below ? `Use the ${formatBoxHeight(below)}` : 'Choose another movement');
+  }
+
+  /** Inside a superset or circuit, an implement whose weight has to change between uses. */
+  private checkChanges() {
+    this.workout.blocks.forEach((block, b) => {
+      if (block.type === 'solo') return;
+      const last = new Map<string, WorkoutStep>();
+      const told = new Set<string>();
+      for (const step of this.steps.filter(({ blockId }) => blockId === block.id)) {
+        const exercise = findExercise(this.dataset, step.target.exercise);
+        const implement = exercise && loadedImplement(exercise);
+        const { load } = step.target;
+        if (!implement || !load) continue;
+        const before = last.get(implement);
+        last.set(implement, step);
+        if (!before || told.has(step.movementId) || compareWeights(before.target.load!, load) === 0) continue;
+        const needed = this.changeSeconds(implement);
+        const rest = shortestRest(this.steps, [before, step]) ?? 0;
+        if (rest >= needed) continue;
+        told.add(step.movementId);
+        this.add(
+          ['blocks', b, 'movements', step.movementIndex, 'sets', step.round - 1, 'load'],
+          'warning',
+          'equipment_change',
+          `The ${implement} goes from ${formatLoad(before.target.load!)} to ${formatLoad(load)} with ${rest} s of rest in between. Changing it takes about ${needed} s`,
+          'Use one weight in this block, another implement, or a longer transition',
+        );
+      }
+    });
+  }
+
+  private changeSeconds(implement: Equipment): number {
+    const loading = this.profile.equipment?.find(({ equipment }) => equipment === implement)?.loading;
+    if (loading?.type === 'fixed') return 0;
+    if (implement === 'barbell') return PLAN_RULES.changeSeconds.barbell;
+    return loading?.type === 'plates' || (loading?.type === 'steps' && loading.adjustable) ? PLAN_RULES.changeSeconds.adjustable : 0;
+  }
+
+  /** Repeats what the athlete said about when or where an item can be used. Only a person can judge it. */
+  private checkNotes() {
+    const told = new Set<Equipment>();
+    this.workout.blocks.forEach((block, b) =>
+      block.movements.forEach((movement, m) => {
+        for (const { equipment, note } of this.profile.equipment ?? []) {
+          if (!note || told.has(equipment) || !findExercise(this.dataset, movement.exercise)?.equipment.includes(equipment)) continue;
+          told.add(equipment);
+          this.add(['blocks', b, 'movements', m, 'exercise'], 'info', 'equipment_note', `The athlete noted about the ${equipment}: ${note.replace(/\.$/, '')}`, 'Check that this day fits');
+        }
+      }),
+    );
   }
 
   private checkEffort({ energy, targetRpe, reps }: SetTarget, path: PropertyKey[]) {

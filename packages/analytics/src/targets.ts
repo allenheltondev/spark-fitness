@@ -5,10 +5,12 @@ import {
   convertWeight,
   formatLoad,
   formatWeight,
+  isBallSlam,
   loadedImplement,
   roundDownToIncrement,
   roundForDisplay,
   setRole,
+  slamRatingUnknown,
 } from '@spark/domain';
 import type {
   Effort,
@@ -87,6 +89,7 @@ export type TargetFlagCode =
   | 'effort_not_modeled'
   | 'shorter_rest'
   | 'increments_unknown'
+  | 'slam_rating_unknown'
   | 'effort_unknown'
   | 'unlogged_sets';
 
@@ -459,8 +462,11 @@ function roundDown(dataset: Dataset, exercise: Exercise, raw: Load, equipment: T
   const implement = loadedImplement(exercise);
   const item = equipment?.find((entry) => entry.equipment === implement);
   if (item?.loading) {
-    const fit = roundDownToIncrement(raw, item, exercise.implementCount);
+    const fit = roundDownToIncrement(raw, item, exercise);
     if (!fit.feasible) {
+      if (fit.reason === 'not_slam_rated') {
+        throw new Missing('equipment_unavailable', 'None of the athlete’s medicine balls is rated for slams. Choose a throw instead.');
+      }
       if (fit.reason === 'pair_unavailable') {
         throw new Missing('equipment_unavailable', `${exercise.name} needs two of the same weight, and the athlete has one of each. Choose a movement with one ${item.equipment}.`);
       }
@@ -640,9 +646,14 @@ export function workTarget(dataset: Dataset, request: TargetRequest, { equipment
       ...scopeLimitations(dataset, exercise),
     ];
     const input = { ...provenance, method, sampleSize, sourceIds: working.sources.map(({ source }) => source), exclusions, limitations };
-    const more: TargetFlag[] = rounded.assumed
-      ? [{ code: 'increments_unknown', severity: 'warning', message: `The available loads for ${exercise.name} are not recorded. This is one the athlete has used. Add the increments to the profile.`, sources: [] }]
-      : [];
+    const unrated = isBallSlam(exercise) && (equipment?.some(slamRatingUnknown) ?? true);
+    const more: TargetFlag[] = [];
+    if (rounded.assumed) {
+      more.push({ code: 'increments_unknown', severity: 'warning', message: `The available loads for ${exercise.name} are not recorded. This is one the athlete has used. Add the increments to the profile.`, sources: [] });
+    }
+    if (unrated) {
+      more.push({ code: 'slam_rating_unknown', severity: 'warning', message: 'Which medicine balls can be slammed is not recorded. Ask before prescribing this, and add slamRated to the profile.', sources: [] });
+    }
     if (working.floored) {
       const message = `The full reduction would go below ${working.least}, so it could not be applied. Ask for fewer reps per set, or use an assisted variant.`;
       more.push({ code: 'below_bodyweight', severity: 'warning', message, sources: working.sources.map(({ source }) => source) });

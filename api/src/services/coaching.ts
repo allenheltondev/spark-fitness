@@ -13,6 +13,7 @@ import {
   PERSONAL_PROFILE_FIELDS,
   SENSITIVE_PROFILE_FIELDS,
   setRole,
+  slamRatingUnknown,
 } from '@spark/domain';
 import type {
   AthleteProfile,
@@ -89,6 +90,7 @@ export type BriefFlagCode =
   | 'no_profile'
   | 'profile_incomplete'
   | 'increments_unknown'
+  | 'slam_rating_unknown'
   | 'profile_stale'
   | 'sensitive_withheld'
   | 'no_active_phase'
@@ -265,6 +267,9 @@ function flagsOf(brief: Omit<CoachingBrief, 'flags'>, profile: AthleteProfile, t
   if (unknown.length > 0) {
     const message = `No available loads recorded for: ${unknown.map(({ equipment }) => equipment).join(', ')}`;
     flags.push(warn('increments_unknown', message, 'Ask which weights exist before prescribing loads for them'));
+  }
+  if (profile.equipment?.some(slamRatingUnknown)) {
+    flags.push(note('slam_rating_unknown', 'Which medicine balls can be slammed is not recorded', 'Ask before prescribing slams, and add slamRated to the profile'));
   }
   if (withheld.length > 0) {
     const message = `Not shared with you: ${withheld.join(', ')}, session notes, mood, readiness, set feedback and body measurements`;

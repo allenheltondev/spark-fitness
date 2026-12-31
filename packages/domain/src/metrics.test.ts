@@ -8,6 +8,7 @@ import {
   correctMetric,
   EquipmentItemSchema,
   feasibleLoads,
+  getExercise,
   fixtures,
   latestBodyWeight,
   lengthUnitOf,
@@ -15,6 +16,7 @@ import {
   metricInUnit,
   resolveEffectiveMetrics,
   roundDownToIncrement,
+  slamRatingUnknown,
   roundForDisplay,
   startOfLocalDay,
   validateSchema,
@@ -95,10 +97,21 @@ describe('increments', () => {
     expect(roundDownToIncrement({ value: 4, unit: 'kg' }, dumbbells)).toEqual({ feasible: false, reason: 'below_minimum' });
     const bells: EquipmentItem = { equipment: 'kettlebell', loading: { type: 'fixed', unit: 'lb', loads: [15, 30, 55], singles: [55] } };
     expect(roundDownToIncrement({ value: 60, unit: 'lb' }, bells)).toMatchObject({ load: { value: 55 } });
-    expect(roundDownToIncrement({ value: 60, unit: 'lb' }, bells, 2)).toMatchObject({ load: { value: 30 } });
+    expect(roundDownToIncrement({ value: 60, unit: 'lb' }, bells, getExercise('carry.farmer.kettlebell'))).toMatchObject({ load: { value: 30 } });
     const odd: EquipmentItem = { equipment: 'kettlebell', loading: { type: 'fixed', unit: 'lb', loads: [55], singles: [55] } };
-    expect(roundDownToIncrement({ value: 60, unit: 'lb' }, odd, 2)).toEqual({ feasible: false, reason: 'pair_unavailable' });
+    expect(roundDownToIncrement({ value: 60, unit: 'lb' }, odd, getExercise('carry.farmer.kettlebell'))).toEqual({ feasible: false, reason: 'pair_unavailable' });
     expect(EquipmentItemSchema.safeParse({ ...odd, loading: { ...odd.loading, singles: [40] } }).success).toBe(false);
+    const balls = (slamRated?: number[]): EquipmentItem => ({
+      equipment: 'medicine-ball',
+      loading: { type: 'fixed', unit: 'lb', loads: [10, 25, 35], ...(slamRated && { slamRated }) },
+    });
+    const slam = getExercise('slam.overhead.medicine-ball');
+    const at = { value: 40, unit: 'lb' } as const;
+    expect(roundDownToIncrement(at, balls([10, 25]), slam)).toMatchObject({ load: { value: 25 } });
+    expect(roundDownToIncrement(at, balls([10, 25]), getExercise('throw.scoop.medicine-ball'))).toMatchObject({ load: { value: 35 } });
+    expect(roundDownToIncrement(at, balls([]), slam)).toEqual({ feasible: false, reason: 'not_slam_rated' });
+    expect([slamRatingUnknown(balls()), slamRatingUnknown(balls([]))]).toEqual([true, false]);
+    expect(EquipmentItemSchema.safeParse(balls([15])).success).toBe(false);
     const heights = { unit: 'in', values: [12, 18] };
     expect([EquipmentItemSchema.safeParse({ equipment: 'box', heights }).success, EquipmentItemSchema.safeParse({ equipment: 'bench', heights }).success]).toEqual([true, false]);
     expect(roundDownToIncrement({ value: 100, unit: 'lb' }, undefined)).toEqual({ feasible: false, reason: 'equipment_unavailable' });

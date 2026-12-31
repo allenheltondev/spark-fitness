@@ -4,7 +4,7 @@ import type { ReactNode, Ref } from 'react';
 import { shortDate } from '../dates';
 import { MusicSlot } from '../musicSlot';
 import { requiredEquipment } from '../workout/estimate';
-import { equipmentLabel, exerciseName, formatMeasure, formatSeconds } from '../workout/format';
+import { equipmentLabel, exerciseName, formatSeconds } from '../workout/format';
 import { blockTitle } from '../workout/WorkoutPreview';
 import { describeWork } from './format';
 import { BigTarget, EnergyLine, Heading, LastSet, MoveCards, SetDots, TimerRing } from './parts';
@@ -162,7 +162,7 @@ export function UpNext({ next, block }: { next: WorkoutStep; block: Block }) {
       <p className="up-next__label">Up next</p>
       <div>
         <p className="up-next__name">{exerciseName(next.target.exercise)}</p>
-        <p className="up-next__work">{next.target.load ? describeWork(next.target) : formatMeasure(next.target)}</p>
+        <p className="up-next__work">{describeWork(next.target)}</p>
         {equipment.length > 0 && (
           <ul className="up-next__gear" aria-label="Equipment">
             {equipment.map((item) => (

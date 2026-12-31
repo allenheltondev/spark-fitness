@@ -104,6 +104,7 @@ describe('benchmarks', () => {
     const code = (w: typeof workout) => bench([], w);
     expect(code(planned([{ load: lb(45), role: 'warmup' }]))).toMatchObject({ missing: { code: 'not_raced' } });
     expect(code(planned([{ load: lb(200), reps: 1 }]))).toMatchObject({ missing: { code: 'not_raced' } });
+    expect(code(planned([{ exercise: 'jump.box.bodyweight', reps: 3 }]))).toMatchObject({ missing: { code: 'not_raced', message: 'Jumps are not raced. Land each one well.' } });
     const strength = fixtures.buildStrengthWorkout();
     const reasons = ghostBenchmarks(input([]), { workout: strength }).map(({ ghost }) => (ghost.status === 'insufficient' ? ghost.missing.code : null));
     // Squats reach RPE 9. The bench superset and the trunk circuit with a carry are raced.

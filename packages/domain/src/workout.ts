@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { EquipmentSchema, ExerciseIdSchema } from './exercise';
 import { LoadSchema } from './load';
-import { DistanceSchema } from './measure';
+import { BoxHeightSchema, DistanceSchema } from './measure';
 import type { Distance } from './measure';
 import { IdSchema, NameSchema, NoteSchema, RestSecondsSchema, SchemaVersionSchema, customIssue } from './primitives';
 
@@ -22,6 +22,7 @@ export const SetTargetSchema = z
     reps: z.int().min(1).max(1000).optional(),
     durationSeconds: z.int().min(1).max(86_400).optional(),
     distance: DistanceSchema.optional(),
+    boxHeight: BoxHeightSchema.optional().describe('For movements that use a box'),
     restSeconds: RestSecondsSchema.describe('Rest after this set'),
     targetRpe: z.number().min(1).max(10).multipleOf(0.5).optional(),
     energy: EnergySchema,

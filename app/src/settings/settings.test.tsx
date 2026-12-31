@@ -65,6 +65,8 @@ describe('profile forms', () => {
   it('shows and keeps single weights, box heights and notes', async () => {
     const equipment: AthleteProfile['equipment'] = [
       { equipment: 'kettlebell', loading: { type: 'fixed', unit: 'lb', loads: [15, 30, 55], singles: [55] } },
+      { equipment: 'medicine-ball', loading: { type: 'fixed', unit: 'lb', loads: [10, 25], slamRated: [] } },
+      { equipment: 'dumbbells', loading: { type: 'steps', unit: 'lb', min: 5, max: 50, step: 5, adjustable: true } },
       { equipment: 'box', heights: { unit: 'in', values: [12, 18] } },
       { equipment: 'tire', note: 'Synthetic: warm weather only' },
     ];

@@ -1,5 +1,5 @@
-import { compareInstants, comparabilityKey, setRole, targetMeasure, toMeters } from '@spark/domain';
-import type { BlockType, ExerciseId, Id, Instant, LocalDate, SetRole, TargetMeasure, WorkoutStep } from '@spark/domain';
+import { boxHeightCm, compareInstants, comparabilityKey, formatBoxHeight, setRole, targetMeasure, toMeters } from '@spark/domain';
+import type { BlockType, BoxHeight, ExerciseId, Id, Instant, LocalDate, SetRole, TargetMeasure, WorkoutStep } from '@spark/domain';
 import type { AnalyticsSource, Observation } from './dataset';
 import { findExercise, prepare } from './dataset';
 import { available, insufficient } from './envelope';
@@ -15,6 +15,8 @@ export interface ComparableQuery {
   target: TargetMeasure;
   role: SetRole;
   blockType: BlockType;
+  /** Jumps onto different boxes are not the same work. */
+  boxHeight?: BoxHeight | undefined;
   /** Prefer the same round. Without a match in that session, the top set is used. */
   round?: number | undefined;
   /** The session being logged, so that it is not compared with itself. */
@@ -46,6 +48,7 @@ export function comparableQuery(
     target: targetMeasure(step.target),
     role: setRole(step.target),
     blockType: step.blockType,
+    boxHeight: step.target.boxHeight,
     round: step.round,
     ...rest,
   };
@@ -56,6 +59,9 @@ export function isSameMeasure(a: TargetMeasure, b: TargetMeasure): boolean {
   if (a.kind === 'duration') return b.kind === 'duration' && a.durationSeconds === b.durationSeconds;
   return b.kind === 'distance' && Math.abs(toMeters(a.distance) - toMeters(b.distance)) <= 1e-6;
 }
+
+const sameBox = (a: BoxHeight | undefined, b: BoxHeight | undefined) =>
+  a && b ? Math.abs(boxHeightCm(a) - boxHeightCm(b)) < 0.05 : a === b;
 
 export function formatMeasure(measure: TargetMeasure): string {
   if (measure.kind === 'reps') return formatReps(measure.reps);
@@ -77,7 +83,8 @@ export function findComparable(source: AnalyticsSource, query: ComparableQuery):
     step !== null &&
     step.blockType === query.blockType &&
     setRole(step.target) === query.role &&
-    isSameMeasure(targetMeasure(step.target), query.target);
+    isSameMeasure(targetMeasure(step.target), query.target) &&
+    sameBox(step.target.boxHeight, query.boxHeight);
 
   const exclusions: Exclusion[] = [];
   const base = {
@@ -129,6 +136,6 @@ export function findComparable(source: AnalyticsSource, query: ComparableQuery):
   return insufficient(
     { ...base, limitations },
     'no_comparable',
-    `No earlier ${query.role} set of ${exercise.name} with a target of ${formatMeasure(query.target)} in a ${query.blockType} block.`,
+    `No earlier ${query.role} set of ${exercise.name} with a target of ${formatMeasure(query.target)}${query.boxHeight ? ` on a ${formatBoxHeight(query.boxHeight)}` : ''} in a ${query.blockType} block.`,
   );
 }

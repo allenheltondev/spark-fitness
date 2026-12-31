@@ -95,6 +95,9 @@ function checkTarget(check: Checker, target: SetTarget, movement: Movement, exer
   if (target.distance) {
     check.consistentUnit(exercise.id, 'distance', target.distance.unit, [...path, 'distance', 'unit']);
   }
+  if (target.boxHeight && !exercise.equipment.includes('box')) {
+    check.error([...path, 'boxHeight'], 'unsupported_box_height', `${exercise.id} does not use a box`, 'Remove boxHeight');
+  }
   if (target.load) {
     check.basis(exercise, target.load, [...path, 'load', 'basis']);
     check.consistentUnit(exercise.id, 'load', target.load.unit, [...path, 'load', 'unit']);

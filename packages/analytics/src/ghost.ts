@@ -6,7 +6,9 @@ import {
   comparabilityKey,
   compareInstants,
   convertWeight,
+  boxHeightCm,
   flattenWorkout,
+  movementFamily,
   isPerformed,
   resolveEffectiveResults,
   resultRef,
@@ -71,6 +73,7 @@ const blockSteps = (workout: Workout, blockId: Id) => flattenWorkout(workout).fi
 /** Why a block has no ghost by design, or null. */
 function notRaced(steps: readonly WorkoutStep[]): string | null {
   if (steps.every(({ target }) => setRole(target) === 'warmup')) return 'Warm-ups are not raced.';
+  if (steps.some(({ target }) => movementFamily(target.exercise) === 'jump')) return 'Jumps are not raced. Land each one well.';
   if (steps.every(({ target }) => target.durationSeconds !== undefined)) return 'Timed work runs on the clock, so there is nothing to race.';
   if (steps.some(({ target }) => setRole(target) !== 'warmup' && (target.reps === 1 || (target.targetRpe ?? 0) >= GHOST_MAX_RPE))) {
     return 'Near-limit work is not raced. Take the rest you need.';
@@ -93,6 +96,7 @@ function courseKey(steps: readonly WorkoutStep[], exercises: ExerciseLookup): st
         target.reps ?? null,
         target.durationSeconds ?? null,
         target.distance ? Math.round(toMeters(target.distance)) : null,
+        ...(target.boxHeight ? [Math.round(boxHeightCm(target.boxHeight))] : []),
         load ? [Math.round(convertWeight(load.value, load.unit, 'kg') * 10), load.basis] : null,
         i === 0 ? 0 : steps[i - 1]!.restAfter.seconds,
       ];

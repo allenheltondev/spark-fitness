@@ -84,6 +84,12 @@ test('settings, units and measurements stay private to one athlete', async ({ pa
   await bells.getByLabel('How it loads').selectOption('fixed');
   await bells.getByLabel('Weights', { exact: true }).fill('15, 30, 55');
   await bells.getByLabel('Weights you have only one of').fill('55');
+  if ((await equipment(page).getByRole('group', { name: 'Medicine ball' }).count()) === 0) await add.selectOption('medicine-ball');
+  const balls = equipment(page).getByRole('group', { name: 'Medicine ball' });
+  await balls.getByLabel('How it loads').selectOption('fixed');
+  await balls.getByLabel('Weights', { exact: true }).fill('10, 25');
+  await balls.getByLabel('Safe to slam').fill('10');
+  await dumbbells.getByLabel('Adjust the same ones').check();
   if ((await equipment(page).getByRole('group', { name: 'Box' }).count()) === 0) await add.selectOption('box');
   await equipment(page).getByRole('group', { name: 'Box' }).getByLabel('Heights').fill('12, 18');
   await equipment(page).getByRole('button', { name: 'Save equipment', exact: true }).tap();

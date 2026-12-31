@@ -1,5 +1,5 @@
 import { ENERGY_LABELS } from '@spark/animations';
-import { formatLoad, setRole, type Block, type Movement, type ScheduleException, type SetTarget, type Workout } from '@spark/domain';
+import { formatBoxHeight, formatLoad, setRole, type Block, type Movement, type ScheduleException, type SetTarget, type Workout } from '@spark/domain';
 import { Button, Disclosure, Tag } from '@spark/ui';
 import type { ReactNode } from 'react';
 import { useViewState } from '../data';
@@ -177,6 +177,7 @@ function SetRow({ target, label, children }: { target: SetTarget; label: string;
       </span>
       <span className="set__target">
         {formatMeasure(target)}
+        {target.boxHeight && ` · ${formatBoxHeight(target.boxHeight)}`}
         {target.load && ` · ${formatLoad(target.load)}`}
       </span>
       <span className="set__meta">

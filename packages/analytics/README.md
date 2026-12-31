@@ -97,7 +97,7 @@ Birth year and height feed no calculation. The rep-to-max formula is not adjuste
 - **Block time** runs from the block's start in `session.blockStarts` to the `completedAt` of its last performed set, less pauses. A correction keeps a set's own time.
 - **Same course:** the same movements, set roles, rounds, reps, durations, distances, loads and prescribed rest, in order. Otherwise `course_changed`.
 - **A rest counts in full**, so cutting one short gains nothing.
-- **Not raced:** warm-up blocks, blocks of timed work only, and any working set prescribed as a single or at RPE 9 or more (`not_raced`).
+- **Not raced:** warm-up blocks, blocks of timed work only, blocks with a jump, and any working set prescribed as a single or at RPE 9 or more (`not_raced`).
 - **A clean run** does every set as prescribed, in order, at no less than the load, reps, duration and distance asked. Discomfort, form breakdown, assistance, a substitution or a skip disqualifies it and calls a live race off.
 - **The best** is the fastest clean run, in whole seconds. A tie keeps the earlier one. If the latest attempt had discomfort or form breakdown there is no race (`review_required`). The same flag earlier today on a movement calls off later blocks that use it.
 - **No start time** on any earlier attempt is `no_block_timing`.
@@ -141,7 +141,7 @@ Example: 150 lb × 6 Hard is an estimate of 180 lb. For 3 × 5 at RPE 8, 180 ÷ 
 
 **Bodyweight movements** carry the added load forward unchanged, which needs no body weight. A percentage off is a share of the total moved, so it does. Without one the answer is `body_weight_unavailable`. No percentage goes below bodyweight, or below the most assistance the athlete has logged for the movement: the load stops there and `below_bodyweight` says so. A load already at that floor needs no body weight, because nothing is left to take off. Example: at 150 lb, + 10 lb less 10% is 144 lb, so the answer is bodyweight, for fewer reps.
 
-**Flags.** Warnings need a word with the athlete first: `recent_miss`, `discomfort`, `form_breakdown`, `assisted` (all within 28 days, or in the last similar session), `stale_evidence` (over 42 days old: the load is already 10% lower, but ask about training since then), `below_bodyweight` (a bodyweight movement could not be made as light as the rules ask: use fewer reps per set or an assisted variant), `effort_above_target`, `effort_not_modeled`, `shorter_rest` (less than last time) and `increments_unknown`. For information: `effort_unknown`, `unlogged_sets`.
+**Flags.** Warnings need a word with the athlete first: `recent_miss`, `discomfort`, `form_breakdown`, `assisted` (all within 28 days, or in the last similar session), `stale_evidence` (over 42 days old: the load is already 10% lower, but ask about training since then), `below_bodyweight` (a bodyweight movement could not be made as light as the rules ask: use fewer reps per set or an assisted variant), `effort_above_target`, `effort_not_modeled`, `shorter_rest` (less than last time), `increments_unknown` and `slam_rating_unknown`. For information: `effort_unknown`, `unlogged_sets`.
 
 **No number** comes back for `no_observations`, `no_qualifying_sets`, `unsupported_exercise`, `unknown_exercise`, `review_required` (only flagged sets), `equipment_unavailable`, `increments_unknown`, `below_minimum`, `body_weight_unavailable` or `max_attempt`. `missing.message` says what would help.
 
@@ -225,6 +225,10 @@ Mood is private. Pass `mood: false` for a caller without `spark/sensitive`: the 
 | error | `load_not_feasible`, `load_below_minimum` | The implement cannot make the load. Suggests the nearest below |
 | error or warning | `load_above_evidence` | Over 15% (error) or 5% (warning) above the unrounded candidate. Always a warning for a fallback. Without `targetRpe` it allows for no reserve |
 | warning | `effort_above_energy` | RPE above what the energy goes with: Chill 6, Excited 8, Determined 9, Ember and Ignition 9.5 |
+| error | `height_not_available` | The profile lists box heights, but not this one |
+| warning | `slam_rating_unknown` | A ball slam, and the profile does not say which balls can be slammed |
+| warning | `equipment_change` | In a superset or circuit, a shared implement changes weight with under 60 s (barbell) or 20 s (adjustable dumbbells or kettlebells) of rest since its last use. Weights that are separate pieces need no time. Moving between stations is not modeled |
+| info | `equipment_note`, `box_height_unspecified` | What the athlete noted about an item the day needs, and a box movement without a height |
 | info | `effort_below_energy` | RPE below its start: Excited 5, Determined 6, Ember 7, Ignition 8 |
 | warning | `energy_without_cap` | Ignition without `targetRpe` |
 | warning | `max_attempt` | A single above RPE 9 or without a cap |

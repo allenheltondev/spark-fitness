@@ -2,11 +2,10 @@ import { z } from 'zod';
 import { EquipmentSchema } from './exercise';
 import { convertWeight, WeightUnitSchema } from './load';
 import type { Weight } from './load';
+import { LengthUnitSchema } from './measure';
+import type { LengthUnit } from './measure';
 import type { Equipment, Exercise } from './exercise';
 import { customIssue, InstantSchema, NoteSchema, RevisionSchema, SchemaVersionSchema, TimeZoneSchema } from './primitives';
-
-export const LengthUnitSchema = z.enum(['cm', 'in']);
-export type LengthUnit = z.infer<typeof LengthUnitSchema>;
 
 const MAX_LOADS = 2000;
 /** Thousandths, so that steps such as 2.5 add up without floating-point drift. */
@@ -22,6 +21,7 @@ const StepLoadingSchema = z.strictObject({
   min: implementWeight,
   max: implementWeight,
   step: z.number().min(0.125).max(500),
+  adjustable: z.boolean().optional().describe('True when one implement or pair changes weight, so switching loads takes time. Leave out for a full rack'),
 });
 
 const PlateLoadingSchema = z.strictObject({
@@ -40,6 +40,7 @@ const FixedLoadingSchema = z.strictObject({
   loads: z.array(implementWeight).min(1).max(60),
   /** Those of `loads` the athlete has only one of, so they cannot be held in both hands. */
   singles: z.array(implementWeight).max(60).optional(),
+  slamRated: z.array(implementWeight).max(60).optional().describe('Medicine balls only: those of `loads` made for slams. Empty for none. Leave out when unknown'),
 });
 
 /**
@@ -50,10 +51,12 @@ export const LoadingSchema = z
   .discriminatedUnion('type', [StepLoadingSchema, PlateLoadingSchema, FixedLoadingSchema])
   .superRefine((loading, ctx) => {
     if (loading.type === 'fixed') {
-      loading.singles?.forEach((single, i) => {
-        if (loading.loads.includes(single)) return;
-        ctx.addIssue(customIssue('unknown_single', `${single} is not one of the weights`, 'List it with the weights too', ['singles', i]));
-      });
+      for (const field of ['singles', 'slamRated'] as const) {
+        loading[field]?.forEach((load, i) => {
+          if (loading.loads.includes(load)) return;
+          ctx.addIssue(customIssue('unknown_load', `${load} is not one of the weights`, 'List it with the weights too', [field, i]));
+        });
+      }
     }
     if (loading.type !== 'steps') return;
     if (loading.max < loading.min) {
@@ -75,7 +78,10 @@ export const EquipmentItemSchema = z
       .describe('For a box only'),
     note: z.string().min(1).max(200).optional().describe('When or where it can be used, such as outdoors in warm weather only'),
   })
-  .superRefine(({ equipment, heights }, ctx) => {
+  .superRefine(({ equipment, heights, loading }, ctx) => {
+    if (loading?.type === 'fixed' && loading.slamRated && equipment !== 'medicine-ball') {
+      ctx.addIssue(customIssue('slam_rating_not_supported', `A slam rating does not apply to ${equipment}`, 'Remove it', ['loading', 'slamRated']));
+    }
     if (heights && equipment !== 'box') {
       ctx.addIssue(customIssue('heights_not_supported', `Heights do not apply to ${equipment}`, 'Remove them', ['heights']));
     }
@@ -199,11 +205,27 @@ export type SensitiveProfileField = (typeof SENSITIVE_PROFILE_FIELDS)[number];
 export const lengthUnitOf = (profile: Pick<AthleteProfile, 'preferredUnit' | 'preferredLengthUnit'>): LengthUnit =>
   profile.preferredLengthUnit ?? (profile.preferredUnit === 'kg' ? 'cm' : 'in');
 
-/** Every load the implement can make, ascending, in `loading.unit`. With `implementCount` 2, only what comes in a pair. */
-export function feasibleLoads(loading: Loading, implementCount = 1): number[] {
+/** How a movement uses its implement, as far as that limits which weights it can take. */
+export type ImplementUse = Pick<Exercise, 'id' | 'equipment' | 'implementCount'>;
+
+/** Throws a ball at the floor, which only a ball made for it survives. */
+export const isBallSlam = ({ id, equipment }: Pick<Exercise, 'id' | 'equipment'>): boolean =>
+  id.startsWith('slam.') && equipment.includes('medicine-ball');
+
+/** True when the athlete has not said which balls can be slammed. */
+export const slamRatingUnknown = ({ equipment, loading }: EquipmentItem): boolean =>
+  equipment === 'medicine-ball' && !(loading?.type === 'fixed' && loading.slamRated);
+
+/**
+ * Every load the implement can make, ascending, in `loading.unit`. For a movement, only those it can
+ * use: what comes in a pair for two hands, and rated balls for slams when the ratings are known.
+ */
+export function feasibleLoads(loading: Loading, use?: ImplementUse): number[] {
   if (loading.type === 'fixed') {
-    const { loads, singles = [] } = loading;
-    return sorted(new Set(loads.filter((load) => implementCount < 2 || !singles.includes(load)).map(milli)));
+    const { loads, singles = [], slamRated } = loading;
+    const pair = use?.implementCount === 2;
+    const rated = use && isBallSlam(use) ? slamRated : undefined;
+    return sorted(new Set(loads.filter((load) => !(pair && singles.includes(load)) && (rated?.includes(load) ?? true)).map(milli)));
   }
   if (loading.type === 'steps') {
     const [min, max, step] = [milli(loading.min), milli(loading.max), milli(loading.step)];
@@ -228,19 +250,19 @@ const sorted = (values: Set<number>) => [...values].sort((a, b) => a - b).map((v
 export type LoadFit =
   /** In the implement's own unit, since that is what gets picked up. */
   | { feasible: true; load: Weight }
-  | { feasible: false; reason: 'equipment_unavailable' | 'loading_unknown' | 'pair_unavailable' | 'below_minimum' };
+  | { feasible: false; reason: 'equipment_unavailable' | 'loading_unknown' | 'pair_unavailable' | 'not_slam_rated' | 'below_minimum' };
 
 /** Absorbs conversion noise, so that an exact match in another unit is not rounded a step down. */
 const EPSILON = 1e-6;
 
 /** The heaviest load the implement can make that does not exceed `load`. Never rounds up. */
-export function roundDownToIncrement(load: Weight, item: EquipmentItem | undefined, implementCount = 1): LoadFit {
+export function roundDownToIncrement(load: Weight, item: EquipmentItem | undefined, use?: ImplementUse): LoadFit {
   if (!item) return { feasible: false, reason: 'equipment_unavailable' };
   const { loading } = item;
   if (!loading) return { feasible: false, reason: 'loading_unknown' };
   const limit = convertWeight(load.value, load.unit, loading.unit) + EPSILON;
-  const loads = feasibleLoads(loading, implementCount);
-  if (loads.length === 0) return { feasible: false, reason: 'pair_unavailable' };
+  const loads = feasibleLoads(loading, use);
+  if (loads.length === 0) return { feasible: false, reason: use && isBallSlam(use) ? 'not_slam_rated' : 'pair_unavailable' };
   const value = loads.findLast((candidate) => candidate <= limit);
   return value === undefined
     ? { feasible: false, reason: 'below_minimum' }

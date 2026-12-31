@@ -4,8 +4,8 @@ import { convertWeight, roundForDisplay, WeightUnitSchema } from './load';
 import type { Weight, WeightUnit } from './load';
 import { customIssue, IdSchema, InstantSchema, LocalDateSchema, RevisionSchema, SchemaVersionSchema } from './primitives';
 import type { Id, Instant, LocalDate, TimeZone } from './primitives';
-import { LengthUnitSchema } from './profile';
-import type { LengthUnit } from './profile';
+import { LengthUnitSchema } from './measure';
+import type { LengthUnit } from './measure';
 import { compareInstants, localDateInZone } from './time';
 
 export const MetricKindSchema = z.enum(['body-weight', 'waist', 'chest', 'hips', 'arm', 'thigh']);

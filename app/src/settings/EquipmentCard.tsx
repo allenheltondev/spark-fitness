@@ -156,6 +156,15 @@ function EquipmentFields({ item, change, error, remove }: EquipmentFieldsProps) 
           {number('step', 'Step')}
         </div>
       )}
+      {item.type === 'steps' && (item.equipment === 'dumbbells' || item.equipment === 'kettlebell') && (
+        <Choice<'rack' | 'adjustable'>
+          legend="Changing weight"
+          name="adjustable"
+          options={[['rack', 'Pick up another'], ['adjustable', 'Adjust the same ones']]}
+          value={item.adjustable ? 'adjustable' : 'rack'}
+          onChange={(value) => change({ adjustable: value === 'adjustable' })}
+        />
+      )}
       {item.type === 'plates' && (
         <>
           {number('bar', 'Bar weight')}
@@ -205,6 +214,15 @@ function EquipmentFields({ item, change, error, remove }: EquipmentFieldsProps) 
               onChange={(event) => change({ singles: event.target.value })}
               error={error('loading.singles') ?? error('loading.singles[0]')}
               hint="Leave empty if you have two of each"
+            />
+          )}
+          {item.equipment === 'medicine-ball' && (
+            <TextInput
+              label="Safe to slam"
+              value={item.slamRated}
+              onChange={(event) => change({ slamRated: event.target.value })}
+              error={error('loading.slamRated') ?? error('loading.slamRated[0]')}
+              hint="Weights made for slams, or none. Leave empty if you are not sure"
             />
           )}
         </>

@@ -40,7 +40,29 @@ const rest = (page: Page) => page.getByRole('timer', { name: 'Rest left' });
 const fitsWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 const shot = (page: Page, name: string) => page.screenshot({ path: `docs/evidence/interval-blocks/${name}.png`, animations: 'disabled' });
 
+/** Every change has reached the API, so a direct read of it sees the same thing. */
+const synced = (page: Page) =>
+  expect
+    .poll(() =>
+      page.evaluate(async () => {
+        for (const { name } of await indexedDB.databases()) {
+          const waiting = await new Promise<number>((resolve) => {
+            const open = indexedDB.open(name!);
+            open.onsuccess = () => {
+              const count = open.result.transaction('queue').objectStore('queue').count();
+              count.onsuccess = () => (open.result.close(), resolve(count.result));
+            };
+          });
+          if (waiting > 0) return false;
+        }
+        return true;
+      }),
+    )
+    .toBe(true);
+
 async function advance(page: Page, seconds: number) {
+  // A jump of the clock would time out a save that is still on its way.
+  await synced(page);
   await dev('/__dev/clock', { advanceSeconds: seconds });
   await page.clock.runFor(seconds * 1000);
 }
@@ -57,7 +79,7 @@ async function publishEmom() {
     schemaVersion: 1,
     id: 'emom-day',
     name: 'Synthetic EMOM',
-    equipment: ['kettlebell'],
+    equipment: ['kettlebell', 'box'],
     blocks: [
       {
         id: 'emom',
@@ -66,7 +88,7 @@ async function publishEmom() {
         rounds: 3,
         intervalSeconds: 60,
         transitionSeconds: 0,
-        roundRestSeconds: 0,
+        roundRestSeconds: 60,
         movements: [
           {
             id: 'swing',
@@ -75,6 +97,12 @@ async function publishEmom() {
           },
           { id: 'push', exercise: 'push-up.plyometric.bodyweight', sets: [1, 2, 3].map((n) => set(`push-${n}`, 'push-up.plyometric.bodyweight')) },
         ],
+      },
+      {
+        id: 'jumps',
+        type: 'solo',
+        rounds: 1,
+        movements: [{ id: 'jump', exercise: 'jump.box.bodyweight', sets: [{ ...set('jump-1', 'jump.box.bodyweight'), boxHeight: { value: 12, unit: 'in' } }] }],
       },
     ],
   };
@@ -100,6 +128,7 @@ test('an EMOM shows its clock, and rest is what is left of the minute', async ({
   await page.clock.pauseAt(new Date(NOW));
   await page.goto(APP_URL);
   await button(page, 'Continue as Aurora').tap();
+  await expect(page.getByText('1 × 6 reps · 12 in box')).toBeVisible();
   await expect(page.getByText('Circuit · 3 rounds · Every 1 min')).toBeVisible();
   await button(page, 'Expand all').tap();
   await expect(page.getByText('A new round starts every 1 min. Rest with the time you have left.')).toBeVisible();
@@ -125,10 +154,26 @@ test('an EMOM shows its clock, and rest is what is left of the minute', async ({
   await expect(page.getByText('Round 2 of 3 · Move 1 of 2 · Every 1 min')).toBeVisible();
   await advance(page, 10);
   await button(page, 'Nailed it').tap();
+  await synced(page);
   await page.reload();
+  // The screen comes from the phone at once. Let the refresh behind it finish before the clock moves.
+  await page.waitForLoadState('networkidle');
   await expect(page.getByText('Round 2 of 3 · Move 2 of 2 · Every 1 min')).toBeVisible();
   await advance(page, 10);
   await button(page, 'Nailed it').focus();
   await page.keyboard.press('Enter');
   await expect(rest(page)).toHaveText('0:40');
+
+  // The box height shows before and during the jump.
+  await button(page, 'Skip rest').tap();
+  await button(page, 'Nailed it').tap();
+  await button(page, 'Nailed it').tap();
+  await expect(page.locator('.up-next')).toContainText('6 reps · 12 in box');
+  await button(page, 'Skip rest').tap();
+  await expect(page.locator('.figures__note')).toHaveText('12 in box');
+  expect(await fitsWidth(page)).toBe(true);
+  await expect(page.getByText('Could not reach Spark')).toHaveCount(0);
+  // Jumps are for landing well, not for the clock.
+  await expect(page.getByText(/set the mark/)).toHaveCount(0);
+  await shot(page, 'box-height');
 });
