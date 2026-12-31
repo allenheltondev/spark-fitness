@@ -162,6 +162,16 @@ describe('committed sprite atlases', () => {
       const left = (frame % columns) * frameWidth;
       const top = Math.floor(frame / columns) * frameHeight;
       const at = (x: number, y: number) => png.opaque(left + x, top + y);
+      let hasSolidPixel = false;
+      for (let y = 0; y < frameHeight && !hasSolidPixel; y++) {
+        for (let x = 0; x < frameWidth; x++) {
+          if (png.opaque(left + x, top + y, 254)) {
+            hasSolidPixel = true;
+            break;
+          }
+        }
+      }
+      expect(hasSolidPixel, `frame ${frame} has no fully opaque pixels`).toBe(true);
       // Nothing touches a cell's edge, so no frame is clipped or bleeds into its neighbour.
       const sides = Array.from({ length: frameHeight }, (_, y) => at(0, y) || at(frameWidth - 1, y));
       const ends = Array.from({ length: frameWidth }, (_, x) => at(x, 0) || at(x, frameHeight - 1));
