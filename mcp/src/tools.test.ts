@@ -459,10 +459,17 @@ describe('body weight', () => {
 });
 
 describe('profile', () => {
-  const PRIVATE = { goals: 'SECRET goals', restrictions: 'SECRET restrictions', preferences: 'SECRET preferences' };
+  const PRIVATE = {
+    goals: 'SECRET goals',
+    restrictions: 'SECRET restrictions',
+    preferences: 'SECRET preferences',
+    birthYear: 1987,
+    height: { value: 171.5, unit: 'cm' },
+    strengthSex: 'female',
+  };
   const editable = ({ revision: _, updatedAt: __, ...rest }: Record<string, unknown>) => rest;
 
-  it('keeps private text from a coach without the sensitive permission, who can neither write nor erase it', async () => {
+  it('keeps private fields from a coach without the sensitive permission, who can neither write nor erase it', async () => {
     const full = await world.connect(AURORA.subject);
     const partial = await world.connect(AURORA.subject, [read, plan]);
     const base = editable({ ...AURORA.profile });
@@ -472,13 +479,13 @@ describe('profile', () => {
     expect(withheld).toEqual(Object.keys(PRIVATE));
     for (const field of withheld) {
       expect(profile).not.toHaveProperty(field);
-      const refused = await partial.call('update_profile', { profile: { ...editable(profile), [field]: 'Overwritten' }, ...write(2) });
+      const refused = await partial.call('update_profile', { profile: { ...editable(profile), [field]: PRIVATE[field as keyof typeof PRIVATE] }, ...write(2) });
       expect(refused.error?.code, field).toBe('forbidden');
       expect(refused.text, field).not.toContain('SECRET');
     }
     // Read, change, write: what the coach cannot see is left out and survives.
     const edit = await partial.call('update_profile', { profile: { ...editable(profile), preferredLengthUnit: 'cm' }, ...write(2) });
-    expect(JSON.stringify(edit.raw)).not.toContain('SECRET');
+    expect(JSON.stringify(edit.raw)).not.toMatch(/SECRET|1987|171\.5|female/);
     expect((await full.call('get_athlete_context')).data.profile).toMatchObject({ ...PRIVATE, preferredLengthUnit: 'cm', revision: 3 });
   });
 

@@ -145,12 +145,13 @@ export async function loadSessionRecords(store: TenantStore): Promise<SessionRec
 /**
  * Spread this into any `@spark/analytics` query, and pass the result to `explainPrivateTotals`. Body
  * weight is included only for a `sensitive` caller: a bodyweight total minus its load reveals it.
+ * So is the sex for the strength score, which would reveal body weight too.
  */
 export async function loadAnalyticsInput(store: TenantStore, now: Date, { sensitive }: ReadOptions = {}): Promise<AnalyticsInput> {
   const asOf = now.toISOString();
-  const [{ preferredUnit, timeZone }, sessions] = await Promise.all([requireProfile(store), loadSessionRecords(store)]);
+  const [{ preferredUnit, timeZone, strengthSex }, sessions] = await Promise.all([requireProfile(store), loadSessionRecords(store)]);
   const bodyWeights = sensitive ? await loadBodyWeightReadings(store, timeZone, asOf) : undefined;
-  return { sessions, asOf, unit: preferredUnit, ...(bodyWeights && { bodyWeights }) };
+  return { sessions, asOf, unit: preferredUnit, ...(bodyWeights && { bodyWeights, strengthSex: strengthSex ?? null }) };
 }
 
 export const PRIVATE_BODY_WEIGHT =

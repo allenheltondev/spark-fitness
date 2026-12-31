@@ -2,6 +2,8 @@ import { compareInstants, deriveSessionExceptions, localDateInZone, resolveSched
 import type { Exercise, Id, LocalDate, Phase, Session, SessionStatus, TimeZone } from '@spark/domain';
 import type { AnalyticsSource, Dataset, DatasetSession } from './dataset';
 import { inWindow, prepare } from './dataset';
+import { strengthScore } from './dots';
+import type { StrengthScore } from './dots';
 import { available, insufficient } from './envelope';
 import type { Metric, SourceRef } from './envelope';
 import type { ExerciseSummary } from './history';
@@ -62,6 +64,8 @@ export interface ProgressSummary {
   exercises: ExerciseProgress[];
   exceptions: Metric<ExceptionSummary>;
   adherence: Metric<Adherence>;
+  /** Ends at the window's last day, or today. */
+  strengthScore: StrengthScore;
 }
 
 export interface ProgressQuery {
@@ -78,6 +82,7 @@ export function progressSummary(source: AnalyticsSource, query: ProgressQuery): 
     exercises: exerciseProgress(dataset),
     exceptions: exceptionSummary(dataset),
     adherence: adherence(dataset, query),
+    strengthScore: strengthScore(dataset, query),
   };
 }
 

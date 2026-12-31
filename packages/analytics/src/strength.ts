@@ -217,6 +217,14 @@ export function projectedTotal(source: AnalyticsSource, query: { phase: PhaseSco
   );
 }
 
+/** The same sum over any dates, for the strength score. */
+export function estimatedTotal(source: Dataset, window: StrengthTotal['window']): StrengthTotal {
+  const dataset = restrict(source, (session) => inWindow(session.localDate, window));
+  return buildTotal(dataset, 'projected-total', window, 'Adds up estimates made on different days.', (exercise) =>
+    latestEstimatedStrength(dataset, { exercise }),
+  );
+}
+
 /** Heaviest clean single. Ties keep the earliest. */
 export function bestSingle(source: AnalyticsSource, query: { exercise: ExerciseId }): Metric<number> {
   const dataset = prepare(source);

@@ -10,6 +10,7 @@ import {
   localDateInZone,
   phaseWeekNumber,
   SCHEMA_VERSION,
+  PERSONAL_PROFILE_FIELDS,
   SENSITIVE_PROFILE_FIELDS,
   setRole,
 } from '@spark/domain';
@@ -255,8 +256,10 @@ const note = (code: BriefFlagCode, message: string, action: string): BriefFlag =
 function flagsOf(brief: Omit<CoachingBrief, 'flags'>, profile: AthleteProfile, today: LocalDate): BriefFlag[] {
   const { activePhase, phases, schedule, recentSessions, missing, withheld } = brief;
   const flags: BriefFlag[] = [];
-  if (missing.length > 0) {
-    flags.push(warn('profile_incomplete', `Not in the profile: ${missing.join(', ')}`, 'Ask before relying on any of these'));
+  // Personal facts are the athlete's to leave out, so their absence is no warning.
+  const needed = missing.filter((field) => !(PERSONAL_PROFILE_FIELDS as readonly string[]).includes(field));
+  if (needed.length > 0) {
+    flags.push(warn('profile_incomplete', `Not in the profile: ${needed.join(', ')}`, 'Ask before relying on any of these'));
   }
   const unknown = (profile.equipment ?? []).filter(({ equipment, loading }) => !loading && LOADED_EQUIPMENT.has(equipment));
   if (unknown.length > 0) {

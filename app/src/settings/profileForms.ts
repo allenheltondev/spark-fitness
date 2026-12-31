@@ -1,11 +1,15 @@
 import {
   AthleteProfileSchema,
+  convertLength,
+  roundForDisplay,
   SCHEMA_VERSION,
   validateSchema,
   type AthleteProfile,
   type Availability,
   type Equipment,
   type EquipmentItem,
+  type Height,
+  type LengthUnit,
   type Loading,
   type ValidationIssue,
   type Weekday,
@@ -141,4 +145,29 @@ export function availabilityOf({ sessionMinutes, days }: AvailabilityDraft): Ava
       return window ? [{ day, ...(window.from && { from: window.from }), ...(window.to && { to: window.to }) }] : [];
     }),
   };
+}
+
+/** Centimetres in one box, or feet and inches in two. */
+export interface HeightDraft {
+  cm: string;
+  feet: string;
+  inches: string;
+}
+
+export function heightDraft(height: Height | undefined, unit: LengthUnit): HeightDraft {
+  if (!height) return { cm: '', feet: '', inches: '' };
+  const value = roundForDisplay(convertLength(height.value, height.unit, unit));
+  if (unit === 'cm') return { cm: String(value), feet: '', inches: '' };
+  const feet = Math.floor(value / 12);
+  return { cm: '', feet: String(feet), inches: String(roundForDisplay(value - feet * 12)) };
+}
+
+/** Undefined when every box is empty. May be invalid; `profileIssues` says how. */
+export function heightOf({ cm, feet, inches }: HeightDraft, unit: LengthUnit): Height | undefined {
+  if (unit === 'cm') {
+    const value = toNumber(cm);
+    return value === undefined ? undefined : { value, unit };
+  }
+  const [ft, rest] = [toNumber(feet), toNumber(inches)];
+  return ft === undefined && rest === undefined ? undefined : { value: (ft ?? 0) * 12 + (rest ?? 0), unit };
 }

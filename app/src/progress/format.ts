@@ -21,6 +21,8 @@ export const FORMULAS: Record<string, string> = {
     'Counts sessions by your answer after training or, without one, by the ratings before and after. It needs 5 answers in 12 weeks.',
   'projected-total-v1':
     'The latest estimated max of squat, bench and deadlift in this phase, added together. Withheld unless all three have one.',
+  'dots-v1':
+    'DOTS = estimated total × 500 ÷ a published curve of body weight, in kilograms. The total adds the latest estimated max of squat, bench and deadlift from the last 12 weeks.',
   'achieved-total-v1':
     'The heaviest clean single of squat, bench and deadlift within the dates shown, added together. Estimates never fill a gap.',
 };
