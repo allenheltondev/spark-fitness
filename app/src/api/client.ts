@@ -1,10 +1,21 @@
-import type { AthleteRecord, ComparablePerformance, Metric } from '@spark/analytics';
+import type {
+  AthleteRecord,
+  BlockGhost,
+  ComparablePerformance,
+  ExerciseAnalytics,
+  Metric,
+  ProgressSummary,
+  StrengthTotal,
+  TrendReport,
+} from '@spark/analytics';
 import {
   AthleteProfileSchema,
   BodyMetricSchema,
   CalendarSchema,
   ChangedWorkoutSchema,
+  CreatedMcpKeySchema,
   ExecutionStateSchema,
+  McpKeyListSchema,
   PhaseEvaluationSchema,
   PhaseSchema,
   PhaseSummarySchema,
@@ -21,6 +32,7 @@ import {
   type AnnotateSession,
   type AthleteProfile,
   type CorrectMetric,
+  type CreateMcpKey,
   type LogMetric,
   type MetricKind,
   type VoidMetric,
@@ -30,6 +42,7 @@ import {
   type ExerciseId,
   type Id,
   type Instant,
+  type Load,
   type LocalDate,
   type LogSet,
   type MutationEnvelope,
@@ -110,6 +123,12 @@ export interface OccurrenceRef {
   occurrenceId: Id;
 }
 
+/** The ghost of each block, as the API computed it. */
+export interface SessionGhosts {
+  asOf: Instant;
+  blocks: BlockGhost[];
+}
+
 /** Limits comparables to one set, and names the exercise after a substitution. */
 export interface ComparableOptions {
   targetId?: Id;
@@ -164,6 +183,16 @@ export function createApiClient({ baseUrl, getAccessToken, fetch: send = (...arg
     return parse(parsed);
   }
 
+  // MCP keys. Not part of the offline layer, so a key or a secret is never stored on the device.
+  const mcp = {
+    /** Absolute, because it is for other programs. */
+    mcpUrl: new URL(`${baseUrl.replace(/\/$/, '')}/mcp`, window.location.origin).href,
+    /** Newest first. */
+    listMcpKeys: () => request('GET', '/mcp-keys', (body) => McpKeyListSchema.parse(body).items),
+    createMcpKey: (mutation: CreateMcpKey) => request('POST', '/mcp-keys', (body) => CreatedMcpKeySchema.parse(body), mutation),
+    revokeMcpKey: (keyId: Id) => request('DELETE', `/mcp-keys/${encodeURIComponent(keyId)}`, () => undefined),
+  };
+
   const mutate = <P, T>(method: 'PUT' | 'POST' | 'PATCH' | 'DELETE', path: string, mutation: Mutation<P>, parse: (body: unknown) => T) =>
     request(method, path, parse, mutation);
 
@@ -181,6 +210,7 @@ export function createApiClient({ baseUrl, getAccessToken, fetch: send = (...arg
   return {
     request,
     mutate,
+    ...mcp,
     getMe: () => request('GET', '/me', (body) => body as Me),
     getProfile: () => request('GET', '/profile', (body) => AthleteProfileSchema.parse(body)),
     putProfile: (mutation: Mutation<ProfileInput>) =>
@@ -216,6 +246,8 @@ export function createApiClient({ baseUrl, getAccessToken, fetch: send = (...arg
     getSession: (sessionId: Id, options: { revisions?: boolean } = {}) =>
       get(sessionPath(sessionId), (body) => SessionViewSchema.parse(body), options),
     getWorkoutExceptions: (sessionId: Id) => get(`${sessionPath(sessionId)}/exceptions`, (body) => body as WorkoutExceptions),
+    getWorkoutGhosts: (ref: OccurrenceRef) => get(`${workoutPath(ref)}/ghost`, (body) => body as SessionGhosts),
+    getSessionGhosts: (sessionId: Id) => get(`${sessionPath(sessionId)}/ghost`, (body) => body as SessionGhosts),
     getSessionComparables: (sessionId: Id, options: ComparableOptions = {}) =>
       get(`${sessionPath(sessionId)}/comparables`, (body) => body as ComparableSets, options),
     getSessionRecords: (sessionId: Id) => get(`${sessionPath(sessionId)}/records`, (body) => body as SessionRecords),
@@ -258,6 +290,18 @@ export function createApiClient({ baseUrl, getAccessToken, fetch: send = (...arg
       mutate('PATCH', `/metrics/${part(metricId)}`, mutation, (body) => BodyMetricSchema.parse(body)),
     voidBodyMetric: (metricId: Id, mutation: VoidMetric) =>
       mutate('POST', `/metrics/${part(metricId)}/void`, mutation, (body) => BodyMetricSchema.parse(body)),
+
+    // Progress. Figures arrive as analytics envelopes; render `display.text` as is.
+    getProgress: (query: { phaseId?: Id | undefined } = {}) => get('/progress', (body) => body as ProgressOverview, query),
+    getTrends: (query: TrendsRequest = {}) => get('/progress/trends', (body) => body as TrendReport, { ...query }),
+    getExerciseProgress: (exercise: ExerciseId, { phaseId, pinReps, pinLoad }: ExerciseProgressRequest = {}) =>
+      get(`/progress/exercises/${part(exercise)}`, (body) => body as ExerciseProgressDetail, {
+        phaseId,
+        pinReps,
+        pinLoadValue: pinLoad?.value,
+        pinLoadUnit: pinLoad?.unit,
+        pinLoadBasis: pinLoad?.basis,
+      }),
   };
 }
 
@@ -295,4 +339,42 @@ function toFailure(status: number, { code, currentRevision, issues }: Record<str
     return { kind: 'invalid', issues: ValidationIssueSchema.array().catch([]).parse(issues) };
   }
   return { kind: 'server', status };
+}
+
+export interface ProgressPhase {
+  id: Id;
+  name: string;
+  startDate: LocalDate;
+  endDate: LocalDate;
+  current: boolean;
+  week: number | null;
+  durationWeeks: number;
+}
+
+/** `GET /progress`. */
+export interface ProgressOverview extends ProgressSummary {
+  phase: ProgressPhase | null;
+  phases: ProgressPhase[];
+  records: AthleteRecord[];
+  projected: StrengthTotal | null;
+  achieved: StrengthTotal | null;
+  trends: { exercise: ExerciseId; points: { localDate: LocalDate; value: number }[] }[];
+}
+
+/** `GET /progress/exercises/{exercise}`. */
+export interface ExerciseProgressDetail extends ExerciseAnalytics {
+  phases: ProgressPhase[];
+  window: { from?: LocalDate; to?: LocalDate } | null;
+}
+
+/** Without an exercise: the main lifts and mood. */
+export interface TrendsRequest {
+  exercise?: ExerciseId | undefined;
+  phaseId?: Id | undefined;
+}
+
+export interface ExerciseProgressRequest {
+  phaseId?: Id | undefined;
+  pinReps?: number | undefined;
+  pinLoad?: Load | undefined;
 }

@@ -2,10 +2,10 @@ import type { ExecutionInput, Timer } from './execution';
 import { applyActual } from './logging';
 import type { ActualSet, SessionView } from './logging';
 import { SCHEMA_VERSION } from './primitives';
-import type { Id } from './primitives';
+import type { Id, Instant } from './primitives';
 import { correctResult } from './results';
-import { SetResultSchema } from './session';
-import type { SetResult } from './session';
+import { mergeBlockStarts, SetResultSchema } from './session';
+import type { BlockStart, SetResult } from './session';
 import { findStep, stepPosition } from './steps';
 import type { WorkoutStep } from './steps';
 
@@ -18,6 +18,8 @@ export interface TrainingState {
   revisions: Readonly<Record<Id, number>>;
   /** The set just logged or skipped here. Undo and effort refer to it. */
   lastTargetId?: Id | undefined;
+  /** When each block was first reached. Only ever grows. */
+  blockStarts?: readonly BlockStart[] | undefined;
 }
 
 export type TrainingEvent =
@@ -79,7 +81,20 @@ export function currentStep({ execution }: TrainingState, steps: readonly Workou
 export function trainingStateOf(view: SessionView, steps: readonly WorkoutStep[]): TrainingState {
   const results = Object.fromEntries(view.results.map((result) => [result.targetId, result]));
   const execution = view.execution ? executionInput(view.execution) : at(nextOpenStep(steps, results));
-  return settleTraining({ execution, results, revisions: view.setRevisions }, steps);
+  const blockStarts = mergeBlockStarts(view.session.blockStarts, view.execution?.blockStarts);
+  return settleTraining(
+    { execution, results, revisions: view.setRevisions, ...(blockStarts.length > 0 && { blockStarts }) },
+    steps,
+  );
+}
+
+/** Starts the timing of the block being worked in, once. Returns the same object otherwise. */
+export function markBlockStart(state: TrainingState, at: Instant): TrainingState {
+  const { execution, blockStarts = [] } = state;
+  if (execution.stage !== 'working' || execution.pausedAt !== undefined) return state;
+  const { blockId } = execution.position;
+  if (blockStarts.some((start) => start.blockId === blockId)) return state;
+  return { ...state, blockStarts: mergeBlockStarts(blockStarts, [{ blockId, startedAt: at }]) };
 }
 
 /** Moves a cursor off a set that already has a result, such as one logged on another device. */
@@ -102,6 +117,14 @@ export function executionInput(state: NonNullable<SessionView['execution']>): Ex
 
 /** Pure. Returns the same object when the event does not apply. Only `log` and `correct` record work. */
 export function reduceTraining(state: TrainingState, event: TrainingEvent, context: TrainingContext): TrainingState {
+  const next = applyEvent(state, event, context);
+  if (next === state) return state;
+  // A rest that ran out unseen, such as with the app closed, still ended at its deadline.
+  const timer = state.execution.stage === 'resting' && event.type === 'rest-over' ? state.execution.timer : undefined;
+  return markBlockStart(next, timer?.state === 'running' ? timer.deadline : context.now.toISOString());
+}
+
+function applyEvent(state: TrainingState, event: TrainingEvent, context: TrainingContext): TrainingState {
   const { execution } = state;
   const { steps, sessionId, now } = context;
   const recordedAt = now.toISOString();

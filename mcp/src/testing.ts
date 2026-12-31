@@ -6,10 +6,12 @@ import {
   createTenantStore,
   keys,
   PERMISSIONS,
+  seedDemo,
+  createMcpKey,
   type MemoryTable,
   type Permission,
 } from '@spark/api';
-import { fixtures, type PhaseDraft } from '@spark/domain';
+import { fixtures, McpKeyScopeSchema, type PhaseDraft } from '@spark/domain';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -54,8 +56,21 @@ export async function createWorld(now = SUNDAY) {
     return { store, ctx: () => ({ now: state.now, actor: actorOf(principal) }) };
   };
 
-  const connect = async (subject: string, permissions: readonly Permission[] = [read, plan, sensitive]) => {
-    const token = issuer.mintDelegatedToken({ subject, permissions });
+  const minted = new Map<string, Promise<string>>();
+  /** One key per athlete and set of permissions, because an athlete can hold only a few. */
+  const keyFor = (subject: string, permissions: readonly Permission[] = [read, plan, sensitive]) => {
+    const name = [subject, ...permissions].join(' ');
+    const mint = async () => {
+      const { store, ctx } = await app(subject);
+      const scopes = McpKeyScopeSchema.options.filter((scope) => permissions.includes(`spark/${scope}`));
+      const { key } = await createMcpKey(store, { ...write(0), payload: { label: 'Synthetic coach', scopes } }, ctx());
+      return key!;
+    };
+    return minted.get(name) ?? minted.set(name, mint()).get(name)!;
+  };
+
+  const connect = async (subject: string, permissions?: readonly Permission[]) => {
+    const token = await keyFor(subject, permissions);
     const client = new Client({ name: 'synthetic-coach', version: '0.0.0' });
     await client.connect(
       new StreamableHTTPClientTransport(new URL(server.url + MCP_PATH), { requestInit: { headers: { authorization: `Bearer ${token}` } } }),
@@ -87,8 +102,14 @@ export async function createWorld(now = SUNDAY) {
     log,
     state,
     app,
+    keyFor,
     connect,
     post,
+    /** Starts over with these athletes in the middle of the demo phase, under the same record IDs. */
+    seed: async (athletes: readonly fixtures.SyntheticAthlete[]) => {
+      table.clear();
+      for (const athlete of athletes) await seedDemo((await app(athlete.subject)).store, athlete, state.now);
+    },
     close: async () => {
       await Promise.all(clients.map((client) => client.close()));
       await server.close();

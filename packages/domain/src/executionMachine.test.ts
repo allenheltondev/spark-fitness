@@ -291,3 +291,22 @@ describe('resuming a stored session', () => {
     expect(train(undefined, { results }).target).toBe('squat-2');
   });
 });
+
+describe('block timing', () => {
+  const at = (seconds: number) => new Date(START + seconds * 1000).toISOString();
+
+  it('starts a block when it is first worked, once, and keeps it through undo', () => {
+    const session = train();
+    session.wait(10).send({ type: 'go-to', targetId: 'bench-1' });
+    session.wait(10).send({ type: 'log' }, { type: 'undo', targetId: 'bench-1' }, { type: 'log' });
+    expect(session.state.blockStarts).toEqual([{ blockId: 'bench-block', startedAt: at(10) }]);
+  });
+
+  it('starts the next block when its rest ended, even if nobody was looking', () => {
+    const session = train();
+    session.skipTo('squat-4').send({ type: 'log' });
+    const rest = session.rest!;
+    session.wait(rest + 600).send({ type: 'rest-over' });
+    expect(session.state.blockStarts?.at(-1)).toEqual({ blockId: 'bench-block', startedAt: at(rest) });
+  });
+});

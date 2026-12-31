@@ -1,0 +1,40 @@
+.sync p {
+  margin: 0;
+}
+
+.sync--quiet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--spark-space-2);
+  padding: var(--spark-space-2) var(--spark-space-3);
+  border-left: 3px solid var(--spark-orange);
+  border-radius: var(--spark-radius-sm);
+  background: var(--spark-surface);
+  font-weight: 700;
+}
+
+.sync__count,
+.sync__detail {
+  color: var(--spark-muted);
+  font-weight: 700;
+}
+
+.sync-shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-3);
+  margin-bottom: var(--spark-space-4);
+}
+
+.sync-shell:empty {
+  display: none;
+}
+
+.unsent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-2);
+  margin: 0;
+  padding-left: 1.25em;
+  font-weight: 700;
+}

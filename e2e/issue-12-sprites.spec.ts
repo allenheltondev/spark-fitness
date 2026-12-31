@@ -68,7 +68,7 @@ test('rest preview appears in the last 15 seconds and reverses when rest is exte
   const rest = card(page, 'Rest countdown');
   const preview = page.getByTestId('rest-preview');
   await expect(spark(page, 'rest-preview')).toHaveAttribute('data-energy', 'chill');
-  await rest.getByRole('button', { name: 'Run rest clock' }).tap();
+  await rest.getByRole('button', { name: 'Run rest clock', exact: true }).tap();
   // The preview clock runs at 4x: 7 s of test time leaves 17 s of rest, 1 s more leaves 13 s.
   await page.clock.runFor(7000);
   await expect(preview).toHaveAttribute('data-previewing', 'false');
@@ -76,10 +76,10 @@ test('rest preview appears in the last 15 seconds and reverses when rest is exte
   await expect(preview).toHaveAttribute('data-previewing', 'true');
   await expect(spark(page, 'rest-preview')).toHaveAttribute('data-clip', 'ember');
   await expect(rest.getByRole('status')).toHaveText('Next up: Ember, hard effort');
-  await rest.getByRole('button', { name: 'Pause rest' }).tap();
+  await rest.getByRole('button', { name: 'Pause rest', exact: true }).tap();
   await shot(page, 'Rest countdown', 'rest-preview');
 
-  await rest.getByRole('button', { name: '+30s' }).tap();
+  await rest.getByRole('button', { name: '+30s', exact: true }).tap();
   await expect(preview).toHaveAttribute('data-previewing', 'false');
   await expect(spark(page, 'rest-preview')).toHaveAttribute('data-clip', 'water-break');
   await expect(rest.getByRole('status')).toHaveText('Rest extended. Back to resting');
@@ -121,14 +121,14 @@ test('props follow the exercise, rare reactions follow the seed, records celebra
   await expect(times).not.toHaveText(first, { useInnerText: true });
   await seed.fill('spark');
   await expect(times).toHaveText(first, { useInnerText: true });
-  await rare.getByRole('button', { name: 'Play first reaction' }).tap();
+  await rare.getByRole('button', { name: 'Play first reaction', exact: true }).tap();
   await expect(spark(page, 'rare-preview')).toHaveAttribute('data-clip', /^rare-/);
 
   const record = card(page, 'Record moment');
-  await record.getByRole('button', { name: 'Claim record A' }).tap();
+  await record.getByRole('button', { name: 'Claim record A', exact: true }).tap();
   await expect(spark(page, 'record-preview')).toHaveAttribute('data-clip', 'record-sneeze');
   await shot(page, 'Record moment', 'record-sneeze', 0.48);
-  await record.getByRole('button', { name: 'Claim record A' }).tap();
+  await record.getByRole('button', { name: 'Claim record A', exact: true }).tap();
   await expect(record.getByRole('status')).toHaveText('Record A: already celebrated.');
 });
 
@@ -154,7 +154,7 @@ test('reduced motion keeps every preview still, with a text cue', async ({ page 
 });
 
 test('sprites neither block taps nor overflow the phone', async ({ page }) => {
-  const claim = card(page, 'Record moment').getByRole('button', { name: 'Claim record B' });
+  const claim = card(page, 'Record moment').getByRole('button', { name: 'Claim record B', exact: true });
   await claim.tap();
   await expect(spark(page, 'record-preview')).toHaveAttribute('data-rendering', 'sprite');
   // Spark itself ignores pointers, so whatever is underneath receives them.

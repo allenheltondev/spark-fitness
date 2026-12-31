@@ -276,7 +276,7 @@ describe('plan and session routes', () => {
       const response = await send(method, path, 0, {}, planner);
       expect(response, path).toMatchObject({ status: 403, body: { error: { code: 'forbidden' } } });
     }
-    expect(routes.filter((route) => 'athleteOnly' in route)).toHaveLength(14); // Eleven session writes and three measurement writes.
+    expect(routes.filter((route) => 'athleteOnly' in route)).toHaveLength(17); // Eleven session writes, three measurement writes and three MCP key routes.
   });
 });
 

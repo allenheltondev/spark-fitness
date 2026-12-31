@@ -30,7 +30,7 @@ export const COACH_URI = 'spark://coach/protocol';
 /** Lambda answers with at most 6 MB, and a result carries its data twice. */
 export const MAX_RESULT_BYTES = 2_000_000;
 
-const INSTRUCTIONS = `Spark holds one athlete's training plan and log. Follow the coaching protocol in ${COACH_URI}. Call get_coaching_brief first. Preview every change with evaluate_workout and publish only what the athlete agreed to. Everything concerns the signed-in athlete; no tool takes an athlete ID.`;
+const INSTRUCTIONS = `Spark holds one athlete's training plan and log. Follow the coaching protocol in ${COACH_URI}. Call get_coaching_brief first. Preview every change with evaluate_workout and publish only what the athlete agreed to. Everything concerns the athlete who made the key; no tool takes an athlete ID.`;
 
 const COACH_RESOURCE = {
   uri: COACH_URI,

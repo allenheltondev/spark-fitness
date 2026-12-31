@@ -1,26 +1,26 @@
 import { createCelebrationLog } from '@spark/animations';
-import { currentStep, isPerformed, previousOpenStep, timerRemainingMs, type SessionView, type TrainingEvent } from '@spark/domain';
+import { currentStep, isPerformed, previousOpenStep, timerRemainingMs, type SessionView, type SetResult, type TrainingEvent } from '@spark/domain';
 import { Button, Dialog, Screen, VisuallyHidden } from '@spark/ui';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth';
-import { describeError, useComparables, useDataSource, useRecords, useSession, useViewMemory } from '../data';
+import { useComparables, useDataSource, useGhosts, useRecords, useSession, useViewMemory } from '../data';
+import { GhostStrip } from '../ghost';
+import { SyncNotice, useEngine } from '../offline';
 import { AdjustDrawer } from '../session/AdjustDrawer';
-import type { Problem } from '../session/controller';
 import { describeResult, formatClock } from '../session/format';
 import { PlanSet } from '../session/PlanSet';
 import { describeRecord, Recap } from '../session/Recap';
 import { RestView } from '../session/RestView';
 import '../session/session.css';
-import type { LocalTraining } from '../session/store';
 import type { Celebration } from '../session/TrainingSpark';
-import { useLocalTraining, useNow, useTraining, type Training } from '../session/useTraining';
+import { useNow, useTraining, type Training } from '../session/useTraining';
 import { WorkView } from '../session/WorkView';
 import { useTrainingMode } from '../training';
 import { exerciseName, formatSeconds } from '../workout/format';
 import { WorkoutPreview } from '../workout/WorkoutPreview';
 import { Brand } from './Brand';
-import { ErrorCard, Loading } from './parts';
+import { ErrorCard, Loading, trainPath } from './parts';
 import './screens.css';
 
 /** Focused training: one set or one rest at a time, then what actually happened. */
@@ -38,9 +38,14 @@ const Exit = () => (
 );
 
 function Session({ sessionId }: { sessionId: string }) {
-  const { data, error, refetch } = useSession(sessionId);
-  const { ready, local } = useLocalTraining(sessionId);
-  if (data && ready) return <Trainer view={data} local={local} />;
+  const engine = useEngine()!;
+  // Rereads in the background. A session that this device knows opens at once, connected or not.
+  const { error, refetch } = useSession(sessionId);
+  const knownId = useSyncExternalStore(engine.subscribe, () => engine.session(sessionId)?.id);
+  const { search } = useLocation();
+  // Begun here without a connection, while the workout was already under way elsewhere.
+  if (knownId && knownId !== sessionId) return <Navigate to={trainPath(knownId) + search} replace />;
+  if (knownId) return <Trainer sessionId={sessionId} />;
   return (
     <>
       <Exit />
@@ -55,36 +60,38 @@ function Session({ sessionId }: { sessionId: string }) {
   );
 }
 
-function Trainer({ view, local }: { view: SessionView; local: LocalTraining | undefined }) {
-  const training = useTraining(view, local);
-  const { state, controller, steps, ending } = training;
+function Trainer({ sessionId }: { sessionId: string }) {
+  const training = useTraining(sessionId);
+  const { view, state, controller, steps } = training;
   const { status, prescription } = view.session;
   const [openedActive] = useState(status === 'active');
-  const [editing, setEditing] = useState<string>();
+  // The set as it was when its drawer opened. Another device may change it before the athlete saves.
+  const [editing, setEditing] = useState<{ targetId: string; result: SetResult | undefined }>();
+  const edit = (targetId: string) => setEditing({ targetId, result: state.results[targetId] });
   const navigate = useNavigate();
   const left = status === 'abandoned' && openedActive;
   useEffect(() => {
     if (left) void navigate('/', { replace: true });
   }, [left, navigate]);
 
-  const step = steps.find(({ targetId }) => targetId === editing);
-  const drawer = step && (
+  const step = steps.find(({ targetId }) => targetId === editing?.targetId);
+  const drawer = editing && step && (
     <AdjustDrawer
       key={step.targetId}
-      title={state.results[step.targetId] ? 'Correct set' : 'Adjust set'}
+      title={editing.result ? 'Correct set' : 'Adjust set'}
       target={step.target}
       movement={prescription.blocks[step.blockIndex]!.movements[step.movementIndex]!}
-      result={state.results[step.targetId]}
+      result={editing.result}
       unit={steps.find(({ target }) => target.load)?.target.load?.unit ?? 'lb'}
       onClose={() => setEditing(undefined)}
-      onUndo={state.results[step.targetId] && (() => {
-        controller.dispatch({ type: 'undo', targetId: step.targetId });
+      onUndo={editing.result && (() => {
+        controller.dispatch({ type: 'undo', targetId: step.targetId }, editing);
         setEditing(undefined);
       })}
       onSave={(actual) => {
         const { targetId } = step;
-        if (!state.results[targetId]) controller.dispatch({ type: 'log', targetId, actual });
-        else if (actual) controller.dispatch({ type: 'correct', targetId, actual });
+        if (!editing.result) controller.dispatch({ type: 'log', targetId, actual }, editing);
+        else if (actual) controller.dispatch({ type: 'correct', targetId, actual }, editing);
         setEditing(undefined);
       }}
     />
@@ -107,40 +114,34 @@ function Trainer({ view, local }: { view: SessionView; local: LocalTraining | un
         <>
           <Exit />
           <Notices training={training} />
-          <Recap view={view} training={training} onEdit={setEditing} />
+          <Recap view={view} training={training} onEdit={edit} />
         </>
-      ) : state.execution.stage === 'finished' || ending ? (
+      ) : state.execution.stage === 'finished' ? (
         <Closing training={training} name={prescription.name} />
       ) : (
-        <Live view={view} training={training} onEdit={setEditing} />
+        <Live view={view} training={training} onEdit={edit} />
       )}
       {drawer}
     </div>
   );
 }
 
-/** Between the last tap and the API's answer, or for as long as there is no connection. */
+/** At the end of the plan with the workout still open: the API refused the end, or it was undone elsewhere. */
 function Closing({ training, name }: { training: Training; name: string }) {
-  const { state, steps, sync, ending, controller } = training;
+  const { state, steps, controller } = training;
   const open = steps.filter(({ targetId }) => !state.results[targetId]);
   return (
     <>
       <Exit />
       <Screen title={name} eyebrow={`${steps.length - open.length} of ${steps.length} sets logged`}>
         <Notices training={training} />
-        {ending ? (
-          sync !== 'waiting' && <Loading label={ending === 'abandon' ? 'Leaving…' : 'Finishing…'} />
-        ) : (
-          <>
-            <Button block onClick={() => controller.end('complete')}>
-              Finish workout
-            </Button>
-            {open[0] && (
-              <Button variant="secondary" block onClick={() => controller.dispatch({ type: 'go-to', targetId: open[0]!.targetId })}>
-                Back to the open sets
-              </Button>
-            )}
-          </>
+        <Button block onClick={() => controller.end('complete')}>
+          Finish workout
+        </Button>
+        {open[0] && (
+          <Button variant="secondary" block onClick={() => controller.dispatch({ type: 'go-to', targetId: open[0]!.targetId })}>
+            Back to the open sets
+          </Button>
         )}
       </Screen>
     </>
@@ -148,55 +149,7 @@ function Closing({ training, name }: { training: Training; name: string }) {
 }
 
 /** Never in the way: training goes on under every one of these. */
-function Notices({ training: { sync, problem, steps, state, controller } }: { training: Training }) {
-  return (
-    <>
-      {sync === 'waiting' && (
-        <div className="notice notice--warn notice--row" role="status">
-          <p>Saved on this phone. Waiting for a connection.</p>
-          <Button variant="quiet" onClick={() => controller.retry()}>
-            Try now
-          </Button>
-        </div>
-      )}
-      {problem && (
-        <div className="notice notice--warn" role="alert">
-          <ProblemText problem={problem} steps={steps} state={state} />
-          <div className="row">
-            {problem.kind === 'conflict' && (
-              <Button variant="secondary" onClick={() => controller.resolve('mine')}>
-                Use mine
-              </Button>
-            )}
-            <Button variant="quiet" onClick={() => controller.resolve('theirs')}>
-              {problem.kind === 'conflict' ? 'Keep the other' : 'OK'}
-            </Button>
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
-
-function ProblemText({ problem, steps, state }: { problem: Problem } & Pick<Training, 'steps' | 'state'>) {
-  if (problem.kind === 'moved') return <p>This workout moved on from another device. You are at its latest set.</p>;
-  const step = steps.find(({ targetId }) => targetId === problem.targetId);
-  const set = step ? `${exerciseName(step.target.exercise)}, ${step.blockType === 'solo' ? 'set' : 'round'} ${step.round}` : 'The workout';
-  if (problem.kind === 'refused') {
-    return (
-      <p>
-        {set} was not saved. {describeError(problem.error)}
-      </p>
-    );
-  }
-  const theirs = state.results[problem.targetId];
-  return (
-    <p>
-      {set} was changed on another device, so yours was not saved. There: {theirs ? describeResult(theirs) : 'not logged'}. Yours:{' '}
-      {problem.mine ? describeResult(problem.mine) : 'not logged'}.
-    </p>
-  );
-}
+const Notices = ({ training: { view } }: { training: Training }) => <SyncNotice sessionId={view.session.id} />;
 
 /** Keeps each set's, each rest's and the plan's scroll offsets apart. */
 function useScrollMemory(key: string) {
@@ -259,6 +212,12 @@ function Live({ view, training, onEdit }: { view: SessionView; training: Trainin
       ? { display: comparable.value.performance.display, localDate: comparable.value.localDate }
       : undefined;
 
+  const ghosts = useGhosts(session.id).data?.blocks;
+  // The rest after a block shows how that block went, before the next one begins.
+  const lastStep = steps.find(({ targetId }) => targetId === state.lastTargetId);
+  const raced = restLeft > 0 && lastStep && lastStep.blockId !== step.blockId ? lastStep.blockId : step.blockId;
+  const ghost = ghosts?.find(({ blockId }) => blockId === raced)?.ghost;
+
   const [params, setParams] = useSearchParams();
   const planOpen = params.has('plan');
   const navigate = useNavigate();
@@ -288,7 +247,16 @@ function Live({ view, training, onEdit }: { view: SessionView; training: Trainin
     if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
   }, [stage, paused]);
 
-  const props = { training, step, block, now, heading, celebration, dispatch };
+  const props = {
+    training,
+    step,
+    block,
+    now,
+    heading,
+    celebration,
+    dispatch,
+    ghost: ghost && <GhostStrip key={raced} training={training} blockId={raced} ghost={ghost} />,
+  };
   const result = state.lastTargetId ? state.results[state.lastTargetId] : undefined;
   return (
     <>

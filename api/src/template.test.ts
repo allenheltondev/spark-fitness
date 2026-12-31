@@ -40,21 +40,11 @@ interface DistributionConfig extends Json {
   CacheBehaviors: Behavior[];
   Origins: Json[];
 }
-const NO_VALUE = { Ref: 'AWS::NoValue' };
-/** The parts of a list that exist with or without MCP. */
-const resolveMcp = <T>(items: T[], enabled: boolean): T[] =>
-  items.flatMap((item) => {
-    const { If: choice } = item as { If?: [string, T, T] };
-    if (!choice) return [item];
-    expect(choice[0]).toBe('HasMcp');
-    expect(choice[2]).toEqual(NO_VALUE);
-    return enabled ? [choice[1]] : [];
-  });
 const ofType = (type: string) => Object.values(template.Resources).filter((resource) => resource.Type === type);
 const properties = <T>(name: string) => template.Resources[name]!.Properties as T;
 
 describe('template.yaml', () => {
-  it('requires a token on every route of the app’s API except health', () => {
+  it('requires a token on every route of the app’s API except health and MCP, which checks keys itself', () => {
     const api = properties<{ Auth: { DefaultAuthorizer: string; Authorizers: Record<string, Json> } }>('Api');
     expect(api.Auth.Authorizers[api.Auth.DefaultAuthorizer]).toMatchObject({
       JwtConfiguration: {
@@ -67,7 +57,7 @@ describe('template.yaml', () => {
     );
     expect(events.length).toBeGreaterThan(1);
     for (const { Properties } of events) {
-      expect(Properties.Auth?.Authorizer, Properties.Path).toBe(Properties.Path === '/health' ? 'NONE' : undefined);
+      expect(Properties.Auth?.Authorizer, Properties.Path).toBe(['/health', '/mcp'].includes(Properties.Path) ? 'NONE' : undefined);
     }
   });
 
@@ -82,6 +72,12 @@ describe('template.yaml', () => {
     expect(JSON.stringify(statements)).not.toContain('*');
     expect(statements.flatMap(({ Action }) => Action)).not.toContain('dynamodb:Scan');
     for (const { Properties } of ofType('AWS::Serverless::Function')) expect(Properties.Role).toBeDefined();
+  });
+
+  it('asks for nothing the deploy role may not do', () => {
+    // Access logging needs logs:ListLogDeliveries. CloudFront policies for origin requests have to be AWS's own.
+    expect(source).not.toContain('AccessLogSettings');
+    expect(ofType('AWS::CloudFront::OriginRequestPolicy')).toEqual([]);
   });
 
   it('has no alarms or notifications, as the owner decided', () => {
@@ -123,7 +119,7 @@ describe('template.yaml', () => {
   });
 
   it('commits no environment-specific values', () => {
-    for (const name of ['AppClientId', 'HostedZoneId', 'DomainName', 'McpCallbackUrls']) expect(template.Parameters[name]?.Default, name).toBe('');
+    for (const name of ['AppClientId', 'HostedZoneId', 'DomainName']) expect(template.Parameters[name]?.Default, name).toBe('');
     expect(template.Parameters.Stage).not.toHaveProperty('Default');
     expect(source).not.toMatch(/\b\d{12}\b|_[A-Za-z0-9]{9}\b/);
   });
@@ -184,7 +180,7 @@ describe('template.yaml', () => {
   describe('distribution', () => {
     const config = properties<{ DistributionConfig: DistributionConfig }>('Distribution').DistributionConfig;
     const app = config.DefaultCacheBehavior;
-    const [api, ...otherBehaviors] = resolveMcp(config.CacheBehaviors, false);
+    const [api, ...otherBehaviors] = config.CacheBehaviors;
     const rewrite = (behavior: Behavior, uri: string): string => {
       const [association, ...others] = behavior.FunctionAssociations;
       expect(others).toEqual([]);
@@ -194,7 +190,7 @@ describe('template.yaml', () => {
     };
 
     it('signs its bucket requests and serves only HTTPS', () => {
-      expect(resolveMcp(config.Origins, false).map(({ Id }) => Id)).toEqual(['app', 'api']);
+      expect(config.Origins.map(({ Id }) => Id)).toEqual(['app', 'api']);
       expect(config.Origins[0]).toMatchObject({ Id: 'app', OriginAccessControlId: { Ref: 'AppAccessControl' } });
       expect(properties('AppAccessControl')).toMatchObject({
         OriginAccessControlConfig: { SigningBehavior: 'always', SigningProtocol: 'sigv4' },
@@ -213,6 +209,7 @@ describe('template.yaml', () => {
       ['/sprites/idle.png', '/sprites/idle.png'],
       ['/sw.js', '/sw.js'],
       ['/manifest.webmanifest', '/manifest.webmanifest'],
+      ['/icons/icon-192.png', '/icons/icon-192.png'],
     ])('serves %s from %s', (uri, expected) => expect(rewrite(app, uri)).toBe(expected));
 
     it('passes the API through uncached, without its prefix and without masking errors', () => {
@@ -225,6 +222,7 @@ describe('template.yaml', () => {
         OriginRequestPolicyId: 'b689b0a8-53d0-40ab-baf2-68738e2966ac',
       });
       expect(rewrite(api!, '/api/health')).toBe('/health');
+      expect(rewrite(api!, '/api/mcp')).toBe('/mcp');
       expect(rewrite(api!, '/api/sessions/api/sets')).toBe('/sessions/api/sets');
       expect(config).not.toHaveProperty('CustomErrorResponses');
     });
@@ -248,75 +246,36 @@ describe('template.yaml', () => {
   });
 
   describe('MCP', () => {
-    const URL = { Ref: 'McpResourceServer' };
-
-    it('exists only with a callback URL', () => {
-      expect(template.Parameters.McpCallbackUrls).toMatchObject({ Type: 'CommaDelimitedList', Default: '' });
-      expect(template.Conditions.HasMcp).toEqual({ Not: [{ Equals: [{ Join: ['', { Ref: 'McpCallbackUrls' }] }, ''] }] });
-      const parts = Object.entries(template.Resources).filter(([name]) => name.startsWith('Mcp'));
-      expect(parts).toHaveLength(10);
-      for (const [name, { Condition }] of parts) expect(Condition, name).toBe('HasMcp');
-      for (const name of ['McpUrl', 'McpClientId']) expect(template.Outputs[name], name).toHaveProperty('Condition', 'HasMcp');
+    it('is on every stack, without OAuth', () => {
+      expect(Object.keys(template.Resources).filter((name) => name.startsWith('Mcp'))).toEqual(['McpFunction', 'McpFunctionRole', 'McpFunctionLogGroup']);
+      for (const name of ['McpFunction', 'McpFunctionRole', 'McpFunctionLogGroup']) expect(template.Resources[name], name).not.toHaveProperty('Condition');
+      expect(Object.keys(template.Conditions)).toEqual(['CreateAppClient', 'HasCustomDomain']);
+      expect(source).not.toMatch(/oauth|callback|ResourceServer/i);
+      expect(ofType('AWS::Cognito::UserPoolClient')).toHaveLength(1);
     });
 
-    it('defines its scopes under its own public URL, which Cognito and the function both use', () => {
-      expect(properties('McpResourceServer')).toMatchObject({
-        Identifier: { If: ['HasCustomDomain', { Sub: 'https://${DomainName}/mcp' }, { Sub: 'https://${Distribution.DomainName}/mcp' }] },
-        Scopes: [{ ScopeName: 'read' }, { ScopeName: 'plan' }, { ScopeName: 'sensitive' }],
-      });
-      expect(properties('McpFunction')).toMatchObject({
+    it('shares the app’s API, with full-match routes and the settings its handler reads', () => {
+      const mcp = properties<{ Events: Record<string, { Properties: Json }> }>('McpFunction');
+      expect(mcp).toMatchObject({
         CodeUri: 'mcp/dist/mcp/',
         Handler: 'index.handler',
         Runtime: 'nodejs22.x',
         Architectures: ['arm64'],
         Role: { GetAtt: 'McpFunctionRole.Arn' },
-        Environment: { Variables: { TABLE_NAME: { Ref: 'Table' }, USER_POOL_ID: {}, MCP_CLIENT_IDS: { Ref: 'McpClient' }, MCP_RESOURCE_URL: URL } },
+        Environment: { Variables: { TABLE_NAME: { Ref: 'Table' } } },
       });
-      expect(template.Outputs.McpUrl!.Value).toEqual(URL);
-    });
-
-    it('signs coaches in through a public client with a code grant and nothing else', () => {
-      expect(properties('McpClient')).toMatchObject({
-        GenerateSecret: false,
-        AllowedOAuthFlowsUserPoolClient: true,
-        AllowedOAuthFlows: ['code'],
-        AllowedOAuthScopes: ['read', 'plan', 'sensitive'].map((scope) => ({ Sub: `\${McpResourceServer}/${scope}` })),
-        CallbackURLs: { Ref: 'McpCallbackUrls' },
-        ExplicitAuthFlows: ['ALLOW_REFRESH_TOKEN_AUTH'],
-        EnableTokenRevocation: true,
+      expect(Object.values(mcp.Events).map(({ Properties }) => Properties)).toEqual(
+        ['POST', 'GET', 'DELETE'].map((Method) => ({ ApiId: { Ref: 'Api' }, Method, Path: '/mcp', Auth: { Authorizer: 'NONE' } })),
+      );
+      expect(template.Outputs.McpUrl!.Value).toEqual({
+        If: ['HasCustomDomain', { Sub: 'https://${DomainName}/api/mcp' }, { Sub: 'https://${Distribution.DomainName}/api/mcp' }],
       });
-      // The app's API must never accept this client's tokens.
-      expect(JSON.stringify([properties('Api'), properties('HttpFunction')])).not.toContain('Mcp');
     });
 
     it('has the same table access as the API and no more', () => {
       const actions = (role: string) =>
         properties<{ Policies: { PolicyDocument: { Statement: { Action: unknown }[] } }[] }>(role).Policies[0]!.PolicyDocument.Statement.map(({ Action }) => Action);
       expect(actions('McpFunctionRole')).toEqual(actions('HttpFunctionRole'));
-    });
-
-    it('is served uncached on the app’s domain, with its OAuth metadata, from an open route', () => {
-      const { DistributionConfig: config } = properties<{ DistributionConfig: DistributionConfig }>('Distribution');
-      expect(resolveMcp(config.Origins, true).at(-1)).toMatchObject({ Id: 'mcp', DomainName: { Sub: '${McpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}' } });
-      const [, ...behaviors] = resolveMcp(config.CacheBehaviors, true);
-      expect(behaviors.map(({ PathPattern }) => PathPattern)).toEqual(['/mcp', '/.well-known/oauth-protected-resource*']);
-      for (const behavior of behaviors) {
-        expect(behavior).toMatchObject({
-          TargetOriginId: 'mcp',
-          ViewerProtocolPolicy: 'https-only',
-          CachePolicyId: '4135ea2d-6df8-44a3-9df3-4b5a84be39ad',
-          OriginRequestPolicyId: 'b689b0a8-53d0-40ab-baf2-68738e2966ac',
-          ResponseHeadersPolicyId: { Ref: 'SecurityHeaders' },
-        });
-        expect(behavior).not.toHaveProperty('FunctionAssociations');
-      }
-      // The function checks tokens itself. No other API may have an open catch-all.
-      expect(ofType('AWS::ApiGatewayV2::Route').map(({ Properties }) => Properties)).toEqual([
-        { ApiId: { Ref: 'McpApi' }, RouteKey: '$default', AuthorizationType: 'NONE', Target: { Sub: 'integrations/${McpIntegration}' } },
-      ]);
-      expect(properties('McpInvokePermission')).toMatchObject({
-        SourceArn: { Sub: 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${McpApi}/*' },
-      });
     });
   });
 
@@ -338,7 +297,6 @@ describe('template.yaml', () => {
       'AppUrl',
       'DistributionId',
       'FunctionName',
-      'McpClientId',
       'McpUrl',
       'TableName',
       'UserPoolId',

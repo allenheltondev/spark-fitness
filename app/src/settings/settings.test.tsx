@@ -32,6 +32,8 @@ const fake = () => ({
   logBodyMetric: vi.fn<ApiClient['logBodyMetric']>().mockResolvedValue(metric),
   correctBodyMetric: vi.fn<ApiClient['correctBodyMetric']>().mockResolvedValue(metric),
   voidBodyMetric: vi.fn<ApiClient['voidBodyMetric']>().mockResolvedValue(metric),
+  mcpUrl: 'https://spark.test/api/mcp',
+  listMcpKeys: vi.fn<ApiClient['listMcpKeys']>().mockResolvedValue([]),
 });
 let api: ReturnType<typeof fake>;
 

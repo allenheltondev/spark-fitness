@@ -43,7 +43,7 @@ describe('targets from an estimate', () => {
       display: { value: 135, text: '135 lb' },
       unit: 'lb',
       basis: 'total',
-      methodVersion: 'target-epley-inverse-v1',
+      methodVersion: 'target-epley-inverse-v2',
       sampleSize: 1,
       sourceIds: [{ ref: 'six/t1@1' }],
     });
@@ -101,14 +101,6 @@ describe('targets from an estimate', () => {
     expect(candidate.exclusions).toContainEqual(expect.objectContaining({ reason: 'effort_unknown' }));
   });
 
-  it('flags evidence older than 42 days', () => {
-    const at = (asOf: string) => targetCandidate(input([six], { asOf }), ask({ reps: 3 }), { equipment: GYM });
-    expect(codes(at('2026-04-13T18:00:00.000Z'))).not.toContain('stale_evidence');
-    const old = at('2026-04-14T18:00:00.000Z');
-    expect(old).toMatchObject({ needsReview: true, estimate: { ageDays: 43 } });
-    expect(codes(old)).toContain('stale_evidence');
-  });
-
   it('is deterministic whatever the order of the input', () => {
     const records = [six, session('other', '2026-02-20', times(3, { load: lb(140), reps: 5, effort: 'hard' }))];
     const [a, b] = [records, records.toReversed()].map((r) => JSON.stringify(targetCandidate(input(r, NOW), ask(), { equipment: GYM })));
@@ -159,7 +151,7 @@ describe('fallback', () => {
 
   it('carries forward the last completed load of a movement without estimates', () => {
     const result = targetCandidate(input([db(times(3, fifty))], NOW), press(), { equipment: GYM });
-    expect(result.candidate).toMatchObject({ value: 50, basis: 'per-hand', methodVersion: 'target-carry-forward-v1', display: { text: '50 lb per hand' } });
+    expect(result.candidate).toMatchObject({ value: 50, basis: 'per-hand', methodVersion: 'target-carry-forward-v2', display: { text: '50 lb per hand' } });
     expect(result.candidate.limitations.join(' ')).toContain('Fallback');
     expect(result).toMatchObject({ estimate: null, comparison: { completedAll: true }, needsReview: false });
   });
@@ -206,6 +198,100 @@ describe('fallback', () => {
     const high = session('high', DAY, times(3, { load: lb(100), reps: 15, effort: 'hard' }));
     // 15 reps are beyond the estimate, which still caps the load: 180 ÷ (1 + 17/30) = 114.9.
     expect(targetCandidate(input([six, high], NOW), ask({ reps: 15 }), { equipment: GYM }).candidate).toMatchObject({ value: 100, method: 'target-carry-forward' });
+  });
+});
+
+describe('stale evidence', () => {
+  /** 42 and 43 days after the sets of `DAY`. */
+  const DAY_42 = { asOf: '2026-04-13T18:00:00.000Z' };
+  const DAY_43 = { asOf: '2026-04-14T18:00:00.000Z' };
+  const stepCodes = ({ steps }: TargetCandidate) => steps.map(({ code }) => code);
+  const loads = ({ steps }: TargetCandidate) => steps.map(({ load }) => Math.round(load * 100) / 100);
+  const dumbbells = (specs: SetSpec[], date = DAY, id = 'db') => session(id, date, specs.map((spec) => ({ exercise: DB_BENCH, ...spec })));
+  const press = (request: Partial<TargetRequest> = {}) => ask({ exercise: DB_BENCH, reps: 10, ...request });
+  const sixty: SetSpec = { load: lb(60, 'per-hand'), reps: 10, effort: 'hard' };
+
+  it('changes nothing up to 42 days', () => {
+    const [fresh, last] = [NOW, DAY_42].map((when) => targetCandidate(input([six], when), ask(), { equipment: GYM }));
+    expect(last!.estimate!.ageDays).toBe(42);
+    expect(last!.steps).toEqual(fresh!.steps);
+    expect(last!.candidate.value).toBe(135);
+    expect(codes(last!)).not.toContain('stale_evidence');
+    expect(targetCandidate(input([dumbbells(times(3, sixty))], DAY_42), press(), { equipment: GYM })).toMatchObject({ candidate: { value: 60 }, flags: [] });
+  });
+
+  it('takes 10% off an estimate from day 43, and still flags it', () => {
+    // One set of 5 at RPE 8: 180 ÷ 37/30 = 145.9459. × 0.9 = 131.3514. Down to 130.
+    const result = targetCandidate(input([six], DAY_43), ask({ sets: 1 }), { equipment: GYM });
+    expect(stepCodes(result)).toEqual(['estimate', 'reserve', 'stale_evidence', 'increment']);
+    expect(loads(result)).toEqual([180, 145.95, 131.35, 130]);
+    expect(result.steps[2]).toMatchObject({ detail: '10% off because the evidence is 43 days old', display: '131.4 lb' });
+    expect(result).toMatchObject({ needsReview: true, estimate: { value: 180, ageDays: 43 } });
+    expect(codes(result)).toEqual(['stale_evidence']);
+  });
+
+  it('comes after the reduction for more sets', () => {
+    // 145.9459 × 0.95 = 138.6486. × 0.9 = 124.7838. Down to 120.
+    const result = targetCandidate(input([six], DAY_43), ask(), { equipment: GYM });
+    expect(stepCodes(result)).toEqual(['estimate', 'reserve', 'extra_sets', 'stale_evidence', 'increment']);
+    expect(loads(result)).toEqual([180, 145.95, 138.65, 124.78, 120]);
+  });
+
+  it('comes before a miss cap, which is not reduced again', () => {
+    // The miss is recent but unrated, so the estimate is still the old one: 124.7838 before the cap.
+    const after = (load: number) => {
+      const miss = session('miss', '2026-04-10', [...times(2, { load: lb(load), reps: 5 }), { load: lb(load), reps: 4, target: 5 }]);
+      return targetCandidate(input([six, miss], DAY_43), ask(), { equipment: GYM });
+    };
+    // 125 × 0.95 = 118.75 is lower and holds. 135 × 0.95 = 128.25 is not, so it changes nothing.
+    expect(stepCodes(after(125))).toEqual(['estimate', 'reserve', 'extra_sets', 'stale_evidence', 'miss_cap', 'increment']);
+    expect(loads(after(125)).slice(-3)).toEqual([124.78, 118.75, 115]);
+    expect(stepCodes(after(135))).not.toContain('miss_cap');
+    expect(after(135).candidate.value).toBe(120);
+  });
+
+  it('applies to a load carried forward, before the caps', () => {
+    // 60 × 0.975 for a fourth set = 58.5. × 0.9 = 52.65. Down to 50.
+    const result = targetCandidate(input([dumbbells(times(3, sixty))], DAY_43), press({ sets: 4 }), { equipment: GYM });
+    expect(stepCodes(result)).toEqual(['last_completed', 'extra_sets', 'stale_evidence', 'increment']);
+    expect(loads(result)).toEqual([60, 58.5, 52.65, 50]);
+    expect(codes(result)).toEqual(['stale_evidence']);
+
+    // 60 × 0.9 = 54, then no heavier than the 45 that hurt since.
+    const sore = dumbbells(times(3, { ...sixty, load: lb(45, 'per-hand'), flags: ['discomfort'] }), '2026-04-10', 'sore');
+    expect(loads(targetCandidate(input([dumbbells(times(3, sixty)), sore], DAY_43), press(), { equipment: GYM }))).toEqual([60, 54, 45, 45]);
+  });
+
+  it('comes on top of the miss step when the start is an old missed load', () => {
+    // 60 × 0.95 = 57 is where a fresh miss starts. × 0.9 = 51.3. Down to 50.
+    const missed = dumbbells([...times(2, sixty), { ...sixty, reps: 9, target: 10 }]);
+    const result = targetCandidate(input([missed], DAY_43), press(), { equipment: GYM });
+    expect(stepCodes(result)).toEqual(['last_missed', 'miss_cap', 'stale_evidence', 'increment']);
+    expect(loads(result)).toEqual([60, 57, 51.3, 50]);
+  });
+
+  it('goes by the age of the evidence, not of the last session', () => {
+    // The unrated sets are recent, but the estimate still comes from the old one.
+    const unrated = session('unrated', '2026-04-10', times(3, { load: lb(140), reps: 5 }));
+    expect(stepCodes(targetCandidate(input([six, unrated], DAY_43), ask(), { equipment: GYM }))).toContain('stale_evidence');
+    const rated = session('rated', '2026-04-10', times(3, { load: lb(140), reps: 5, effort: 'hard' }));
+    expect(stepCodes(targetCandidate(input([six, rated], DAY_43), ask(), { equipment: GYM }))).not.toContain('stale_evidence');
+  });
+
+  it('takes a share of everything moved in a bodyweight movement', () => {
+    const pull = session('pull', DAY, times(3, { exercise: PULL_UP, load: lb(25, 'bodyweight'), reps: 6, effort: 'hard' }));
+    const request = ask({ exercise: PULL_UP, reps: 6 });
+    const bodyWeights = [{ weight: { value: 150, unit: 'lb' as const }, measuredAt: '2026-03-01T12:00:00.000Z' }];
+    // 175 moved × 0.9 = 157.5, which is 7.5 over body weight. No 7.5 lb was ever added, so bodyweight alone.
+    const known = targetCandidate(input([pull], { ...DAY_43, bodyWeights }), request, { equipment: GYM });
+    expect(stepCodes(known)).toEqual(['last_completed', 'stale_evidence', 'increment']);
+    expect(loads(known)).toEqual([25, 7.5, 0]);
+
+    // Without a body weight there is no number, but the reason to ask stays.
+    const unknown = targetCandidate(input([pull], DAY_43), request, { equipment: GYM });
+    expect(missing(unknown)).toBe('body_weight_unavailable');
+    expect(codes(unknown)).toEqual(['stale_evidence']);
+    expect(targetCandidate(input([pull], DAY_42), request, { equipment: GYM }).candidate.value).toBe(25);
   });
 });
 
@@ -261,6 +347,72 @@ describe('bodyweight movements', () => {
   });
 });
 
+describe('bodyweight floor', () => {
+  const DAY_43 = '2026-04-14T18:00:00.000Z';
+  const bodyWeights = [{ weight: { value: 150, unit: 'lb' as const }, measuredAt: '2026-03-01T12:00:00.000Z' }];
+  const pulls = (added: number, spec: SetSpec = {}, id = 'pull', date = DAY) => session(id, date, times(3, { exercise: PULL_UP, load: lb(added, 'bodyweight'), reps: 6, effort: 'hard', ...spec }));
+  const target = (records: ReturnType<typeof pulls>[], options: { asOf?: string; bodyWeights?: typeof bodyWeights } = {}, request: Partial<TargetRequest> = {}) =>
+    targetCandidate(input(records, { ...NOW, ...options }), ask({ exercise: PULL_UP, reps: 6, ...request }), { equipment: GYM });
+  const working = ({ steps }: TargetCandidate) => steps.map(({ code, load }) => [code, Math.round(load * 100) / 100]);
+
+  it('answers bodyweight for stale bodyweight reps, with or without a body weight', () => {
+    // 150 × 0.9 = 135 is 15 below bodyweight, whatever the body weight is.
+    const [known, unknown] = [{ asOf: DAY_43, bodyWeights }, { asOf: DAY_43 }].map((options) => target([pulls(0)], options));
+    expect(known!.candidate).toMatchObject({ status: 'available', value: 0, display: { text: 'Bodyweight' } });
+    expect(working(known!)).toEqual([['last_completed', 0], ['stale_evidence', 0], ['increment', 0]]);
+    expect(known!.steps[1]!.detail).toBe('10% off because the evidence is 43 days old, but the load cannot go below bodyweight');
+    expect(codes(known!)).toEqual(['stale_evidence', 'below_bodyweight']);
+    expect(known!.flags[1]).toMatchObject({ severity: 'warning', message: expect.stringMatching(/could not be applied.*fewer reps per set, or use an assisted variant/) as string });
+    expect(known!.needsReview).toBe(true);
+    const { candidate, steps, flags } = known!;
+    expect(unknown).toMatchObject({ candidate, steps, flags });
+  });
+
+  it('holds for more sets, effort and a miss too', () => {
+    for (const options of [{ bodyWeights }, {}]) {
+      const more = target([pulls(0)], options, { sets: 4 });
+      expect(working(more)).toEqual([['last_completed', 0], ['extra_sets', 0], ['increment', 0]]);
+      expect(codes(more)).toEqual(['below_bodyweight']);
+      const easier = target([pulls(0)], options, { targetRpe: 7 });
+      expect(working(easier)).toEqual([['last_completed', 0], ['effort', 0], ['increment', 0]]);
+      expect(codes(easier)).toEqual(['below_bodyweight', 'effort_above_target']);
+      const missed = target([pulls(0, { reps: 5, target: 6 })], options);
+      expect(working(missed)).toEqual([['last_missed', 0], ['miss_cap', 0], ['increment', 0]]);
+      expect(codes(missed)).toEqual(['recent_miss', 'below_bodyweight']);
+    }
+  });
+
+  it('leaves a reduction that stays above bodyweight alone', () => {
+    // 175 moved × 0.9 = 157.5: 7.5 added. 5 was used before, so 5.
+    const result = target([pulls(5, {}, 'light', '2026-02-20'), pulls(25)], { asOf: DAY_43, bodyWeights });
+    expect(working(result)).toEqual([['last_completed', 25], ['stale_evidence', 7.5], ['increment', 5]]);
+    expect(codes(result)).not.toContain('below_bodyweight');
+  });
+
+  it('stops at bodyweight when a weighted movement would cross it', () => {
+    // 160 moved × 0.975 = 156 for a fourth set, 6 added. × 0.9 = 140.4, 9.6 below bodyweight.
+    const result = target([pulls(10)], { asOf: DAY_43, bodyWeights }, { sets: 4 });
+    expect(working(result)).toEqual([['last_completed', 10], ['extra_sets', 6], ['stale_evidence', 0], ['increment', 0]]);
+    expect(codes(result)).toEqual(['stale_evidence', 'below_bodyweight']);
+    // How far 10 lb goes is a question of body weight.
+    expect(missing(target([pulls(10)], { asOf: DAY_43 }))).toBe('body_weight_unavailable');
+  });
+
+  it('uses assistance the athlete has logged, and no more than that', () => {
+    const assisted = (value: number) => pulls(value, {}, 'assisted', '2026-02-20');
+    // 150 × 0.9 = 135, so 15 of help. 20 was used before.
+    const enough = target([assisted(-20), pulls(0)], { asOf: DAY_43, bodyWeights });
+    expect(working(enough)).toEqual([['last_completed', 0], ['stale_evidence', -15], ['increment', -20]]);
+    expect(codes(enough)).not.toContain('below_bodyweight');
+    const short = target([assisted(-10), pulls(0)], { asOf: DAY_43, bodyWeights });
+    expect(working(short)).toEqual([['last_completed', 0], ['stale_evidence', -10], ['increment', -10]]);
+    expect(short.steps[1]!.detail).toContain('cannot go below Bodyweight − 10 lb, the most assistance logged');
+    expect(codes(short)).toContain('below_bodyweight');
+    // Whether help is needed, and how much, depends on body weight once there is some to use.
+    expect(missing(target([assisted(-20), pulls(0)], { asOf: DAY_43 }))).toBe('body_weight_unavailable');
+  });
+});
+
 describe('evaluateWorkoutTargets', () => {
   const profile: PlanProfile = { equipment: GYM, availability: { sessionMinutes: 60, days: [] } };
   const plan = (sets: Partial<SetTarget>[], exercise = BENCH, change: Partial<Workout> = {}): Workout => ({
@@ -307,6 +459,14 @@ describe('evaluateWorkoutTargets', () => {
     expect(check(plan([{ load: lb(170) }]))).toMatchObject([{ severity: 'error', code: 'load_above_evidence', path: `${M}.sets[0].load` }]);
   });
 
+  it('weighs a load against stale evidence once reduced', () => {
+    // 145.9459 × 0.9 = 131.3514 on day 43, so 140 is 6.6% above and 155 is 18% above.
+    const later = (load: number) => evaluateWorkoutTargets(input([six], { asOf: '2026-04-14T18:00:00.000Z' }), plan([{ load: lb(load) }]), profile);
+    expect(brief(later(135))).toEqual([`warning stale_evidence ${M}`]);
+    expect(later(140)).toMatchObject([{ code: 'stale_evidence' }, { severity: 'warning', code: 'load_above_evidence', suggestedLoad: lb(130) }]);
+    expect(later(155)).toMatchObject([{ code: 'stale_evidence' }, { severity: 'error', code: 'load_above_evidence', suggestedLoad: lb(130) }]);
+  });
+
   it('checks energy against the effort cap, and singles', () => {
     expect(brief(check(plan([{ energy: 'ignition', targetRpe: 10 }])))).toEqual([`warning effort_above_energy ${M}.sets[0].targetRpe`]);
     expect(brief(check(plan([{ energy: 'chill', targetRpe: 9 }])))).toEqual([`warning effort_above_energy ${M}.sets[0].targetRpe`]);
@@ -348,6 +508,14 @@ describe('evaluateWorkoutTargets', () => {
     expect(brief(check(plan([{ load: lb(135) }], SQUAT)))).toEqual([`info insufficient_evidence ${M}`]);
     const db = session('db', DAY, times(1, { exercise: DB_BENCH, load: lb(50, 'per-hand'), reps: 5, effort: 'hard' }));
     expect(brief(check(plan([{ load: lb(70, 'per-hand') }], DB_BENCH), [db]))).toEqual([`info estimate_unsupported ${M}`, `warning load_above_evidence ${M}.sets[0].load`]);
+  });
+
+  it('warns once when bodyweight is still more than the evidence supports', () => {
+    const pull = session('pull', DAY, times(2, { exercise: PULL_UP, load: lb(0, 'bodyweight'), reps: 5, effort: 'hard' }));
+    // One more set than shown: 2.5% off bodyweight is no load.
+    const found = check(plan(times(3, {}).map(() => ({ load: lb(0, 'bodyweight') })), PULL_UP), [pull]);
+    expect(brief(found)).toEqual([`warning below_bodyweight ${M}`, `info estimate_unsupported ${M}`]);
+    expect(found[0]!.remediation).toBe('Lower the reps per set, or choose an assisted variant');
   });
 
   it('says that body weight is not available instead of guessing', () => {

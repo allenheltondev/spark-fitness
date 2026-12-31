@@ -1,7 +1,7 @@
 /** Transport-neutral services, storage and identity. The HTTP and MCP adapters call the same code. */
 export * from './errors';
 export { createLogger, redact, type LogFields, type Logger } from './log';
-export { actorOf, ALL_PERMISSIONS, PERMISSIONS, requirePermission, scopeOf, type Permission, type Principal } from './auth/principal';
+export { actorOf, ALL_PERMISSIONS, PERMISSIONS, requirePermission, type Permission, type Principal } from './auth/principal';
 export {
   createAuthenticator,
   createCognitoVerifier,
@@ -11,6 +11,7 @@ export {
   type TokenVerifier,
   type TrustedClient,
 } from './auth/authenticator';
+export { createMcpKeyAuthenticator } from './auth/mcpKeys';
 /** Tests and local development only. */
 export {
   createLocalIssuer,
@@ -39,12 +40,14 @@ export {
 } from './store/tenantStore';
 export * from './services/profile';
 export * from './services/metrics';
+export * from './services/mcpKeys';
 export * from './services/records';
 export type { ServiceContext } from './services/operations';
 export * from './services/plan';
 export * from './services/calendar';
 export * from './services/sessions';
 export * from './services/sessionReads';
+export * from './services/sessionGhost';
 export * from './services/coaching';
 export * from './services/targets';
 export * from './services/evaluation';

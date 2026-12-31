@@ -49,7 +49,8 @@ const FLAG_REMEDIATION: Partial<Record<TargetFlagCode, string>> = {
   discomfort: 'Ask the athlete before prescribing this movement. Do not diagnose',
   form_breakdown: 'Hold the load until the reps are clean',
   assisted: 'Base the load on unassisted reps',
-  stale_evidence: 'Start lighter, or ask about training since then',
+  stale_evidence: 'Ask about training since then before using the load',
+  below_bodyweight: 'Lower the reps per set, or choose an assisted variant',
 };
 
 /** Checks one structurally valid workout against the athlete's history, equipment and time. Paths are relative to it. */

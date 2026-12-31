@@ -13,6 +13,7 @@ import {
   prepare,
   progressSummary,
   projectedTotal,
+  trendReport,
 } from '@spark/analytics';
 import type {
   AnalyticsInput,
@@ -23,6 +24,7 @@ import type {
   ProgressSummary,
   RecordPage,
   StrengthTotal,
+  TrendReport,
 } from '@spark/analytics';
 import { InstantSchema, localDateInZone, phaseEndDate, phaseWeekNumber } from '@spark/domain';
 import type { ExerciseId, Id, Load, LocalDate } from '@spark/domain';
@@ -33,12 +35,12 @@ import type { TenantStore } from '../store/tenantStore';
 import { PhaseHeaderSchema, type PhaseHeader } from './planState';
 import { requireProfile } from './operations';
 import { explainPrivateTotals, loadAnalyticsInput, type ReadOptions } from './sessionReads';
+import { boundExclusions } from './targets';
 
 /** Newest first. A phase lasts weeks, so this is years of them. */
 const MAX_PHASES = 30;
 const RECENT_RECORDS = 8;
 const TREND_POINTS = 12;
-export const MAX_PROGRESS_EXCLUSIONS = 20;
 
 export interface ProgressPhase {
   id: Id;
@@ -84,6 +86,23 @@ export interface ExerciseProgressQuery extends ProgressScope {
   pinLoad?: Load | undefined;
   from?: LocalDate | undefined;
   to?: LocalDate | undefined;
+}
+
+/** One period for a question: a phase or dates, not both. */
+function resolveWindow(
+  { phaseId, from, to }: Pick<ExerciseProgressQuery, 'phaseId' | 'from' | 'to'>,
+  phases: ProgressPhase[],
+): DateWindow | null {
+  if (phaseId === undefined) return from || to ? { from, to } : null;
+  const phase = findPhase(phases, phaseId);
+  return { from: phase.startDate, to: phase.endDate };
+}
+
+function checkWindow({ phaseId, from, to }: Pick<ExerciseProgressQuery, 'phaseId' | 'from' | 'to'>): void {
+  if (phaseId !== undefined && (from !== undefined || to !== undefined)) {
+    throw invalid('phaseId', 'which_window', 'Name a phase or dates, not both', 'Send phaseId alone, or from and to');
+  }
+  if (from && to && to < from) throw invalid('to', 'date_range', 'The range ends before it starts', 'Use a date on or after `from`');
 }
 
 async function loadPhases(store: TenantStore, today: LocalDate): Promise<{ headers: PhaseHeader[]; phases: ProgressPhase[] }> {
@@ -162,16 +181,27 @@ export async function getExerciseProgress(
   now: Date,
   options: ReadOptions = {},
 ): Promise<ExerciseProgressDetail> {
-  const { exercise, pinReps, pinLoad, phaseId, from, to } = query;
-  if (phaseId !== undefined && (from !== undefined || to !== undefined)) {
-    throw invalid('phaseId', 'which_window', 'Name a phase or dates, not both', 'Send phaseId alone, or from and to');
-  }
-  if (from && to && to < from) throw invalid('to', 'date_range', 'The range ends before it starts', 'Use a date on or after `from`');
+  const { exercise, pinReps, pinLoad } = query;
+  checkWindow(query);
   const { input, phases } = await load(store, now, options);
-  const phase = phaseId === undefined ? undefined : findPhase(phases, phaseId);
-  const window = phase ? { from: phase.startDate, to: phase.endDate } : from || to ? { from, to } : null;
+  const window = resolveWindow(query, phases);
   const scoped: AnalyticsInput = { ...input, ...(window && { window }) };
   return bound({ ...exerciseAnalytics(scoped, { exercise, pinReps, pinLoad }), phases, window }, options);
+}
+
+export interface TrendsQuery extends ProgressScope {
+  /** Adds strength, density and pace of one exercise. */
+  exercise?: ExerciseId | undefined;
+  from?: LocalDate | undefined;
+  to?: LocalDate | undefined;
+}
+
+/** `trendReport` for the 12 weeks to today, or within a phase or dates. Every transport returns it as is. Mood needs `sensitive`. */
+export async function getTrends(store: TenantStore, query: TrendsQuery, now: Date, options: ReadOptions = {}): Promise<TrendReport> {
+  checkWindow(query);
+  const { input, phases } = await load(store, now, options);
+  const window = resolveWindow(query, phases);
+  return bound(trendReport({ ...input, ...(window && { window }) }, { exercise: query.exercise, mood: options.sensitive === true }), options);
 }
 
 export interface ProgressPageRequest {
@@ -245,20 +275,5 @@ function readCursor(cursor: string) {
 
 /** Private totals are explained, and each metric keeps only its newest exclusions and says how many it dropped. */
 function bound<T>(result: T, options: ReadOptions): T {
-  return trim(explainPrivateTotals(result, options)) as T;
-}
-
-function trim(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(trim);
-  if (typeof value !== 'object' || value === null) return value;
-  const copy: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value)) {
-    if (key === 'exclusions' && 'methodVersion' in value && Array.isArray(item) && item.length > MAX_PROGRESS_EXCLUSIONS) {
-      copy[key] = item.slice(-MAX_PROGRESS_EXCLUSIONS);
-      copy.exclusionsOmitted = item.length - MAX_PROGRESS_EXCLUSIONS;
-    } else {
-      copy[key] = trim(item);
-    }
-  }
-  return copy;
+  return boundExclusions(explainPrivateTotals(result, options));
 }

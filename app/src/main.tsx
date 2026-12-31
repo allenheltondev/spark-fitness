@@ -6,12 +6,16 @@ import { BrowserRouter } from 'react-router-dom';
 import { ApiProvider } from './api';
 import { App } from './App';
 import { AuthProvider, createAuthClient, type AuthEnv } from './auth';
+import { registerServiceWorker } from './offline/registerServiceWorker';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
 
 const env = import.meta.env as AuthEnv;
 const client = createAuthClient(env);
+
+// Without it the app still works, but only with a connection.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) registerServiceWorker().catch(() => {});
 
 createRoot(root).render(
   <StrictMode>

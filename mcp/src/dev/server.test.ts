@@ -1,10 +1,10 @@
-import { PERMISSIONS, type DevServer, type Permission } from '@spark/api';
+import type { DevServer } from '@spark/api';
+import type { McpKeyScope } from '@spark/domain';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { startDevStack } from './server';
 
-const { read, plan } = PERMISSIONS;
 const logger = { info: () => {}, warn: () => {}, error: () => {} };
 let stack: DevServer;
 beforeEach(async () => {
@@ -22,10 +22,10 @@ async function app(method: string, path: string, body?: object, athlete = 'auror
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };
 }
 
-async function coach<T>(use: (client: Client) => Promise<T>, athlete = 'aurora', permissions: readonly Permission[] = [read]): Promise<T> {
-  const { token } = await dev('token', { athlete, permissions });
+async function coach<T>(use: (client: Client) => Promise<T>, athlete = 'aurora', scopes: readonly McpKeyScope[] = ['read']): Promise<T> {
+  const { key } = await dev('mcp-key', { athlete, scopes });
   const client = new Client({ name: 'synthetic-coach', version: '0.0.0' });
-  const requestInit = { headers: { authorization: `Bearer ${token as string}` } };
+  const requestInit = { headers: { authorization: `Bearer ${key as string}` } };
   await client.connect(new StreamableHTTPClientTransport(new URL(`${stack.url}/mcp`), { requestInit }));
   try {
     return await use(client);
@@ -55,15 +55,15 @@ it('shows the coach what the athlete logs in the app, and resets both at once', 
   expect((await app('GET', '/sessions/session-today')).status).toBe(404);
 });
 
-it('moves one clock for both, and mints coach tokens with only the chosen scopes', async () => {
+it('moves one clock for both, and mints keys with only the chosen scopes', async () => {
   await dev('clock', { now: '2026-01-13T15:00:00.000Z' });
   expect((await app('GET', '/today')).body).toMatchObject({ date: '2026-01-13' });
   const brief = await coach(async (client) => (await client.callTool({ name: 'get_coaching_brief', arguments: {} })).structuredContent);
   expect(brief).toMatchObject({ today: '2026-01-13' });
 
-  const tools = (permissions: Permission[]) =>
-    coach(async (client) => (await client.listTools()).tools.map(({ name }) => name), 'borealis', permissions);
-  expect(await tools([read])).not.toContain('publish_phase');
-  expect(await tools([read, plan])).toContain('publish_phase');
-  expect(await dev('token', { athlete: 'aurora', permissions: ['spark/everything'] })).toHaveProperty('error');
+  const tools = (scopes: McpKeyScope[]) =>
+    coach(async (client) => (await client.listTools()).tools.map(({ name }) => name), 'borealis', scopes);
+  expect(await tools(['read'])).not.toContain('publish_phase');
+  expect(await tools(['read', 'plan'])).toContain('publish_phase');
+  expect(await dev('mcp-key', { athlete: 'aurora', scopes: ['everything'] })).toHaveProperty('error');
 });

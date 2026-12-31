@@ -8,7 +8,6 @@ import {
   logSetResult,
   PRIVATE_BODY_WEIGHT,
   rescheduleWorkout,
-  seedDemo,
   skipWorkout,
   startSession,
 } from '@spark/api';
@@ -36,13 +35,7 @@ async function startDay4(subject = AURORA.subject) {
 async function seedBoth() {
   await world.close();
   world = await createWorld(MONDAY);
-  world.state.now = new Date(MONDAY);
-  for (const athlete of [AURORA, BOREALIS]) {
-    // The world already stored a profile, so remove it for the seed to create.
-    const item = (await world.table.get({ pk: `USER#${athlete.subject}`, sk: 'PROFILE' }))!;
-    await world.table.write([{ type: 'delete', key: item, condition: { state: 'revision', revision: 1 } }]);
-    await seedDemo((await world.app(athlete.subject)).store, athlete, world.state.now);
-  }
+  await world.seed([AURORA, BOREALIS]);
 }
 
 describe('publishing', () => {
@@ -577,7 +570,7 @@ describe('target weights', () => {
     expect(await overHttp('/targets/candidates', { requests })).toBe(JSON.stringify(data));
     expect(data).toMatchObject({
       candidates: [
-        { candidate: { status: 'available', methodVersion: 'target-epley-inverse-v1' } },
+        { candidate: { status: 'available', methodVersion: 'target-epley-inverse-v2' } },
         { candidate: { basis: 'bodyweight' } },
         { candidate: { status: 'insufficient', value: null, missing: { code: 'no_observations' } } },
       ],

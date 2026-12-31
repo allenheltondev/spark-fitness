@@ -183,7 +183,7 @@
       "text": "130 lb"
     },
     "method": "target-epley-inverse",
-    "methodVersion": "target-epley-inverse-v1",
+    "methodVersion": "target-epley-inverse-v2",
     "unit": "lb",
     "basis": "total",
     "asOf": "2026-03-01T00:00:00.000Z",

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   applyActual,
   compareInstants,
@@ -7,6 +8,7 @@ import {
   flattenWorkout,
   hasErrors,
   isPerformed,
+  mergeBlockStarts,
   SCHEMA_VERSION,
   SessionSchema,
   SetResultSchema,
@@ -16,6 +18,7 @@ import {
 } from '@spark/domain';
 import type {
   AnnotateSession,
+  BlockStart,
   CorrectSet,
   EndSession,
   ExecutionState,
@@ -117,8 +120,12 @@ export function startSession(store: TenantStore, input: StartSession, ctx: Servi
     tx.append(sessionRecord(session));
     tx.append({ key: keys.active(sessionId), type: 'active', data: { schemaVersion: SCHEMA_VERSION, sessionId } });
     if (found) {
-      const { revision: _, ...day } = found.day;
-      putDay(tx, found.day, { ...day, session: { id: sessionId, status: 'active', localDate: session.localDate } });
+      const { revision: _, trained: __, ...day } = found.day;
+      putDay(tx, found.day, {
+        ...day,
+        session: { id: sessionId, status: 'active', localDate: session.localDate },
+        ...(!isDeepStrictEqual(session.prescription, planned!.workout) && { trained: session.prescription }),
+      });
     }
     return { session, created: true };
   });
@@ -243,6 +250,20 @@ export function undoSetResult(
 
 // --- Execution -------------------------------------------------------------------------------
 
+/**
+ * Block starts recorded on the device, kept within the session and the present. One that does not fit
+ * is dropped, never refused: timing is bookkeeping and must not hold up a save or a finish.
+ */
+function reportedStarts(session: Session, starts: readonly BlockStart[] | undefined, now: Date): BlockStart[] {
+  const blocks = new Set(session.prescription.blocks.map(({ id }) => id));
+  return (starts ?? [])
+    .filter(({ blockId }) => blocks.has(blockId))
+    .map(({ blockId, startedAt }) => {
+      const ms = Math.max(Math.min(Date.parse(startedAt), now.getTime()), Date.parse(session.startedAt));
+      return { blockId, startedAt: new Date(ms).toISOString() };
+    });
+}
+
 /** Saves the cursor and timer for a reload or another device. Credits no work and ends no session. */
 export function saveExecutionState(
   store: TenantStore,
@@ -260,16 +281,16 @@ export function saveExecutionState(
     if (state.stage !== 'finished' && !findStep(flattenWorkout(session.prescription), state.position)) {
       throw invalid('payload.state.position', 'unknown_position', 'The session has no such set', 'Use a position from its prescription');
     }
-    const starts = current?.blockStarts ?? [];
-    const blockId = state.stage === 'finished' ? undefined : state.position.blockId;
-    const entered = state.stage === 'working' && !starts.some((start) => start.blockId === blockId);
+    const starts = mergeBlockStarts(current?.blockStarts, reportedStarts(session, input.payload.blockStarts, ctx.now));
+    // The first time the position is worked in a block, if the device did not say when that was.
+    const entered = state.stage === 'working' ? [{ blockId: state.position.blockId, startedAt: updatedAt }] : [];
     const next = ExecutionStateSchema.parse({
       ...state,
       schemaVersion: SCHEMA_VERSION,
       sessionId: session.id,
       revision: input.expectedRevision + 1,
       updatedAt,
-      blockStarts: entered ? [...starts, { blockId, startedAt: updatedAt }] : starts,
+      blockStarts: mergeBlockStarts(starts, entered),
     });
     tx.put({ key: keys.execution(session.id), type: 'execution', data: next }, input.expectedRevision);
     return next;
@@ -368,12 +389,16 @@ function endSession(
     requireAfter(endedAt, session.startedAt);
     const pauses = endPause(session, endedAt);
     const execution = await store.getItem(keys.execution(session.id), ExecutionStateSchema);
-    const blockStarts = execution?.data.blockStarts;
+    const blockStarts = mergeBlockStarts(
+      session.blockStarts,
+      execution?.data.blockStarts,
+      reportedStarts(session, input.payload.blockStarts, ctx.now),
+    );
     return {
       status,
       endedAt,
       ...(pauses && { pauses }),
-      ...(blockStarts && blockStarts.length > 0 && { blockStarts }),
+      ...(blockStarts.length > 0 && { blockStarts }),
       ...(mood && { mood: { ...session.mood, ...mood } }),
       ...(notes !== undefined && { notes }),
     };

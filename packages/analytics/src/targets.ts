@@ -66,8 +66,9 @@ export const TARGET_RULES = {
   effortStep: 0.05,
   /** Misses and flags this recent need a review. */
   recentDays: 28,
-  /** Older evidence than this is stale. */
+  /** Older evidence than this is stale: it is flagged, and `staleReduction` comes off the load. */
   staleDays: 42,
+  staleReduction: 0.1,
 } as const;
 
 /** The most a rating can have left in reserve. Used only to lower a load, never to raise one. */
@@ -81,6 +82,7 @@ export type TargetFlagCode =
   | 'form_breakdown'
   | 'assisted'
   | 'stale_evidence'
+  | 'below_bodyweight'
   | 'effort_above_target'
   | 'effort_not_modeled'
   | 'shorter_rest'
@@ -98,7 +100,7 @@ export interface TargetFlag {
 
 /** One line of the working. `load` is the result after it, unrounded and in the candidate's unit. */
 export interface TargetStep {
-  code: 'estimate' | 'last_completed' | 'last_missed' | 'reserve' | 'extra_sets' | 'effort' | 'miss_cap' | 'flag_cap' | 'estimate_cap' | 'increment';
+  code: 'estimate' | 'last_completed' | 'last_missed' | 'reserve' | 'extra_sets' | 'effort' | 'stale_evidence' | 'miss_cap' | 'flag_cap' | 'estimate_cap' | 'increment';
   detail: string;
   load: number;
   display: string;
@@ -240,6 +242,7 @@ const DAY_MS = 86_400_000;
 const ageDays = (dataset: Dataset, { performedAt }: Observation) =>
   Math.max(0, Math.floor((Date.parse(dataset.asOf) - Date.parse(performedAt)) / DAY_MS));
 const isRecent = (dataset: Dataset, observation: Observation) => ageDays(dataset, observation) <= TARGET_RULES.recentDays;
+const isStale = (dataset: Dataset, observation: Observation) => ageDays(dataset, observation) > TARGET_RULES.staleDays;
 const percent = (fraction: number) => `${roundForDisplay(fraction * 100)}%`;
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 export const setReduction = (extraSets: number) => Math.min(TARGET_RULES.maxSetReduction, Math.max(0, extraSets) * TARGET_RULES.perExtraSet);
@@ -256,9 +259,23 @@ class Missing extends Error {
   constructor(
     readonly code: MissingCode,
     message: string,
+    /** What the load would have come from, so that its age is still flagged. */
+    readonly evidence?: Observation,
   ) {
     super(message);
   }
+}
+
+/** Every load of this movement the athlete has performed, in the dataset's unit. */
+function usedLoads(dataset: Dataset, exercise: Exercise): number[] {
+  const key = comparabilityKey(exercise);
+  return dataset.allSessions.flatMap(({ observations }) => observations).flatMap((o) => (o.performed && o.key === key && o.load ? [o.load.value] : []));
+}
+
+interface Share {
+  load: Load;
+  /** The whole reduction would have passed the least load the athlete can use. */
+  floored: boolean;
 }
 
 /** Carries a load through the steps. Every step can only lower it. */
@@ -266,52 +283,80 @@ class Working {
   readonly steps: TargetStep[] = [];
   readonly sources: Observation[] = [];
   load: Load;
+  /** Some reduction could not be taken in full. */
+  floored = false;
+  /** The least a bodyweight movement can be loaded: bodyweight, or the most assistance logged. */
+  private readonly floor: number;
+  private readonly bodyWeight: number | undefined;
 
   constructor(
-    private readonly bodyWeight: number | undefined,
+    dataset: Dataset,
+    exercise: Exercise,
     code: TargetStep['code'],
     detail: string,
     load: Load,
     source: Observation,
   ) {
+    this.bodyWeight = currentBodyWeight(dataset);
+    this.floor = load.basis === 'bodyweight' ? Math.min(0, ...usedLoads(dataset, exercise)) : 0;
     this.load = load;
     this.sources.push(source);
     this.record(code, detail);
   }
 
-  record(code: TargetStep['code'], detail: string) {
+  get least() {
+    return this.floor === 0 ? 'bodyweight' : `${formatLoad({ ...this.load, value: this.floor })}, the most assistance logged`;
+  }
+
+  record(code: TargetStep['code'], detail: string, floored = false) {
+    if (floored) {
+      this.floored = true;
+      detail += `, but the load cannot go below ${this.least}`;
+    }
     this.steps.push({ code, detail, load: this.load.value, display: formatLoad(this.load) });
   }
 
-  /** A share of a bodyweight movement is a share of the whole weight moved, so that needs a body weight. */
-  scaled(load: Load, factor: number): Load {
-    if (factor === 1) return load;
-    if (load.basis !== 'bodyweight') return { ...load, value: load.value * factor };
+  /** A share of a bodyweight movement is a share of the whole weight moved, so that needs a body weight, unless there is nothing left to take off. */
+  scaled(load: Load, factor: number): Share {
+    if (factor === 1) return { load, floored: false };
+    if (load.basis !== 'bodyweight') return { load: { ...load, value: load.value * factor }, floored: false };
+    if (load.value <= this.floor) return { load, floored: true };
     if (this.bodyWeight === undefined) {
       throw new Missing(
         'body_weight_unavailable',
         'The last result calls for a lighter load. Working that out for a bodyweight movement needs the athlete’s body weight, which is not available here. Use fewer reps, or ask the athlete.',
+        this.sources[0],
       );
     }
-    return { ...load, value: (this.bodyWeight + load.value) * factor - this.bodyWeight };
+    const value = (this.bodyWeight + load.value) * factor - this.bodyWeight;
+    return { load: { ...load, value: Math.min(load.value, Math.max(this.floor, value)) }, floored: value < this.floor };
   }
 
   scale(code: TargetStep['code'], detail: string, factor: number) {
     if (factor === 1) return;
-    this.load = this.scaled(this.load, factor);
-    this.record(code, detail);
+    const { load, floored } = this.scaled(this.load, factor);
+    this.load = load;
+    this.record(code, detail, floored);
   }
 
-  cap(code: TargetStep['code'], detail: string, limit: Load, source: Observation) {
-    if (compareWeights(limit, this.load) >= 0) return;
+  cap(code: TargetStep['code'], detail: string, { load: limit, floored }: Share, source: Observation) {
+    // A floored cap asked for less than any load, so it holds even when nothing is left to lower.
+    if (compareWeights(limit, this.load) >= 0 && !floored) return;
     this.load = limit;
     if (!this.sources.includes(source)) this.sources.push(source);
-    this.record(code, detail);
+    this.record(code, detail, floored);
   }
 }
 
 const describe = ({ load, result }: Observation) => `${load ? `${formatLoad(load)} × ` : ''}${result.reps ?? 'unknown reps'}`;
 const lowest = (observations: readonly Observation[]) => observations.filter(({ load }) => load).sort(byLoad)[0];
+
+/** Strength shown long ago may have faded. A share of the load, so it comes before the caps, which are loads of their own. */
+function takeOffStale(dataset: Dataset, working: Working, evidence: Observation) {
+  if (!isStale(dataset, evidence)) return;
+  const { staleReduction } = TARGET_RULES;
+  working.scale('stale_evidence', `${percent(staleReduction)} off because the evidence is ${ageDays(dataset, evidence)} days old`, 1 - staleReduction);
+}
 
 /** A miss or a flag in similar work holds the load down, whichever way it was worked out. */
 function applyCaps(working: Working, { missed, flagged }: Comparable) {
@@ -323,27 +368,28 @@ function applyCaps(working: Working, { missed, flagged }: Comparable) {
   }
   const flag = lowest(flagged);
   if (flag?.load) {
-    working.cap('flag_cap', `No heavier than the ${describe(flag)} flagged on ${flag.source.localDate}`, flag.load, flag);
+    working.cap('flag_cap', `No heavier than the ${describe(flag)} flagged on ${flag.source.localDate}`, { load: flag.load, floored: false }, flag);
   }
 }
 
-function fromEstimate(dataset: Dataset, exercise: Exercise, request: TargetRequest, reserve: number, last: Comparable | undefined, bodyWeight: number | undefined) {
+function fromEstimate(dataset: Dataset, exercise: Exercise, request: TargetRequest, reserve: number, last: Comparable | undefined) {
   const { metric, top } = rankEstimates(dataset, exercise.id, 'latest');
   if (metric.status !== 'available' || !top) return { exclusions: metric.exclusions, metric };
   const { best } = top;
   const { reps, sets } = request;
   const total = (value: number): Load => ({ value, unit: dataset.unit, basis: 'total' });
-  const working = new Working(bodyWeight, 'estimate', `Estimated from ${describe(best)} on ${best.source.localDate}`, total(metric.value), best);
+  const working = new Working(dataset, exercise, 'estimate', `Estimated from ${describe(best)} on ${best.source.localDate}`, total(metric.value), best);
   working.load = total(metric.value / epleyFactor(reps + reserve));
   working.record('reserve', `${formatReps(reps)} with ${reserve} in reserve, as ${reps + reserve} reps in the inverted estimate`);
   const reduction = setReduction(sets - 1);
   working.scale('extra_sets', `${percent(reduction)} off for ${plural(sets - 1, 'more set')}, because one set does not show that the rest will follow`, 1 - reduction);
+  takeOffStale(dataset, working, best);
   if (last && last.performed.some((o) => isRecent(dataset, o))) applyCaps(working, last);
   return { exclusions: metric.exclusions, metric, working, best };
 }
 
 /** The last load the athlete completed cleanly for this many reps, or less after a miss. */
-function fromHistory(dataset: Dataset, exercise: Exercise, request: TargetRequest, reserve: number | null, sessions: readonly Comparable[], bodyWeight: number | undefined) {
+function fromHistory(dataset: Dataset, exercise: Exercise, request: TargetRequest, reserve: number | null, sessions: readonly Comparable[]) {
   const [last] = sessions;
   const miss = last && lowest(last.missed);
   const session = miss ? last : sessions.find(({ demonstrated }) => demonstrated.length > 0);
@@ -356,14 +402,14 @@ function fromHistory(dataset: Dataset, exercise: Exercise, request: TargetReques
   if (miss?.load) {
     evidence = miss;
     shown = last.performed.length;
-    working = new Working(bodyWeight, 'last_missed', `Missed ${describe(miss)} of ${miss.step?.target.reps} on ${miss.source.localDate}`, miss.load, miss);
+    working = new Working(dataset, exercise, 'last_missed', `Missed ${describe(miss)} of ${miss.step?.target.reps} on ${miss.source.localDate}`, miss.load, miss);
     applyCaps(working, last);
   } else {
     // The load held for as many sets as are asked for: that many sets were this heavy or heavier.
     evidence = session.demonstrated[Math.min(sets, session.demonstrated.length) - 1]!;
     shown = session.demonstrated.length;
     const detail = `Completed ${describe(evidence)} on ${evidence.source.localDate}`;
-    working = new Working(bodyWeight, 'last_completed', detail, evidence.load!, evidence);
+    working = new Working(dataset, exercise, 'last_completed', detail, evidence.load!, evidence);
   }
   const reduction = setReduction(sets - shown);
   working.scale('extra_sets', `${percent(reduction)} off for ${plural(sets - shown, 'more set')} than that day`, 1 - reduction);
@@ -373,13 +419,14 @@ function fromHistory(dataset: Dataset, exercise: Exercise, request: TargetReques
   const left = Math.min(...relied.flatMap(({ result }) => (result.effort ? [EFFORT_RESERVE[result.effort]] : [])));
   const tooHard = !miss && (reserve ?? TARGET_RULES.maxReserve) > left;
   if (tooHard) working.scale('effort', `${percent(TARGET_RULES.effortStep)} off because it was rated harder than the effort now asked for`, 1 - TARGET_RULES.effortStep);
+  takeOffStale(dataset, working, evidence);
   if (!miss) applyCaps(working, last);
 
   if (exercise.strengthLift) {
     const { metric, top } = rankEstimates(dataset, exercise.id, 'best');
     if (metric.status === 'available' && top) {
       const limit = metric.value / epleyFactor(reps + (reserve ?? TARGET_RULES.maxReserve));
-      working.cap('estimate_cap', `No heavier than the best estimate allows for ${formatReps(reps)}`, { ...working.load, value: limit }, top.best);
+      working.cap('estimate_cap', `No heavier than the best estimate allows for ${formatReps(reps)}`, { load: { ...working.load, value: limit }, floored: false }, top.best);
     }
   }
   return { working, evidence, tooHard };
@@ -420,10 +467,7 @@ function roundDown(dataset: Dataset, exercise: Exercise, raw: Load, equipment: T
     return { load: { ...raw, value }, implement: fit.load, detail: `Down to a load the ${item.equipment} can make`, assumed: false };
   }
   // Loads the athlete has used are known to exist. Bodyweight alone always does.
-  const key = comparabilityKey(exercise);
-  const used = dataset.allSessions
-    .flatMap(({ observations }) => observations)
-    .flatMap((o) => (o.performed && o.key === key && o.load ? [o.load.value] : []));
+  const used = usedLoads(dataset, exercise);
   if (raw.basis === 'bodyweight') used.push(0);
   const value = Math.max(...used.filter((load) => load <= raw.value + EPSILON));
   if (value === -Infinity) {
@@ -470,7 +514,7 @@ function reviewFlags(
     const sources = work.filter((o) => o.result.flags?.includes(name as ResultFlag) && (isRecent(dataset, o) || last?.performed.includes(o)));
     if (sources.length > 0) flag(code, 'warning', `${text} on ${dates(sources)}. Ask about it before adding load.`, sources);
   }
-  if (evidence && ageDays(dataset, evidence) > TARGET_RULES.staleDays) {
+  if (evidence && isStale(dataset, evidence)) {
     flag('stale_evidence', 'warning', `The evidence is ${ageDays(dataset, evidence)} days old, from ${evidence.source.localDate}. Confirm it still holds.`, [evidence]);
   }
   if (last && comparison) {
@@ -516,7 +560,6 @@ export function workTarget(dataset: Dataset, request: TargetRequest, { equipment
 
   const sessions = comparableSessions(dataset, exercise, reps);
   const comparison = sessions[0] ? compare(dataset, sessions[0], restSeconds) : null;
-  const bodyWeight = currentBodyWeight(dataset);
   const provenance = { unit: basisOf(exercise) && dataset.unit, basis: basisOf(exercise), asOf: dataset.asOf };
   let method: Method = exercise.strengthLift ? 'target-epley-inverse' : 'target-carry-forward';
   let exclusions: Exclusion[] = [];
@@ -550,7 +593,7 @@ export function workTarget(dataset: Dataset, request: TargetRequest, { equipment
     let noEstimate = `Strength estimates support barbell bench, squat and deadlift only, not ${exercise.name}.`;
     if (exercise.strengthLift) {
       const within = reserve !== null && reps + reserve <= TARGET_RULES.effectiveReps.max;
-      const found = within ? fromEstimate(dataset, exercise, request, reserve, sessions[0], bodyWeight) : undefined;
+      const found = within ? fromEstimate(dataset, exercise, request, reserve, sessions[0]) : undefined;
       noEstimate = !within
         ? `An estimate covers at most ${TARGET_RULES.effectiveReps.max} reps including reserve, at RPE 5 or above.`
         : found?.metric.status === 'insufficient'
@@ -576,7 +619,7 @@ export function workTarget(dataset: Dataset, request: TargetRequest, { equipment
         ...exclusions,
         ...select(dataset, exercise, recordRule, (o) => performed.includes(o)).exclusions.filter(({ source }) => performed.some((o) => o.source === source)),
       ].filter((item, i, all) => all.findIndex((other) => other.source === item.source && other.reason === item.reason) === i);
-      const found = fromHistory(dataset, exercise, request, reserve, sessions, bodyWeight);
+      const found = fromHistory(dataset, exercise, request, reserve, sessions);
       if (!found) throw noEvidence(dataset, exercise, reps, sessions, noEstimate, exclusions);
       ({ working, evidence, tooHard } = found);
       sampleSize = performed.length;
@@ -597,9 +640,14 @@ export function workTarget(dataset: Dataset, request: TargetRequest, { equipment
     const more: TargetFlag[] = rounded.assumed
       ? [{ code: 'increments_unknown', severity: 'warning', message: `The available loads for ${exercise.name} are not recorded. This is one the athlete has used. Add the increments to the profile.`, sources: [] }]
       : [];
+    if (working.floored) {
+      const message = `The full reduction would go below ${working.least}, so it could not be applied. Ask for fewer reps per set, or use an assisted variant.`;
+      more.push({ code: 'below_bodyweight', severity: 'warning', message, sources: working.sources.map(({ source }) => source) });
+    }
     return finish(available(input, rounded.load.value, display(rounded, dataset.unit)), { steps: working.steps, implementLoad: rounded.implement, estimate }, more);
   } catch (error) {
     if (!(error instanceof Missing)) throw error;
+    evidence ??= error.evidence;
     return finish(insufficient({ ...provenance, method, exclusions, limitations: scopeLimitations(dataset, exercise) }, error.code, error.message));
   }
 }

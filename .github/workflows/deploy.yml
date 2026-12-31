@@ -86,7 +86,6 @@ jobs:
           HOSTED_ZONE_ID: ${{ vars.HOSTED_ZONE_ID }}
           DOMAIN_NAME: ${{ vars.DOMAIN_NAME }}
           APP_CLIENT_ID: ${{ vars.APP_CLIENT_ID }}
-          MCP_CALLBACK_URLS: ${{ vars.MCP_CALLBACK_URLS }}
           SAM_FLAGS: --no-confirm-changeset --no-fail-on-empty-changeset --capabilities CAPABILITY_IAM --resolve-s3 --no-progressbar
       - name: Publish the app
         run: scripts/deploy/app.sh "$STAGE"

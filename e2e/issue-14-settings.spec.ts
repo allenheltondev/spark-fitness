@@ -53,13 +53,13 @@ async function shot(page: Page, section: string, name: string) {
 
 async function signIn(page: Page, name: 'Aurora' | 'Borealis') {
   await page.goto(`${APP_URL}/settings`);
-  await page.getByRole('button', { name: `Continue as ${name}` }).tap();
+  await page.getByRole('button', { name: `Continue as ${name}`, exact: true }).tap();
   await expect(measurements(page).getByRole('list', { name: 'Body weight history' })).toBeVisible();
 }
 
 async function chooseUnit(page: Page, label: string) {
   await units(page).getByLabel(label).check();
-  await units(page).getByRole('button', { name: 'Save units' }).tap();
+  await units(page).getByRole('button', { name: 'Save units', exact: true }).tap();
   await expect(units(page).getByRole('status')).toHaveText('Saved');
 }
 
@@ -73,7 +73,7 @@ test('settings, units and measurements stay private to one athlete', async ({ pa
   const dumbbells = equipment(page).getByRole('group', { name: 'Dumbbells' });
   await dumbbells.getByLabel('Step').fill('2.5');
   await expect(dumbbells.getByText('Makes 5 to 75 lb (29 loads)')).toBeVisible();
-  await equipment(page).getByRole('button', { name: 'Save equipment' }).tap();
+  await equipment(page).getByRole('button', { name: 'Save equipment', exact: true }).tap();
   await expect(equipment(page).getByRole('status')).toHaveText('Saved');
   await shot(page, 'Equipment and increments', 'equipment');
 
@@ -81,12 +81,12 @@ test('settings, units and measurements stay private to one athlete', async ({ pa
   const body = measurements(page);
   await expect(body.getByLabel('Body weight', { exact: true })).toHaveAttribute('inputmode', 'decimal');
   await body.getByLabel('Body weight', { exact: true }).fill('150.6');
-  await body.getByRole('button', { name: 'Add entry' }).tap();
+  await body.getByRole('button', { name: 'Add entry', exact: true }).tap();
   await expect(body.getByText('150.6 lb')).toBeVisible();
   await body.getByRole('button', { name: /^Correct / }).first().tap();
   const correction = body.getByRole('form', { name: /^Correct / });
   await correction.getByLabel('Body weight').fill('150.25');
-  await correction.getByRole('button', { name: 'Save correction' }).tap();
+  await correction.getByRole('button', { name: 'Save correction', exact: true }).tap();
   await expect(body.getByText('150.25 lb')).toBeVisible();
   await expect(body.getByText('Corrected', { exact: true })).toBeVisible();
   await expect(body.getByText('150.6 lb')).toHaveCount(0);
@@ -108,8 +108,8 @@ test('settings, units and measurements stay private to one athlete', async ({ pa
   await expect(body.getByText('150.25 lb')).toBeVisible();
 
   // The second athlete shares the record IDs and sees none of it.
-  await page.getByRole('button', { name: 'Sign out' }).tap();
-  await page.getByRole('button', { name: 'Continue as Borealis' }).tap();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).tap();
+  await page.getByRole('button', { name: 'Continue as Borealis', exact: true }).tap();
   await expect(body.getByText('87.9 kg')).toBeVisible();
   await expect(body.getByText(/150\.25|151\.2|152\.4/)).toHaveCount(0);
   await expect(dumbbells.getByLabel('Weights')).toHaveValue('6, 10, 14, 18, 22');
@@ -121,10 +121,10 @@ test('explains mistakes, handles a conflict and works from the keyboard', async 
   const dumbbells = equipment(page).getByRole('group', { name: 'Dumbbells' });
   await dumbbells.getByLabel('Heaviest').fill('2');
   await dumbbells.getByLabel('Step').fill('');
-  await equipment(page).getByRole('button', { name: 'Save equipment' }).tap();
+  await equipment(page).getByRole('button', { name: 'Save equipment', exact: true }).tap();
   await expect(dumbbells.getByLabel('Step')).toHaveAttribute('aria-invalid', 'true');
   await dumbbells.getByLabel('Step').fill('5');
-  await equipment(page).getByRole('button', { name: 'Save equipment' }).tap();
+  await equipment(page).getByRole('button', { name: 'Save equipment', exact: true }).tap();
   await expect(dumbbells.getByLabel('Heaviest')).toHaveAttribute('aria-invalid', 'true');
   await shot(page, 'Equipment and increments', 'validation-error');
 
@@ -142,11 +142,11 @@ test('explains mistakes, handles a conflict and works from the keyboard', async 
     }),
   });
   expect(changed.status).toBe(200);
-  await units(page).getByRole('button', { name: 'Save units' }).focus();
+  await units(page).getByRole('button', { name: 'Save units', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(units(page).getByRole('alert')).toContainText('nothing was saved');
   await shot(page, 'Units and time zone', 'conflict');
-  await units(page).getByRole('button', { name: 'Reload latest' }).press('Enter');
+  await units(page).getByRole('button', { name: 'Reload latest', exact: true }).press('Enter');
   await expect(units(page).getByLabel('Time zone')).toHaveValue('Europe/Lisbon');
 
   // Keyboard only: add a measurement of another kind.

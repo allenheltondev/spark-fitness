@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { SCHEMA_VERSION } from '@spark/domain';
 import type { ExerciseId, Id, Instant } from '@spark/domain';
 import { z } from 'zod';
-import type { Principal } from '../auth/principal';
+import { actorOf, type Principal } from '../auth/principal';
 import { invalid, OperationConflictError, RevisionConflictError } from '../errors';
 import {
   EXPORT_RANGES,
@@ -13,11 +13,14 @@ import {
   timelineSort,
   keys,
   partitionOf,
+  lookupKey,
   type HistoryPosition,
+  type KeyLookup,
   type TimelinePosition,
   type KeyRange,
   type SortKey,
 } from './keys';
+import { parseStored } from './stored';
 import {
   ConditionFailedError,
   MAX_TRANSACTION_WRITES,
@@ -49,6 +52,8 @@ export interface NewRecord<T = unknown> {
   history?: HistoryPosition;
   /** Adds the record to the session timeline. A record can be in one index only. */
   timeline?: TimelinePosition;
+  /** DynamoDB removes the record some time after this, in epoch seconds. Readers must check the date themselves. */
+  expiresAt?: number;
 }
 
 export interface PageOptions {
@@ -74,6 +79,10 @@ export interface TenantTransaction {
   /** Add a record that never changes, such as one revision of a set result. Uses `data.revision`. */
   append(record: NewRecord): void;
   delete(key: SortKey, expectedRevision: number): void;
+  /** Lets the authenticator find an MCP key by its ID alone. The owner is always this athlete. */
+  addKeyLookup(keyId: Id, secretHash: string, expiresAt: number): void;
+  /** Fails the transaction if it is absent. Check `hasKeyLookup` first, which also says whose it is. */
+  deleteKeyLookup(keyId: Id): void;
 }
 
 export interface AthleteExport {
@@ -103,12 +112,19 @@ export interface TenantStore {
     options?: PageOptions & { from?: Instant; to?: Instant },
   ): Promise<Page<z.output<S>>>;
   /**
-   * Run a mutation once per `operationId`. The queued writes and the returned result commit
+   * Run a mutation once per `operationId` of this client. The queued writes and the returned result commit
    * together, so a retry returns that result. Reusing the ID for another payload is a conflict.
    * `payload` must identify the whole request, including the action name and expected revision.
    * `run` can execute more than once and must have no other side effects. Its result must be JSON.
    */
   withIdempotency<T>(operationId: Id, payload: unknown, run: (tx: TenantTransaction) => T | Promise<T>): Promise<T>;
+  /**
+   * Commit a change that the server makes by itself and that is harmless to repeat. It has no operation
+   * ID, so nothing a client wrote can stand in its way. Never invent an ID for `withIdempotency` instead.
+   */
+  transact(run: (tx: TenantTransaction) => void): Promise<void>;
+  /** Whether an MCP key's lookup exists and leads to this athlete. */
+  hasKeyLookup(keyId: Id): Promise<boolean>;
   /** Every record, all pages. Not a snapshot: concurrent writes may or may not appear. */
   exportAll(): Promise<AthleteExport>;
 }
@@ -123,6 +139,7 @@ export function createTenantStore(
 ): TenantStore {
   const pk = partitionOf(principal.subject);
   const now = options.now ?? (() => new Date());
+  const delegate = actorOf(principal) === 'athlete' ? undefined : principal.clientId;
 
   const revisionOf = async (sk: string) => (await table.get({ pk, sk }))?.revision ?? 0;
 
@@ -135,6 +152,21 @@ export function createTenantStore(
       const failed = writes[error.failed[0] ?? 0]!;
       throw new RevisionConflictError(await revisionOf(failed.type === 'put' ? failed.item.sk : failed.key.sk));
     }
+  }
+
+  function transaction(): { tx: TenantTransaction; writes: TableWrite[] } {
+    const writes: TableWrite[] = [];
+    const tx: TenantTransaction = {
+      put: (record, expectedRevision) => void writes.push(putWrite(pk, record, expectedRevision)),
+      append: (record) => void writes.push(appendWrite(pk, record)),
+      delete: (sk, revision) => void writes.push({ type: 'delete', key: { pk, sk }, condition: { state: 'revision', revision } }),
+      addKeyLookup: (keyId, secretHash, expiresAt) => {
+        const data: KeyLookup = { subject: principal.subject, secretHash };
+        writes.push({ type: 'put', item: { ...lookupKey(keyId), type: 'mcp-key-lookup', revision: 1, data, expiresAt }, condition: { state: 'absent' } });
+      },
+      deleteKeyLookup: (keyId) => void writes.push({ type: 'delete', key: lookupKey(keyId), condition: { state: 'revision', revision: 1 } }),
+    };
+    return { tx, writes };
   }
 
   async function page<S extends z.ZodType>(
@@ -190,7 +222,7 @@ export function createTenantStore(
       page({ index: 'gsi1', pk: timelinePartition(pk), ...historyRange(from, to) }, schema, options),
 
     async withIdempotency<T>(operationId: Id, payload: unknown, run: (tx: TenantTransaction) => T | Promise<T>) {
-      const key = keys.operation(operationId);
+      const key = keys.operation(operationId, delegate);
       const payloadHash = digest(payload);
       const replay = async (): Promise<{ result: T } | undefined> => {
         const stored = await store.getItem(key, OperationSchema);
@@ -202,12 +234,8 @@ export function createTenantStore(
       const earlier = await replay();
       if (earlier) return earlier.result;
       try {
-        const writes: TableWrite[] = [];
-        const result = await run({
-          put: (record, expectedRevision) => void writes.push(putWrite(pk, record, expectedRevision)),
-          append: (record) => void writes.push(appendWrite(pk, record)),
-          delete: (sk, revision) => void writes.push({ type: 'delete', key: { pk, sk }, condition: { state: 'revision', revision } }),
-        });
+        const { tx, writes } = transaction();
+        const result = await run(tx);
         if (writes.length >= MAX_TRANSACTION_WRITES) {
           throw new Error(`One operation can write at most ${MAX_TRANSACTION_WRITES - 1} records`);
         }
@@ -227,6 +255,18 @@ export function createTenantStore(
         if (winner) return winner.result;
         throw error;
       }
+    },
+
+    async transact(run) {
+      const { tx, writes } = transaction();
+      run(tx);
+      if (writes.length > 0) await commit(writes);
+    },
+
+    async hasKeyLookup(keyId) {
+      // Only the owner matters here: a lookup that is damaged otherwise must still be deletable.
+      const data = (await table.get(lookupKey(keyId)))?.data as Partial<KeyLookup> | null | undefined;
+      return data?.subject === principal.subject;
     },
 
     async exportAll() {
@@ -260,7 +300,7 @@ function payloadRevision(data: unknown): number | undefined {
   return typeof revision === 'number' ? revision : undefined;
 }
 
-function toItem(pk: string, { key, type, data, history, timeline }: NewRecord, revision: number): TableItem {
+function toItem(pk: string, { key, type, data, history, timeline, expiresAt }: NewRecord, revision: number): TableItem {
   return {
     pk,
     sk: key,
@@ -269,11 +309,12 @@ function toItem(pk: string, { key, type, data, history, timeline }: NewRecord, r
     data,
     ...(history && { gsi1pk: historyPartition(pk, history.exercise), gsi1sk: historySort(history) }),
     ...(timeline && { gsi1pk: timelinePartition(pk), gsi1sk: timelineSort(timeline) }),
+    ...(expiresAt !== undefined && { expiresAt }),
   };
 }
 
 function toRecord<S extends z.ZodType>({ sk, type, revision, data }: TableItem, schema: S): StoredRecord<z.output<S>> {
-  return { key: sk as SortKey, type, revision, data: schema.parse(data) };
+  return { key: sk as SortKey, type, revision, data: parseStored(schema, data) };
 }
 
 /**

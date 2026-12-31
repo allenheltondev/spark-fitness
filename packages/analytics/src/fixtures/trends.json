@@ -1,0 +1,149 @@
+[
+  {
+    "name": "trend",
+    "method": "trend-v2",
+    "text": "Estimated max up about 4.1 lb a week over 12 sessions",
+    "value": {
+      "direction": "up",
+      "perWeek": 4.1,
+      "from": "2026-01-05",
+      "to": "2026-03-23",
+      "sessions": 12,
+      "pairs": {
+        "higher": 63,
+        "lower": 3,
+        "equal": 0
+      }
+    },
+    "limitations": [
+      "An estimate from submaximal sets, not a lifted maximum.",
+      "Assumes no reps in reserve, so it can read low for sets rated Hard.",
+      "Does not predict repeated sets.",
+      "A clear trend means the order of the sessions is hard to explain by chance. It does not say why, or that it will go on.",
+      "Good and bad weeks tend to come in runs, and a long run can still look like a trend. The rule is strict to make that rarer, so it also misses slow or recent changes."
+    ]
+  },
+  {
+    "name": "backtest",
+    "method": "strength-backtest-v1",
+    "text": "Over 6 past sessions the trend line missed by 2.2 lb on average, repeating the last result by 6.5 lb, and the average of the last 3 by 9.5 lb",
+    "value": {
+      "misses": {
+        "trend": {
+          "value": 2.1666666666666665,
+          "display": {
+            "value": 2.2,
+            "text": "2.2 lb"
+          }
+        },
+        "carryForward": {
+          "value": 6.5,
+          "display": {
+            "value": 6.5,
+            "text": "6.5 lb"
+          }
+        },
+        "recentAverage": {
+          "value": 9.5,
+          "display": {
+            "value": 9.5,
+            "text": "9.5 lb"
+          }
+        }
+      },
+      "largestTrendMiss": {
+        "value": 5,
+        "display": {
+          "value": 5,
+          "text": "5 lb"
+        }
+      },
+      "beatsBaselines": true,
+      "longestGapDays": 7,
+      "holdouts": [
+        {
+          "sessionId": "s7",
+          "localDate": "2026-02-16",
+          "actual": 144,
+          "trend": 144,
+          "carryForward": 135,
+          "recentAverage": 135
+        },
+        {
+          "sessionId": "s8",
+          "localDate": "2026-02-23",
+          "actual": 150,
+          "trend": 148,
+          "carryForward": 144,
+          "recentAverage": 139
+        },
+        {
+          "sessionId": "s9",
+          "localDate": "2026-03-02",
+          "actual": 147,
+          "trend": 152,
+          "carryForward": 150,
+          "recentAverage": 143
+        },
+        {
+          "sessionId": "s10",
+          "localDate": "2026-03-09",
+          "actual": 156,
+          "trend": 156,
+          "carryForward": 147,
+          "recentAverage": 147
+        },
+        {
+          "sessionId": "s11",
+          "localDate": "2026-03-16",
+          "actual": 162,
+          "trend": 160,
+          "carryForward": 156,
+          "recentAverage": 151
+        },
+        {
+          "sessionId": "s12",
+          "localDate": "2026-03-23",
+          "actual": 168,
+          "trend": 164,
+          "carryForward": 162,
+          "recentAverage": 155
+        }
+      ]
+    },
+    "limitations": [
+      "An estimate from submaximal sets, not a lifted maximum.",
+      "Assumes no reps in reserve, so it can read low for sets rated Hard.",
+      "Does not predict repeated sets.",
+      "Each session was predicted from earlier dates only. Later corrections to those sets are included.",
+      "Tests one session ahead, for this movement and this athlete only."
+    ]
+  },
+  {
+    "name": "forecast",
+    "method": "strength-forecast-v2",
+    "text": "About 169.1 lb",
+    "value": {
+      "date": "2026-03-30",
+      "estimate": 169.04999999999998,
+      "averageMiss": {
+        "value": 2.2,
+        "text": "2.2 lb"
+      },
+      "largestMiss": {
+        "value": 5,
+        "text": "5 lb"
+      },
+      "testedOn": 6
+    },
+    "limitations": [
+      "An estimate from submaximal sets, not a lifted maximum.",
+      "Assumes no reps in reserve, so it can read low for sets rated Hard.",
+      "Does not predict repeated sets.",
+      "A clear trend means the order of the sessions is hard to explain by chance. It does not say why, or that it will go on.",
+      "Good and bad weeks tend to come in runs, and a long run can still look like a trend. The rule is strict to make that rarer, so it also misses slow or recent changes.",
+      "A forecast of an estimated max, not a lift to attempt.",
+      "Spark has not tested how often forecasts come true, so it gives no probability."
+    ]
+  }
+]

@@ -5,7 +5,7 @@ import { OperationConflictError, ValidationFailedError } from '../errors';
 import type { TenantStore } from '../store/tenantStore';
 import { createStubbedDynamoTable } from '../store/testing';
 import { getCalendar } from './calendar';
-import { getWorkout, publishPhase, skipWorkout, substituteMovement } from './plan';
+import { getPhase, getWorkout, publishPhase, skipWorkout, substituteMovement, updateWorkouts } from './plan';
 import {
   getExerciseHistory,
   getSession,
@@ -106,6 +106,27 @@ describe('start', () => {
     const { session } = await startSession(a, op(0, { ...payload, snapshot }), ctx);
     expect(session).toMatchObject({ startedAt: payload.at, prescription: seen, source: { phaseRevision: 1 } });
     await completeSession(a, 'offline', op(1, {}), ctx);
+  });
+
+  it('shows a day as it was trained when the coach changed it before an offline start arrived', async () => {
+    const seen = (await getWorkout(a, DAY_4, ctx.now)).workout;
+    const revised = { ...fixtures.buildStrengthWorkout('lb', 0.5), id: 'revised', name: 'Revised' };
+    await updateWorkouts(a, 'phase-1', op(1, { changes: [{ occurrenceId: 'day-4', workout: revised }] }), at(MONDAY, 'coach'));
+    const begin = (sessionId: string) =>
+      startSession(a, op(0, { sessionId, ...DAY_4, snapshot: { phaseRevision: 1, prescription: seen } }), ctx);
+
+    // The plan keeps the coach's version, and a workout that was left follows it again.
+    await begin('left');
+    expect((await getWorkout(a, DAY_4, ctx.now)).workout).toEqual(seen);
+    await abandonSession(a, 'left', op(1, {}), ctx);
+    expect((await getWorkout(a, DAY_4, ctx.now)).workout).toEqual(revised);
+
+    await begin(S);
+    await completeSession(a, S, op(1, {}), later(10));
+    expect(await getWorkout(a, DAY_4, ctx.now)).toMatchObject({ status: 'finished', workout: seen });
+    const { days } = await getCalendar(a, { from: '2026-01-12', to: '2026-01-12' }, ctx.now);
+    expect(days[0]!.entries).toMatchObject([{ occurrenceId: 'day-4', workoutId: seen.id, workoutName: seen.name }]);
+    expect((await getPhase(a, 'phase-1')).workouts).toContainEqual(revised);
   });
 
   it('accepts a slightly fast clock but not the future', async () => {

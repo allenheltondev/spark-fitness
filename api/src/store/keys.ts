@@ -1,5 +1,7 @@
 import { ExerciseIdSchema, IdSchema, InstantSchema, LocalDateSchema, RevisionSchema } from '@spark/domain';
 import type { ExerciseId, Id, Instant, LocalDate } from '@spark/domain';
+import { z } from 'zod';
+import type { ItemKey } from './table';
 
 declare const sortKey: unique symbol;
 /** A sort key within the caller's own partition. Built only here, so no caller can pass a partition. */
@@ -35,7 +37,15 @@ export const keys = {
   setResult: (sessionId: Id, resultId: Id, resultRevision: number) =>
     key('SET', id(sessionId), id(resultId), revision(resultRevision)),
   metric: (kind: Id, time: Instant) => key('METRIC', id(kind), instant(time)),
-  operation: (operationId: Id) => key('OP', id(operationId)),
+  /**
+   * Clients choose operation IDs, so each MCP key or delegated client has a namespace of its own and can
+   * never take an ID that the athlete's app uses. An ID contains no `#`, so neither reaches the other.
+   */
+  operation: (operationId: Id, delegate?: Id) => (delegate === undefined ? key('OP', id(operationId)) : key('OP', id(delegate), id(operationId))),
+  /** One MCP key's label, scopes and dates. Its hash is in the lookup item. */
+  mcpKey: (keyId: Id) => key('MCPKEY', id(keyId)),
+  /** Rewritten by every new MCP key, so that the limit holds when two are made at once. */
+  mcpKeyGuard: () => key('MCPKEYS'),
 };
 
 export const ranges = {
@@ -56,11 +66,13 @@ export const ranges = {
   sessionSets: (sessionId: Id) => prefix('SET', id(sessionId)),
   metrics: () => prefix('METRIC'),
   metricsOf: (kind: Id) => prefix('METRIC', id(kind)),
+  mcpKeys: () => prefix('MCPKEY'),
 };
 
-/** Everything except idempotency records. New record types are exported without being listed here. */
+/** Everything except idempotency records and MCP keys. New record types are exported without being listed here. */
 export const EXPORT_RANGES: readonly KeyRange[] = [
-  { from: ' ' as SortKey, to: 'OP' as SortKey },
+  { from: ' ' as SortKey, to: 'MCPKEY' as SortKey },
+  { from: 'MCPKEY~' as SortKey, to: 'OP' as SortKey },
   { from: 'OP$' as SortKey, to: END as SortKey },
 ];
 
@@ -81,6 +93,11 @@ export interface TimelinePosition {
 }
 
 export const partitionOf = (subject: Id) => `USER#${id(subject)}`;
+
+/** The only item outside an athlete's partition. It leads from a presented MCP key to its owner. */
+export const lookupKey = (keyId: Id): ItemKey => ({ pk: `MCPKEY#${id(keyId)}`, sk: 'LOOKUP' });
+export const KeyLookupSchema = z.strictObject({ subject: IdSchema, secretHash: z.string().regex(/^[0-9a-f]{64}$/) });
+export type KeyLookup = z.infer<typeof KeyLookupSchema>;
 
 export const historyPartition = (partition: string, exercise: ExerciseId) =>
   `${partition}#EX#${ExerciseIdSchema.parse(exercise)}`;

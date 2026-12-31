@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { parseArgs } from 'node:util';
-import { fixtures } from '@spark/domain';
+import { fixtures, McpKeyScopeSchema, type McpKeyScope } from '@spark/domain';
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import { createLocalIssuer, type LocalIssuer } from '../auth/localIssuer';
-import { ALL_PERMISSIONS, type Permission } from '../auth/principal';
 import { createRouter, MAX_BODY_BYTES, type HttpHandler } from '../http/router';
 import { routes } from '../http/routes';
 import { createLogger, type Logger } from '../log';
+import { createMcpKey } from '../services/mcpKeys';
 import { createMemoryTable, type MemoryTable } from '../store/memoryTable';
 import { createTenantStore } from '../store/tenantStore';
 import { seedDemo } from './seed';
@@ -37,6 +37,8 @@ export interface DevServerOptions extends Partial<DevRuntime> {
 
 export interface DevServer extends DevRuntime {
   url: string;
+  /** A working MCP key for a fictional athlete, such as `aurora`. A reset revokes it. */
+  createKey: (athlete: string, scopes?: readonly McpKeyScope[]) => Promise<string>;
   close(): Promise<void>;
 }
 
@@ -55,37 +57,39 @@ export async function startDevServer(options: DevServerOptions = {}): Promise<De
   const runtime: DevRuntime = { table, issuer, clock: now, logger };
   const mounted = new Map(Object.entries(options.mount?.(runtime) ?? {}));
 
+  const storeOf = async (subject: string) => {
+    const authorization = `Bearer ${issuer.mintAppToken({ subject })}`;
+    return createTenantStore(table, await authenticate({ headers: { authorization } }), { now });
+  };
+
   async function reset(withSeed: boolean) {
     table.clear();
     if (!withSeed) return;
-    for (const athlete of ATHLETES) {
-      const authorization = `Bearer ${issuer.mintAppToken({ subject: athlete.subject })}`;
-      const principal = await authenticate({ headers: { authorization } });
-      await seedDemo(createTenantStore(table, principal, { now }), athlete, now());
-    }
+    for (const athlete of ATHLETES) await seedDemo(await storeOf(athlete.subject), athlete, now());
   }
   // Without a seed, a table that the caller filled stays as it is.
   if (seed) await reset(true);
+
+  const createKey: DevServer['createKey'] = async (athlete, scopes = McpKeyScopeSchema.options) => {
+    const mutation = { operationId: randomUUID(), expectedRevision: 0, payload: { label: 'Local development', scopes: [...scopes] } };
+    const { key } = await createMcpKey(await storeOf(subjectOf(athlete)), mutation, { now: now(), actor: 'athlete' });
+    return key!;
+  };
 
   /** Dev-only endpoints, handled before the router so they never exist in the deployed API. */
   async function devRoute(method: string, path: string, body: string): Promise<{ status: number; body: unknown }> {
     if (method === 'POST' && path === '/__dev/token') {
       const input = parseObject(body);
-      const { athlete, permissions, expiresInSeconds = 3600 } = input;
-      if (
-        typeof athlete !== 'string' ||
-        !/^[a-z0-9-]{1,40}$/.test(athlete) ||
-        typeof expiresInSeconds !== 'number' ||
-        (permissions !== undefined && !isPermissions(permissions))
-      ) {
-        const message = 'Send {"athlete":"aurora"}, and "permissions":["spark/read"] for a coach’s token';
-        return { status: 422, body: { error: { code: 'validation_failed', message } } };
-      }
-      const subject = `synthetic-sub-${athlete}`;
-      const token = permissions
-        ? issuer.mintDelegatedToken({ subject, permissions, expiresInSeconds })
-        : issuer.mintAppToken({ subject, expiresInSeconds });
-      return { status: 200, body: { subject, expiresInSeconds, ...(permissions && { permissions }), token } };
+      const { athlete, expiresInSeconds = 3600 } = input;
+      if (!isAthlete(athlete) || typeof expiresInSeconds !== 'number') return refused('Send {"athlete":"aurora"}');
+      const subject = subjectOf(athlete);
+      return { status: 200, body: { subject, expiresInSeconds, token: issuer.mintAppToken({ subject, expiresInSeconds }) } };
+    }
+    if (method === 'POST' && path === '/__dev/mcp-key') {
+      const { athlete, scopes } = parseObject(body);
+      const chosen = McpKeyScopeSchema.array().optional().safeParse(scopes);
+      if (!isAthlete(athlete) || !chosen.success) return refused('Send {"athlete":"aurora"}, and "scopes":["read"] to limit the key');
+      return { status: 200, body: { key: await createKey(athlete, chosen.data) } };
     }
     if (method === 'POST' && path === '/__dev/reset') {
       await reset(parseObject(body).seed !== false && seed);
@@ -102,8 +106,7 @@ export async function startDevServer(options: DevServerOptions = {}): Promise<De
               ? new Date(now().getTime() + input.advanceSeconds * 1000)
               : undefined;
       if (next === undefined || (next && Number.isNaN(next.getTime()))) {
-        const message = 'Send {"now":"2026-03-08T07:59:00.000Z"}, {"advanceSeconds":60} or {"now":null}';
-        return { status: 422, body: { error: { code: 'validation_failed', message } } };
+        return refused('Send {"now":"2026-03-08T07:59:00.000Z"}, {"advanceSeconds":60} or {"now":null}');
       }
       fixedNow = next ?? undefined;
       return { status: 200, body: { now: now().toISOString(), fixed: fixedNow !== undefined } };
@@ -138,6 +141,7 @@ export async function startDevServer(options: DevServerOptions = {}): Promise<De
   });
   return {
     ...runtime,
+    createKey,
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     close: () =>
       new Promise((resolve, reject) => {
@@ -147,8 +151,9 @@ export async function startDevServer(options: DevServerOptions = {}): Promise<De
   };
 }
 
-const isPermissions = (value: unknown): value is Permission[] =>
-  Array.isArray(value) && value.every((item) => ALL_PERMISSIONS.includes(item as Permission));
+const isAthlete = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9-]{1,40}$/.test(value);
+const subjectOf = (athlete: string) => `synthetic-sub-${athlete}`;
+const refused = (message: string) => ({ status: 422, body: { error: { code: 'validation_failed', message } } });
 
 function parseObject(body: string): Record<string, unknown> {
   try {

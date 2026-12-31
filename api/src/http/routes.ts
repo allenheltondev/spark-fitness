@@ -1,5 +1,6 @@
 import {
   AnnotateSessionSchema,
+  CreateMcpKeySchema,
   CorrectMetricSchema,
   CorrectSetSchema,
   EndSessionSchema,
@@ -43,6 +44,7 @@ import {
   substituteMovement,
   updateWorkouts,
 } from '../services/plan';
+import { createMcpKey, listMcpKeys, revokeMcpKey } from '../services/mcpKeys';
 import {
   correctBodyMetric,
   getLatestBodyWeight,
@@ -51,8 +53,9 @@ import {
   voidBodyMetric,
 } from '../services/metrics';
 import { getProfile, updateProfile, UpdateProfileSchema } from '../services/profile';
-import { getExerciseProgress, getProgressHistory, getProgressOverview, getProgressRecords } from '../services/progress';
+import { getExerciseProgress, getProgressHistory, getProgressOverview, getProgressRecords, getTrends } from '../services/progress';
 import { getTargetCandidates } from '../services/targets';
+import { getSessionGhosts, getWorkoutGhosts } from '../services/sessionGhost';
 import { listRecords, RecordTypeSchema } from '../services/records';
 import {
   getExerciseHistory,
@@ -76,7 +79,7 @@ import {
   startSession,
   undoSetResult,
 } from '../services/sessions';
-import type { RequestContext, Route } from './router';
+import type { JsonResult, RequestContext, Route } from './router';
 
 const { read, plan, sensitive } = PERMISSIONS;
 
@@ -170,6 +173,12 @@ const planRoutes: readonly Route[] = [
     handle: async (c) => ({ body: await getWorkoutComparables(c.store, { ...occurrence(c), ...slot(c) }, c.now, canSeePrivate(c)) }),
   },
   {
+    method: 'GET',
+    path: '/phases/{phaseId}/workouts/{occurrenceId}/ghost',
+    permissions: [read],
+    handle: async (c) => ({ body: await getWorkoutGhosts(c.store, occurrence(c), c.now) }),
+  },
+  {
     method: 'POST',
     path: '/phases/{phaseId}/workouts/{occurrenceId}/reschedule',
     permissions: [plan],
@@ -224,6 +233,12 @@ const sessionRoutes: readonly Route[] = [
     path: '/sessions/{sessionId}/comparables',
     permissions: [read],
     handle: async (c) => ({ body: await getSessionComparables(c.store, { sessionId: sessionId(c), ...slot(c) }, c.now, canSeePrivate(c)) }),
+  },
+  {
+    method: 'GET',
+    path: '/sessions/{sessionId}/ghost',
+    permissions: [read],
+    handle: async (c) => ({ body: await getSessionGhosts(c.store, sessionId(c), c.now) }),
   },
   {
     method: 'GET',
@@ -326,6 +341,7 @@ export const routes: readonly Route[] = [
   },
   ...metricRoutes(),
   ...progressRoutes(),
+  ...mcpKeyRoutes(),
 ];
 
 /** Body measurements. Reading needs `sensitive`; writing also needs Spark's own client. */
@@ -364,6 +380,25 @@ function metricRoutes(): readonly Route[] {
   ];
 }
 
+/** Personal MCP keys. Only the athlete's own sign-in reaches these, so a leaked key cannot make another. */
+function mcpKeyRoutes(): readonly Route[] {
+  const route = (method: Route['method'], path: string, handle: (context: RequestContext) => Promise<JsonResult>): Route => ({
+    method,
+    path,
+    permissions: [read, plan, sensitive],
+    athleteOnly: true,
+    handle,
+  });
+  return [
+    route('GET', '/mcp-keys', async (c) => ({ body: { items: await listMcpKeys(c.store) } })),
+    route('POST', '/mcp-keys', async (c) => ({ body: await createMcpKey(c.store, c.body(CreateMcpKeySchema), c.service) })),
+    route('DELETE', '/mcp-keys/{keyId}', async (c) => {
+      await revokeMcpKey(c.store, parse('keyId', IdSchema, c.params.keyId));
+      return { body: { revoked: true } };
+    }),
+  ];
+}
+
 /** Derived figures for the Progress screen. Same envelopes as the coaching tools. */
 function progressRoutes(): readonly Route[] {
   const exerciseId = ({ params }: RequestContext) => parse('exercise', ExerciseIdSchema, params.exercise);
@@ -395,6 +430,19 @@ function progressRoutes(): readonly Route[] {
       getProgressRecords(
         c.store,
         { ...paging(c), exercise: parse('exercise', ExerciseIdSchema.optional(), c.query.exercise) },
+        c.now,
+        canSeePrivate(c),
+      ),
+    ),
+    get('/progress/trends', (c) =>
+      getTrends(
+        c.store,
+        {
+          exercise: parse('exercise', ExerciseIdSchema.optional(), c.query.exercise),
+          phaseId: phaseId(c),
+          from: parse('from', LocalDateSchema.optional(), c.query.from),
+          to: parse('to', LocalDateSchema.optional(), c.query.to),
+        },
         c.now,
         canSeePrivate(c),
       ),
