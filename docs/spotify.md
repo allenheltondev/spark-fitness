@@ -4,9 +4,9 @@ Issue [#17](https://github.com/allenheltondev/spark-fitness/issues/17). Research
 
 ## Decision
 
-**The private prototype is built. Still a no-go for the first usable release.** Production ships with a silent experience and no Spotify code.
+**The private prototype is built, and may run in production for the owner and their testers.** An environment without a client ID has a silent experience and no Spotify code.
 
-**Owner's decision, 2026-12-31:** "Spotify is good. It's not a game." The owner accepts the risk below. Spotify has not confirmed it.
+**Owner's decision, 2026-12-31:** "Spotify is good. It's not a game." The owner accepts the risk below. Spotify has not confirmed it. Later the same day the owner asked for it in production, which replaces the earlier rule that kept it out. Spotify's rules limit who may use it and forbid commercial use. They do not depend on the environment.
 
 The Developer Policy says "Do not create a game". It does not define a game or mention fitness. Spark has a reactive character, ghost races and records. Spotify could read that as a game.
 
@@ -14,7 +14,7 @@ The prototype may exist only while all of these hold:
 
 1. The owner accepts that risk in writing. Done, above.
 2. Use is personal and non-commercial. The owner and at most five allowlisted users. The owner has Premium.
-3. It is off by default, behind a build flag, and absent from production builds.
+3. It is off by default, behind a build flag that each environment sets for itself.
 4. It remote-controls the athlete's own Spotify player. Spark streams no audio.
 5. Every control is an explicit tap. Nothing in the workout touches playback.
 6. It meets every constraint below.
@@ -37,20 +37,22 @@ Code: `app/src/music`. Evidence: [`evidence/issue-17`](evidence/issue-17), with 
 
 ### Turn it on
 
-`VITE_SPOTIFY_CLIENT_ID` turns it on at build time. Unset, the build has no Spotify code or UI. `simulated` uses the invented player, in development builds only. Deployments take it from the GitHub variable `SPOTIFY_CLIENT_ID`, which does two things on staging: it builds the prototype in, and it adds `https://accounts.spotify.com`, `https://api.spotify.com` and `https://i.scdn.co` to the content security policy. Without it both stay as they were. The scripts drop it for production, and the template refuses it there too.
+`VITE_SPOTIFY_CLIENT_ID` turns it on at build time. Unset, the build has no Spotify code or UI. `simulated` uses the invented player, in development builds only. Deployments take it from the GitHub variable `SPOTIFY_CLIENT_ID`, one per environment, which does two things: it builds the prototype in, and it adds `https://accounts.spotify.com`, `https://api.spotify.com` and `https://i.scdn.co` to the content security policy. Without it both stay as they were.
 
-### Try it on staging
+Every Spark athlete in that environment sees **Settings → Music**. Only the owner and the allowlisted accounts can use it. Spotify lets anyone else sign in, then refuses their requests, and Spark says the account has no access and disconnects.
+
+### Set it up and try it
 
 No one has done this yet. Only the simulated player and invented answers were tested, and no browser has run the opened security policy.
 
 **Set up once:**
 
-1. Create an app in the [developer dashboard](https://developer.spotify.com/dashboard), for the Web API only, with the redirect URI `https://d2hnk7qnxry13.cloudfront.net/settings`, exactly. The account needs Premium and multi-factor authentication. Add each tester under **User Management**, at most five besides the owner.
-2. Set the variable `SPOTIFY_CLIENT_ID` in the GitHub environment `Staging`. It is public. Never store the client secret anywhere.
-3. Add Spotify's official icon, unchanged, as `app/src/music/brand/spotify-icon.svg`. Attribution requires it.
+1. Create an app in the [developer dashboard](https://developer.spotify.com/dashboard), for the Web API only, with the redirect URIs of the environments you use, exactly: `https://spark.readysetcloud.io/settings` for production and `https://d2hnk7qnxry13.cloudfront.net/settings` for staging. One app can hold both. The account needs Premium and multi-factor authentication. Add each tester under **User Management**, at most five besides the owner.
+2. Set the variable `SPOTIFY_CLIENT_ID` in the GitHub environment `Production`, `Staging` or both. Never set it for the whole repository: that reaches production too. It is public. Never store the client secret anywhere.
+3. Done: the official icon is `app/src/music/brand/spotify-icon.svg`. Attribution requires it.
 4. Write the privacy policy and end user agreement before anyone else connects. Spotify requires both.
 
-**Then**, after the next staging deploy:
+**Then**, after the next deploy of that environment (a merge to `main` for production, a pull request for staging):
 
 1. Start music in the Spotify app. Open **Settings → Music → Connect Spotify**.
 2. Check play, pause and next during a set, and that the browser console shows no security policy errors. The cover host is an assumption. If covers fail, the console names the blocked host, which then belongs in `SecurityHeaders` in `template.yaml`.

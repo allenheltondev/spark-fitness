@@ -1,1 +1,1 @@
-Put Spotify's official icon here as `spotify-icon.svg`, unchanged, from their design guidelines page. The player shows it on the next build. See docs/spotify.md.
+`spotify-icon.svg` is `Primary_Logo_White_RGB.svg` from Spotify's [icon pack](https://developer.spotify.com/documentation/design), unchanged. White is their colour for dark backgrounds. It is Spotify's trademark: do not redraw, recolour or animate it.

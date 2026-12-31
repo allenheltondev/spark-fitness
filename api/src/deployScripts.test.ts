@@ -49,7 +49,8 @@ it.each([
   // Passed as empty, because CloudFormation keeps the earlier value of a parameter that is left out.
   ['staging', {}, ''],
   ['staging', { SPOTIFY_CLIENT_ID: '' }, ''],
-  ['production', { SPOTIFY_CLIENT_ID: 'invented' }, ''],
+  ['production', { SPOTIFY_CLIENT_ID: 'invented' }, 'invented'],
+  ['production', {}, ''],
 ])('gives %s with %o the Spotify client ID "%s", in the stack and in the build', (stage, env, expected) => {
   run('stack.sh', stage, env);
   const args = written('sam.txt').split('\n');

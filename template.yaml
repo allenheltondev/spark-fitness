@@ -30,7 +30,7 @@ Parameters:
     Type: String
     Default: ''
     AllowedPattern: '^[A-Za-z0-9]*$'
-    Description: Lets a staging app reach Spotify for the private prototype in docs/spotify.md. Empty keeps it closed
+    Description: Lets the app reach Spotify for the private integration in docs/spotify.md. Empty keeps it closed
   LogRetentionDays:
     Type: Number
     Default: 30
@@ -39,8 +39,7 @@ Parameters:
 Conditions:
   CreateAppClient: !Equals [!Ref AppClientId, '']
   HasCustomDomain: !Not [!Equals [!Ref HostedZoneId, '']]
-  # Never in production, whatever is passed.
-  AllowsSpotify: !And [!Equals [!Ref Stage, staging], !Not [!Equals [!Ref SpotifyClientId, '']]]
+  AllowsSpotify: !Not [!Equals [!Ref SpotifyClientId, '']]
 
 Resources:
   AppClient:
