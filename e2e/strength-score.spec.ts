@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
+import { openSection } from './settings-nav';
 
 const base = Number(process.env.E2E_PORT ?? 5173);
 const API_URL = `http://127.0.0.1:${base + 1000}`;
@@ -66,6 +67,7 @@ test('the score appears once the athlete picks a formula, and stays theirs', asy
   await shot(page, 'Strength score', 'not-given');
   await score(page).getByRole('link', { name: 'Open Settings', exact: true }).tap();
 
+  await expect(page.getByRole('heading', { level: 1, name: 'About you', exact: true })).toBeVisible();
   await about(page).getByLabel('Birth year').fill('1987');
   await about(page).getByLabel('Height, feet').fill('5');
   await about(page).getByLabel('Height, inches').fill('7.5');
@@ -87,13 +89,14 @@ test('the score appears once the athlete picks a formula, and stays theirs', asy
   await open(page, '/settings');
   await page.getByRole('button', { name: 'Sign out', exact: true }).tap();
   await page.getByRole('button', { name: 'Continue as Borealis', exact: true }).tap();
+  await openSection(page, 'About you');
   await expect(about(page).getByLabel('Birth year')).toHaveValue('');
   await expect(about(page).getByLabel('Height (cm)')).toHaveValue('');
   await expect(about(page).getByLabel('Female', { exact: true })).not.toBeChecked();
 });
 
 test('“Prefer not to say” hides the card', async ({ page }) => {
-  await open(page, '/settings');
+  await open(page, '/settings/about');
   await about(page).getByLabel('Prefer not to say', { exact: true }).check();
   await save(page);
   await open(page, '/progress');
@@ -102,7 +105,7 @@ test('“Prefer not to say” hides the card', async ({ page }) => {
 });
 
 test('works from the keyboard, with large text and touch-sized controls', async ({ page }) => {
-  await open(page, '/settings');
+  await open(page, '/settings/about');
   await page.addStyleTag({ content: 'html { font-size: 200% }' });
   await about(page).getByLabel('Birth year').focus();
   await page.keyboard.type('87');

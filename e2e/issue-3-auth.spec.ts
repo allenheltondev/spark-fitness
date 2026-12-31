@@ -51,17 +51,17 @@ test('two athletes sign in on one phone and see only their own profile', async (
   await shot(page, 'sign-in-development');
 
   await continueAs(page, 'Aurora').tap();
-  await expect(page.getByText('Time zone America/Chicago, weights in lb')).toBeVisible();
+  await expect(page.getByText('lb · America/Chicago')).toBeVisible();
   await shot(page, 'settings-signed-in');
 
   await page.reload();
   await expect(page.getByText('Signed in as Aurora')).toBeVisible();
-  await expect(page.getByText('Time zone America/Chicago, weights in lb')).toBeVisible();
+  await expect(page.getByText('lb · America/Chicago')).toBeVisible();
 
   await page.getByRole('button', { name: 'Sign out', exact: true }).tap();
   await expect(signInHeading(page)).toBeVisible();
   await continueAs(page, 'Borealis').tap();
-  await expect(page.getByText('Time zone Europe/London, weights in kg')).toBeVisible();
+  await expect(page.getByText('kg · Europe/London')).toBeVisible();
   await expect(page.getByText('America/Chicago')).toHaveCount(0);
 });
 

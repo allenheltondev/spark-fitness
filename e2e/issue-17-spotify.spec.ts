@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
+import { openMenu, openSection } from './settings-nav';
 
 // One app on the simulated player, and one on the real adapter against answers invented below. No
 // request leaves this machine: anything that is not local or answered here is refused.
@@ -93,6 +94,7 @@ const fitsWidth = (page: Page) => page.evaluate(() => document.documentElement.s
 async function signIn(page: Page, url: string, athlete = 'Aurora') {
   await page.goto(`${url}/settings`);
   await button(page, `Continue as ${athlete}`).tap();
+  await openSection(page, 'Music');
   await expect(card(page)).toBeVisible();
 }
 const goTo = (page: Page, name: string) => page.getByRole('navigation').getByRole('link', { name, exact: true }).tap();
@@ -270,9 +272,10 @@ test('signing out drops Spotify, and the next athlete starts without it', async 
     const own = window as unknown as { sparkMusic: Simulated; aurora: Simulated };
     own.aurora = own.sparkMusic;
   });
+  await openMenu(page);
   await button(page, 'Sign out').tap();
   await button(page, 'Continue as Borealis').tap();
-  await goTo(page, 'Settings');
+  await openSection(page, 'Music');
   await expect(button(page, 'Connect Spotify')).toBeVisible();
   await expect(page.getByText(FIRST)).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { aurora: Simulated }).aurora.connected)).toBe(false);
@@ -343,7 +346,8 @@ test('the real adapter connects with PKCE and controls the active device', async
   await signIn(page, REAL_URL);
   await button(page, 'Connect Spotify').tap();
   await expect(card(page).getByText('Invented Over The Wire')).toBeVisible();
-  expect(page.url()).toBe(`${REAL_URL}/settings`);
+  // Spotify only returns to the registered address. The app shows the section from there.
+  expect(page.url()).toBe(`${REAL_URL}/settings/music`);
   expect(consent!.get('redirect_uri')).toBe(`${REAL_URL}/settings`);
   expect(consent!.get('code_challenge_method')).toBe('S256');
   expect(await stored(page)).not.toMatch(/invented-|spotify/i);
@@ -414,6 +418,8 @@ test('without a client ID there is no music at all', async ({ page, baseURL }) =
   page.on('request', (request) => loaded.push(request.url()));
   await page.goto(`${baseURL}/settings`);
   await expect(button(page, 'Sign out')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Music', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /^Music/ })).toHaveCount(0);
+  await page.goto(`${baseURL}/settings/music`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings', exact: true })).toBeVisible();
   expect(loaded.filter((url) => /\/src\/music\/Music\.tsx|spotify\.com/.test(url))).toEqual([]);
 });

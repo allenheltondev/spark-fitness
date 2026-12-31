@@ -28,7 +28,7 @@ export function ScoreCard({ strength: { score, inputs } }: { strength: StrengthS
       )}
       {missing && <p>{missing.message}</p>}
       {settings && (
-        <Link className={buttonClassName({ variant: 'secondary', block: true })} to="/settings">
+        <Link className={buttonClassName({ variant: 'secondary', block: true })} to={missing.code === 'sex_not_given' ? '/settings/about' : '/settings/measurements'}>
           Open Settings
         </Link>
       )}

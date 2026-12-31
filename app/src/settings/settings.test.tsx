@@ -1,6 +1,6 @@
 import { fixtures, type AthleteProfile, type BodyMetric } from '@spark/domain';
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type ApiClient } from '../api';
 import { ApiContext } from '../api/context';
@@ -42,24 +42,83 @@ beforeEach(() => {
   api = fake();
 });
 
-async function open() {
+async function open(path = '/settings') {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <AuthProvider client={createDevAuthClient({ initial: 'aurora' })}>
         <ApiContext value={api as unknown as ApiClient}>
-          <SettingsScreen />
+          <Routes>
+            <Route path="/settings/:section?" element={<SettingsScreen />} />
+          </Routes>
         </ApiContext>
       </AuthProvider>
     </MemoryRouter>,
   );
-  await screen.findByRole('list', { name: 'Body weight history' });
-  await screen.findByText(/151\.25/);
+  await vi.waitFor(() => expect(screen.queryByText('Loading your settings…')).not.toBeInTheDocument());
 }
 
-const card = (name: string) => within(screen.getByRole('region', { name }));
+const toMenu = () => fireEvent.click(screen.getByRole('link', { name: /All settings/ }));
+/** Goes to the section by way of the menu, unless it is on screen. */
+function card(name: string) {
+  if (!screen.queryByRole('heading', { level: 1, name })) {
+    if (!screen.queryByRole('heading', { level: 1, name: 'Settings' })) toMenu();
+    fireEvent.click(screen.getByRole('link', { name: new RegExp(`^${name}`) }));
+  }
+  return within(screen.getByRole('region', { name }));
+}
 const type = (scope: ReturnType<typeof card>, label: string, value: string) =>
   fireEvent.change(scope.getByLabelText(label), { target: { value } });
 const press = (scope: ReturnType<typeof card>, name: string) => fireEvent.click(scope.getByRole('button', { name }));
+
+describe('menu', () => {
+  it('shows where things stand, and no private detail', async () => {
+    api.getProfile.mockResolvedValue({ ...profile, availability: { sessionMinutes: 60, days: [{ day: 'wed' }, { day: 'mon' }] } });
+    await open();
+    const links = screen.getAllByRole('link').map((link) => link.textContent);
+    expect(links).toContain('Equipment and increments1 item›');
+    expect(links).toContain('AvailabilityMon, Wed · 60 min›');
+    expect(links).toContain('Units and time zonelb · America/Chicago›');
+    expect(links.join()).not.toMatch(/Fictional goal|151/);
+    expect(api.listBodyMetrics).not.toHaveBeenCalled();
+  });
+
+  it('keeps an unsaved edit while the athlete looks at the menu or another section', async () => {
+    await open();
+    type(card('Goals and limits'), 'Goals', 'Half-written');
+    card('Units and time zone');
+    toMenu();
+    expect(screen.queryByRole('region', { name: 'Goals and limits' })).not.toBeInTheDocument();
+    expect(card('Goals and limits').getByLabelText('Goals')).toHaveValue('Half-written');
+  });
+
+  it('opens a section from its address, and the menu for one that does not exist', async () => {
+    await open('/settings/equipment');
+    expect(screen.getByRole('heading', { level: 1, name: 'Equipment and increments' })).toBeInTheDocument();
+    cleanup();
+    await open('/settings/nonsense');
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+  });
+
+  it('leaves the keys reachable when the profile does not load', async () => {
+    api.getProfile.mockRejectedValue(new ApiError({ kind: 'network' }, 'offline'));
+    await open();
+    expect(await screen.findByText('Your profile could not be loaded.')).toBeInTheDocument();
+    expect(await card('MCP keys').findByText('No keys yet.')).toBeInTheDocument();
+    expect(screen.queryByText('Your profile could not be loaded.')).not.toBeInTheDocument();
+  });
+
+  it('opens only the equipment that needs fixing', async () => {
+    api.getProfile.mockResolvedValue({ ...profile, equipment: [...profile.equipment!, { equipment: 'bench' }] });
+    await open();
+    const section = card('Equipment and increments');
+    const item = (name: string) => screen.getByRole('group', { name });
+    expect(item('Dumbbells')).not.toHaveAttribute('open');
+    type(section, 'Step', '');
+    press(section, 'Save equipment');
+    expect(item('Dumbbells')).toHaveAttribute('open');
+    expect(item('Bench')).not.toHaveAttribute('open');
+  });
+});
 
 describe('profile forms', () => {
   it('shows and keeps single weights, box heights and notes', async () => {
@@ -152,7 +211,7 @@ describe('measurements', () => {
   it('converts the display when the unit changes, without writing the entry', async () => {
     await open();
     const measurements = card('Body weight and measurements');
-    expect(measurements.getByText('151.25 lb')).toBeInTheDocument();
+    expect(await measurements.findByText('151.25 lb')).toBeInTheDocument();
     const units = card('Units and time zone');
     fireEvent.click(units.getByLabelText('Kilograms (kg)'));
     press(units, 'Save units');
@@ -168,6 +227,7 @@ describe('measurements', () => {
   it('adds, corrects and removes an entry', async () => {
     await open();
     const measurements = card('Body weight and measurements');
+    await measurements.findByText('151.25 lb');
     press(measurements, 'Add entry');
     expect(measurements.getByLabelText('Body weight')).toHaveAccessibleDescription('Enter a number');
     type(measurements, 'Body weight', '150');

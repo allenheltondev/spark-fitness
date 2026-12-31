@@ -25,7 +25,7 @@ Go no further than the allowlist without written confirmation from Spotify that 
 
 Code: `app/src/music`. Evidence: [`evidence/issue-17`](evidence/issue-17), with invented tracks and covers.
 
-- **Settings → Music** connects and disconnects. The player sits above the primary actions during a set, in rest and while paused. It has play or pause, next, and a link to Spotify.
+- **Settings → Music** (`/settings/music`) connects and disconnects. Spotify returns to `/settings`, the registered address, and the app opens Music from there. The player sits above the primary actions during a set, in rest and while paused. It has play or pause, next, and a link to Spotify.
 - It is remote control. The Web Playback SDK is not used, so nothing is loaded from Spotify except cover art.
 - `MusicPort` is the one door to Spotify. `spotify.ts` implements it with PKCE. `simulated.ts` is an invented player for tests and the playground.
 - Tokens and metadata stay in memory. `sessionStorage` holds the verifier, `state` and the Spark subject during consent only. The subject stops one athlete from finishing another's connection.

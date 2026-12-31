@@ -13,7 +13,6 @@
   border-radius: var(--spark-radius-md);
 }
 
-.settings__item legend,
 .settings__choice legend {
   padding: 0 var(--spark-space-1);
   font-weight: 800;
@@ -225,7 +224,8 @@
   user-select: all;
 }
 
-.settings__details summary {
+.settings__details summary,
+.settings__item summary {
   display: flex;
   align-items: center;
   min-height: var(--spark-touch);
@@ -233,12 +233,15 @@
   cursor: pointer;
 }
 
-.settings__details summary::before {
+.settings__details summary::before,
+.settings__item summary::before {
   content: '+';
+  flex: none;
   width: 1.25em;
 }
 
-.settings__details[open] summary::before {
+.settings__details[open] summary::before,
+.settings__item[open] summary::before {
   content: '−';
 }
 
@@ -248,7 +251,8 @@
   gap: var(--spark-space-3);
 }
 
-.settings__details[open]::details-content {
+.settings__details[open]::details-content,
+.settings__item[open]::details-content {
   display: contents;
 }
 
@@ -263,4 +267,71 @@
 
 .settings__label {
   overflow-wrap: anywhere;
+}
+
+/* The screen's own heading already says it. */
+.settings__section > .spark-card > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.settings__account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spark-space-2) var(--spark-space-3);
+  font-weight: 700;
+}
+
+.settings__account p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings__menu {
+  gap: 0;
+  padding-block: var(--spark-space-3) 0;
+}
+
+.settings__menu > h2 {
+  color: var(--spark-muted);
+  font-size: var(--spark-type-caption);
+}
+
+.settings__menu ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings__menu li + li {
+  border-top: 1px solid var(--spark-border);
+}
+
+.settings__menu a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spark-space-3);
+  min-height: 3.5rem;
+  padding-block: var(--spark-space-2);
+  color: var(--spark-ivory);
+  text-decoration: none;
+}
+
+.settings__row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Folded, the summary is all there is, so it needs no gap below it. */
+.settings__form .settings__item:not([open]) {
+  gap: 0;
+  padding-block: var(--spark-space-1);
 }
