@@ -338,12 +338,15 @@ Resources:
       Name: !Sub spark-${Stage}-api-prefix
       AutoPublish: true
       FunctionConfig:
-        Comment: Removes /api, which the API's routes do not have
+        Comment: Removes /api and cookies, neither of which the API uses
         Runtime: cloudfront-js-2.0
       FunctionCode: |
         function handler(event) {
           var request = event.request;
           request.uri = request.uri.replace(/^\/api\//, '/');
+          // API Gateway refuses more than 10 KB of headers with a 431. Session cookies of the sites that share
+          // this domain can exceed that, and the API reads only the Authorization header.
+          request.cookies = {};
           return request;
         }
 
