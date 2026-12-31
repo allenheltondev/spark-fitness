@@ -20,7 +20,7 @@ export const NOTICES: Record<MusicNotice, string> = {
   failed: 'Connecting to Spotify did not work. Try again.',
 };
 
-/** The official icon, once the owner has added it. See docs/spotify.md. */
+/** Spotify's own file. Its guidelines ask for at least 21px, clear space of half its height and no changes. */
 const icon = Object.values(import.meta.glob<string>('./brand/spotify-icon.svg', { eager: true, query: '?url', import: 'default' }))[0];
 
 const OpenSpotify = () => (

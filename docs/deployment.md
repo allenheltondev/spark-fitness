@@ -39,8 +39,7 @@ rsc-core must already be deployed there. CloudFormation reads the pool ID from i
 | `DOMAIN_NAME` | Variable | Optional | Replaces `spark.<zone>` |
 | `AWS_REGION` | Variable | Optional | `us-east-1` by default |
 | `APP_CLIENT_ID` | Variable | Optional | Uses an existing Spark client instead of creating one |
-| `SPOTIFY_CLIENT_ID` | Variable | Staging, optional | Turns on [Spotify](spotify.md#turn-it-on), in the app and its security policy. Public. Production ignores it |
-| `SPOTIFY_CLIENT_ID_PRODUCTION` | Variable | Production, optional | The same for production. Its own name, because a variable set for the whole repository reaches every environment |
+| `SPOTIFY_CLIENT_ID` | Variable | Both, optional | Turns on [Spotify](spotify.md#turn-it-on), in the app and its security policy. Public. Set it per environment, never for the whole repository, which would turn it on in production too |
 
 Limit the `Production` environment to the `main` branch. The workflow also refuses production commits that are not on `main`.
 
@@ -182,7 +181,7 @@ scripts/deploy/app.sh staging      # build, upload, invalidate
 scripts/deploy/smoke.sh staging
 ~~~
 
-Pass `DOMAIN_NAME`, `APP_CLIENT_ID` and `SPOTIFY_CLIENT_ID` (`SPOTIFY_CLIENT_ID_PRODUCTION` for production) too if the environment sets them, to both `stack.sh` and `app.sh`. Leaving one out reverts it.
+Pass `DOMAIN_NAME`, `APP_CLIENT_ID` and `SPOTIFY_CLIENT_ID` too if the environment sets them, to both `stack.sh` and `app.sh`. Leaving one out reverts it.
 
 ## Roll back
 

@@ -37,7 +37,7 @@ Code: `app/src/music`. Evidence: [`evidence/issue-17`](evidence/issue-17), with 
 
 ### Turn it on
 
-`VITE_SPOTIFY_CLIENT_ID` turns it on at build time. Unset, the build has no Spotify code or UI. `simulated` uses the invented player, in development builds only. Deployments take it from a GitHub variable: `SPOTIFY_CLIENT_ID` for staging and `SPOTIFY_CLIENT_ID_PRODUCTION` for production, which ignores the first. It does two things: it builds the prototype in, and it adds `https://accounts.spotify.com`, `https://api.spotify.com` and `https://i.scdn.co` to the content security policy. Without it both stay as they were.
+`VITE_SPOTIFY_CLIENT_ID` turns it on at build time. Unset, the build has no Spotify code or UI. `simulated` uses the invented player, in development builds only. Deployments take it from the GitHub variable `SPOTIFY_CLIENT_ID`, one per environment, which does two things: it builds the prototype in, and it adds `https://accounts.spotify.com`, `https://api.spotify.com` and `https://i.scdn.co` to the content security policy. Without it both stay as they were.
 
 Every Spark athlete in that environment sees **Settings → Music**. Only the owner and the allowlisted accounts can use it. Spotify lets anyone else sign in, then refuses their requests, and Spark says the account has no access and disconnects.
 
@@ -48,8 +48,8 @@ No one has done this yet. Only the simulated player and invented answers were te
 **Set up once:**
 
 1. Create an app in the [developer dashboard](https://developer.spotify.com/dashboard), for the Web API only, with the redirect URIs of the environments you use, exactly: `https://spark.readysetcloud.io/settings` for production and `https://d2hnk7qnxry13.cloudfront.net/settings` for staging. One app can hold both. The account needs Premium and multi-factor authentication. Add each tester under **User Management**, at most five besides the owner.
-2. Set `SPOTIFY_CLIENT_ID_PRODUCTION` in the GitHub environment `Production`, `SPOTIFY_CLIENT_ID` in `Staging`, or both. They can hold the same ID. It is public. Never store the client secret anywhere.
-3. Add Spotify's official icon, unchanged, as `app/src/music/brand/spotify-icon.svg`. Attribution requires it.
+2. Set the variable `SPOTIFY_CLIENT_ID` in the GitHub environment `Production`, `Staging` or both. Never set it for the whole repository: that reaches production too. It is public. Never store the client secret anywhere.
+3. Done: the official icon is `app/src/music/brand/spotify-icon.svg`. Attribution requires it.
 4. Write the privacy policy and end user agreement before anyone else connects. Spotify requires both.
 
 **Then**, after the next deploy of that environment (a merge to `main` for production, a pull request for staging):

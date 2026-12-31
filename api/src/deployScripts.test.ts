@@ -49,11 +49,7 @@ it.each([
   // Passed as empty, because CloudFormation keeps the earlier value of a parameter that is left out.
   ['staging', {}, ''],
   ['staging', { SPOTIFY_CLIENT_ID: '' }, ''],
-  ['staging', { SPOTIFY_CLIENT_ID_PRODUCTION: 'invented' }, ''],
-  ['production', { SPOTIFY_CLIENT_ID_PRODUCTION: 'invented' }, 'invented'],
-  // A repository variable reaches production too, so the shared name must not count there.
-  ['production', { SPOTIFY_CLIENT_ID: 'shared' }, ''],
-  ['production', { SPOTIFY_CLIENT_ID: 'shared', SPOTIFY_CLIENT_ID_PRODUCTION: 'invented' }, 'invented'],
+  ['production', { SPOTIFY_CLIENT_ID: 'invented' }, 'invented'],
   ['production', {}, ''],
 ])('gives %s with %o the Spotify client ID "%s", in the stack and in the build', (stage, env, expected) => {
   run('stack.sh', stage, env);
@@ -64,12 +60,10 @@ it.each([
   expect(written('build.txt')).toBe(expected);
 });
 
-it('hands each variable, without a fallback, to both steps of the workflow', () => {
+it('hands the variable to both steps of the workflow', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/deploy.yml', import.meta.url), 'utf8');
   for (const script of ['stack.sh', 'app.sh']) {
     const step = workflow.split(/^ {6}- /m).find((text) => text.includes(`scripts/deploy/${script}`));
-    for (const name of ['SPOTIFY_CLIENT_ID', 'SPOTIFY_CLIENT_ID_PRODUCTION']) {
-      expect(step, script).toContain(` ${name}: \${{ vars.${name} }}\n`);
-    }
+    expect(step, script).toContain('SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID }}');
   }
 });

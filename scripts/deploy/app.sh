@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the app against a deployed stack and publishes it.
-# Optional: SPOTIFY_CLIENT_ID or SPOTIFY_CLIENT_ID_PRODUCTION, the same as for stack.sh.
+# Optional: SPOTIFY_CLIENT_ID, the same as for stack.sh.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 load_outputs
 bucket="s3://$(output AppBucketName)"
