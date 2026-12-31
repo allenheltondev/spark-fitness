@@ -81,12 +81,14 @@ export const describeWorkout = ({ workout, date, status, phaseId, occurrenceId, 
   );
 
 /** What limits a plan. `missing` and the flags name the absent parts. */
-const describeProfile = ({ timeZone, preferredUnit, equipment, availability }: AthleteProfile) =>
+const describeProfile = ({ timeZone, preferredUnit, equipment, availability, birthYear, height }: AthleteProfile) =>
   lines(
     `Time zone ${timeZone}, loads in ${preferredUnit}.`,
     equipment && `Equipment: ${equipment.map((item) => item.equipment + describeLoading(item.loading)).join('; ') || 'none'}.`,
     availability &&
       `Available: ${availability.days.map(({ day, from, to }) => (from ? `${day} ${from}-${to}` : day)).join(', ') || 'no days given'}${availability.sessionMinutes ? `, about ${availability.sessionMinutes} minutes` : ''}.`,
+    birthYear !== undefined && `Born in ${birthYear}.`,
+    height && `Height ${height.value} ${height.unit}.`,
   );
 
 function describeLoading(loading: NonNullable<AthleteProfile['equipment']>[number]['loading']): string {
@@ -158,7 +160,7 @@ export const readTools: readonly Tool[] = [
     name: 'get_athlete_context',
     title: 'Athlete context',
     description:
-      'The athlete’s profile: time zone, units, equipment with its load increments, availability, and with the sensitive permission goals, restrictions, preferences and latest body weight. `missing` names fields nobody filled in and `withheld` those you may not see. Also lists every exercise ID a plan may use. Read this before update_profile, which replaces the whole profile.',
+      'The athlete’s profile: time zone, units, equipment with its load increments, availability, and with the sensitive permission goals, restrictions, preferences, birth year, height, the sex used for the strength score (not gender) and latest body weight. Those three facts are optional: do not press for them, and `undisclosed` means do not ask. `missing` names fields nobody filled in and `withheld` those you may not see. Also lists every exercise ID a plan may use. Read this before update_profile, which replaces the whole profile.',
     permission,
     annotations: READ,
     schema: z.object({}),
@@ -335,7 +337,7 @@ export const readTools: readonly Tool[] = [
     name: 'get_progress_summary',
     title: 'Progress summary',
     description:
-      'All trained exercises with their latest and best performance and estimates, plus exceptions and adherence to the schedule. `from` and `to` limit every figure, best ones included. A past day with no log is unknown, not missed.',
+      'All trained exercises with their latest and best performance and estimates, plus exceptions, adherence to the schedule and the strength score (DOTS: the estimated total of the last 12 weeks relative to body weight; estimated, never a meet result, and private without the sensitive permission). `from` and `to` limit every figure, best ones included. A past day with no log is unknown, not missed.',
     permission,
     annotations: READ,
     schema: z.object(window),
@@ -344,13 +346,14 @@ export const readTools: readonly Tool[] = [
       const asOf = now(context).toISOString();
       const [input, scope] = await Promise.all([analyticsInput(context, asOf, query), loadProgressQuery(context.store)]);
       const result = progressSummary(input, scope);
-      const { exercises, exceptions, adherence } = result;
+      const { exercises, exceptions, adherence, strengthScore } = result;
       return {
         data: present(result, context),
         text: lines(
           `As of ${asOf}.`,
           `Adherence: ${adherence.status === 'available' ? adherence.display.text : adherence.missing.message}`,
           `Exceptions: ${exceptions.status === 'available' ? exceptions.display.text : exceptions.missing.message}`,
+          `Strength score: ${strengthScore.score.status === 'available' ? `${strengthScore.score.display.text}, estimated` : strengthScore.score.missing.message}`,
           ...exercises.map(
             ({ exercise, lastPerformed, latest, latestEstimate }) =>
               `- ${exercise.name}, last on ${lastPerformed}: ${latest.display?.text ?? 'no working set'}${latestEstimate.display ? `, estimated max ${latestEstimate.display.text}` : ''}`,

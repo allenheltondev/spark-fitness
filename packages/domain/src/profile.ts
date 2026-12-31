@@ -117,6 +117,23 @@ export const AvailabilitySchema = z.strictObject({
 });
 export type Availability = z.infer<typeof AvailabilitySchema>;
 
+export const HeightSchema = z
+  .strictObject({ value: z.number().gt(0), unit: LengthUnitSchema })
+  .superRefine(({ value, unit }, ctx) => {
+    const [min, max] = unit === 'cm' ? [50, 275] : [20, 108];
+    if (value < min || value > max) {
+      ctx.addIssue(customIssue('height_range', `This is not a height in ${unit}`, `Enter ${min} to ${max} ${unit}`, ['value']));
+    }
+  });
+export type Height = z.infer<typeof HeightSchema>;
+
+/**
+ * Which published strength-score formula to use. An input to that formula, not a statement of gender.
+ * `undisclosed` is an answer: nobody should ask again.
+ */
+export const StrengthSexSchema = z.enum(['female', 'male', 'undisclosed']);
+export type StrengthSex = z.infer<typeof StrengthSexSchema>;
+
 /**
  * What a session needs to know about the athlete. Carries no athlete ID: identity comes only from
  * verified credentials. Body measurements are separate dated records, in `metrics`.
@@ -137,12 +154,24 @@ export const AthleteProfileSchema = z.strictObject({
   goals: NoteSchema.optional(),
   restrictions: NoteSchema.optional(),
   preferences: NoteSchema.optional(),
+  /** Context for a coach. No calculation uses it. A year, because a birthday is more than anyone needs. */
+  birthYear: z.int().min(1900, 'Enter a four-digit year').max(2100, 'Enter a four-digit year').optional(),
+  /** As entered. Context for a coach. No calculation uses it. */
+  height: HeightSchema.optional(),
+  strengthSex: StrengthSexSchema.optional(),
   updatedAt: InstantSchema.optional(),
 });
 export type AthleteProfile = z.infer<typeof AthleteProfileSchema>;
 
-/** Free text the athlete wrote about themselves. Reading or writing it needs the sensitive permission. */
-export const SENSITIVE_PROFILE_FIELDS = ['goals', 'restrictions', 'preferences'] as const;
+/** Free text the athlete wrote about themselves. */
+export const PROFILE_NOTE_FIELDS = ['goals', 'restrictions', 'preferences'] as const;
+export type ProfileNoteField = (typeof PROFILE_NOTE_FIELDS)[number];
+
+/** Facts about the athlete that are theirs to leave out. Nothing should press for them. */
+export const PERSONAL_PROFILE_FIELDS = ['birthYear', 'height', 'strengthSex'] as const;
+
+/** Reading or writing these needs the sensitive permission. */
+export const SENSITIVE_PROFILE_FIELDS = [...PROFILE_NOTE_FIELDS, ...PERSONAL_PROFILE_FIELDS] as const;
 export type SensitiveProfileField = (typeof SENSITIVE_PROFILE_FIELDS)[number];
 
 export const lengthUnitOf = (profile: Pick<AthleteProfile, 'preferredUnit' | 'preferredLengthUnit'>): LengthUnit =>

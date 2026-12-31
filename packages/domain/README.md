@@ -43,7 +43,7 @@ The catalog is fixed in code. To add a movement, add an entry; never change what
 ## Profile and body metrics
 
 - **Loadings** are written in the unit on the implement: `steps` (dumbbells, stacks), `plates` (bar plus pairs) or `fixed` (kettlebells). `roundDownToIncrement` never rounds up and says why when nothing fits.
-- **Sensitive** profile fields are `SENSITIVE_PROFILE_FIELDS` (goals, restrictions, preferences). Every body metric is sensitive.
+- **Sensitive** profile fields are `SENSITIVE_PROFILE_FIELDS` (goals, restrictions, preferences, birth year, height and `strengthSex`). The last three are optional facts, `PERSONAL_PROFILE_FIELDS`: nothing warns when they are missing. `strengthSex` picks a published formula and is not gender; `undisclosed` is an answer. Every body metric is sensitive.
 - **As entered.** A metric keeps the value and unit typed. `metricInUnit` converts for display only, so switching units back shows the original.
 - **Corrections** add revisions under one `id`; `voided` removes the entry. `resolveEffectiveMetrics` takes an `asOf` instant, `latestBodyWeight` also a local date.
 - There are no photo or wearable fields, and unknown fields are errors.

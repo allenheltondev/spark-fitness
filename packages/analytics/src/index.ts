@@ -35,6 +35,7 @@ export {
   projectedTotal,
 } from './strength';
 export type { PhaseScope, StrengthTotal, TotalComponent } from './strength';
+export * from './dots';
 export { computeRecords, listRecords, recordsSetInSession } from './records';
 export type { AthleteRecord, RecordCategory, RecordPage } from './records';
 export * from './pace';

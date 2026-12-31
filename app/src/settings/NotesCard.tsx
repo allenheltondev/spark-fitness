@@ -1,4 +1,4 @@
-import { SENSITIVE_PROFILE_FIELDS, type SensitiveProfileField } from '@spark/domain';
+import { PROFILE_NOTE_FIELDS, type ProfileNoteField } from '@spark/domain';
 import { Button, Card } from '@spark/ui';
 import { useState, type FormEvent } from 'react';
 import { errorsOf, Field, SaveStatus } from './fields';
@@ -7,7 +7,7 @@ import type { ProfileCardProps } from './UnitsCard';
 import { inputOf } from './useProfile';
 import { useSave } from './useSave';
 
-const LABELS: Record<SensitiveProfileField, string> = {
+const LABELS: Record<ProfileNoteField, string> = {
   goals: 'Goals',
   restrictions: 'Restrictions and limits',
   preferences: 'Preferences',
@@ -26,8 +26,8 @@ export function NotesCard({ profile, save, reload }: ProfileCardProps) {
     event.preventDefault();
     // An emptied box clears the field.
     const changes = Object.fromEntries(
-      SENSITIVE_PROFILE_FIELDS.map((field) => [field, notes[field].trim() || undefined]),
-    ) as Partial<Record<SensitiveProfileField, string>>;
+      PROFILE_NOTE_FIELDS.map((field) => [field, notes[field].trim() || undefined]),
+    ) as Partial<Record<ProfileNoteField, string>>;
     const issues = profileIssues({ ...inputOf(profile), ...changes });
     if (issues.length > 0) return invalid(issues);
     void run(changes, (operationId) => save(operationId, changes));
@@ -37,7 +37,7 @@ export function NotesCard({ profile, save, reload }: ProfileCardProps) {
     <Card title="Goals and limits">
       <form className="settings__form" onSubmit={submit} onChange={reset} noValidate>
         <p className="settings__hint">Private. A coach sees these only if you grant access to sensitive data.</p>
-        {SENSITIVE_PROFILE_FIELDS.map((field) => (
+        {PROFILE_NOTE_FIELDS.map((field) => (
           <Field key={field} label={LABELS[field]} error={errors.get(field)}>
             {(props) => (
               <textarea
@@ -53,7 +53,7 @@ export function NotesCard({ profile, save, reload }: ProfileCardProps) {
         <Button type="submit" block disabled={state.status === 'saving'}>
           Save goals and limits
         </Button>
-        <SaveStatus state={state} shown={SENSITIVE_PROFILE_FIELDS} onReload={reload} />
+        <SaveStatus state={state} shown={PROFILE_NOTE_FIELDS} onReload={reload} />
       </form>
     </Card>
   );
