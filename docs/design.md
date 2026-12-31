@@ -10,6 +10,10 @@ Today, Calendar, Progress and Settings are the four destinations. Hide bottom na
 
 Use midnight navy, ivory figures, orange actions and mint progress. Keep large numerals upright. Prefer 48 px tap areas. Support safe areas, text scaling, screen readers and reduced motion. Reuse RSC primitives selectively. Spark owns the shell. Mockups show direction only. Match props to actual exercises or use a neutral pose.
 
+## Settings
+
+A menu that fits one phone screen, then one screen for each section, so nobody scrolls past forms they did not come for. Rows show where things stand but never a private detail. Equipment folds to one line per item. Going back to the menu keeps an unsaved edit. Link to a section, such as `/settings/measurements`, not to the menu.
+
 ## Logging
 
 Solo sets emphasize load, reps and the last comparable actual performance. Supersets keep both moves visible. Circuits prioritize the current interval, rounds and next equipment. Never infer reps from elapsed time.

@@ -32,6 +32,8 @@ const LOADING_TYPES: readonly (readonly [LoadingType, string])[] = [
 export function EquipmentCard({ profile, save, reload }: ProfileCardProps) {
   const unit = profile?.preferredUnit ?? 'lb';
   const [items, setItems] = useState(() => (profile?.equipment ?? []).map((item) => toDraft(item, unit)));
+  /** The one just added opens by itself. */
+  const [added, setAdded] = useState<Equipment>();
   const { state, run, invalid, reset } = useSave();
   const errors = errorsOf(state);
   const shown: string[] = [];
@@ -63,6 +65,8 @@ export function EquipmentCard({ profile, save, reload }: ProfileCardProps) {
           <EquipmentFields
             key={item.equipment}
             item={item}
+            startOpen={item.equipment === added}
+            invalid={[...errors.keys()].some((path) => path.startsWith(`equipment[${index}]`))}
             change={(changes) => change(index, changes)}
             error={(field) => errorAt(`equipment[${index}].${field}`)}
             remove={() => {
@@ -79,7 +83,9 @@ export function EquipmentCard({ profile, save, reload }: ProfileCardProps) {
                 value=""
                 onChange={(event) => {
                   reset();
-                  setItems((all) => [...all, newEquipment(event.target.value as Equipment, unit)]);
+                  const equipment = event.target.value as Equipment;
+                  setAdded(equipment);
+                  setItems((all) => [...all, newEquipment(equipment, unit)]);
                 }}
               >
                 <option value="" disabled>
@@ -105,12 +111,16 @@ export function EquipmentCard({ profile, save, reload }: ProfileCardProps) {
 
 interface EquipmentFieldsProps {
   item: EquipmentDraft;
+  startOpen: boolean;
+  /** Something in it needs fixing, so it opens. */
+  invalid: boolean;
   change: (changes: Partial<EquipmentDraft>) => void;
   error: (field: string) => string | undefined;
   remove: () => void;
 }
 
-function EquipmentFields({ item, change, error, remove }: EquipmentFieldsProps) {
+function EquipmentFields({ item, startOpen, invalid, change, error, remove }: EquipmentFieldsProps) {
+  const [open, setOpen] = useState(startOpen);
   const name = EQUIPMENT_NAMES[item.equipment];
   const number = (field: 'min' | 'max' | 'step' | 'bar', label: string) => (
     <TextInput
@@ -125,8 +135,18 @@ function EquipmentFields({ item, change, error, remove }: EquipmentFieldsProps) 
     change({ plates: item.plates.map((row, i) => (i === index ? { ...row, [field]: value } : row)) });
 
   return (
-    <fieldset className="settings__item">
-      <legend>{name}</legend>
+    <details
+      className="settings__item"
+      aria-label={name}
+      open={open || invalid}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>
+        <span className="settings__row-text">
+          <strong>{name}</strong>
+          <LoadPreview item={item} />
+        </span>
+      </summary>
       {item.equipment !== 'rack' && item.equipment !== 'bench' && (
         <Field label="How it loads">
           {(props) => (
@@ -252,11 +272,10 @@ function EquipmentFields({ item, change, error, remove }: EquipmentFieldsProps) 
         onChange={(event) => change({ note: event.target.value })}
         error={error('note')}
       />
-      <LoadPreview item={item} />
       <Button variant="quiet" block onClick={remove}>
         Remove {name.toLowerCase()}
       </Button>
-    </fieldset>
+    </details>
   );
 }
 
@@ -267,8 +286,8 @@ function LoadPreview({ item }: { item: EquipmentDraft }) {
   if (loads.length === 0) return null;
   const range = loads.length === 1 ? `${loads[0]}` : `${loads[0]} to ${loads.at(-1)}`;
   return (
-    <p className="settings__hint">
+    <span className="settings__hint">
       Makes {range} {item.unit} ({loads.length} {loads.length === 1 ? 'load' : 'loads'})
-    </p>
+    </span>
   );
 }

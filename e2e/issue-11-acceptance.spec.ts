@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import type { Phase, PhaseDraft, PhaseEvaluation, PublishedPhase, SessionView, WorkoutExceptions } from '@spark/domain';
 import { API_URL, connectCoach, draftFor, MCP_URL, mcpStatus, otherThan, withBench, World, type Athlete, type Coach, type Phone } from './issue-11-world';
+import { openSection } from './settings-nav';
 
 // One story in order, told by two athletes and their coaches at once.
 test.describe.configure({ mode: 'serial' });
@@ -62,17 +63,20 @@ test('a new athlete sets up, makes a key, and the coach publishes two weeks afte
     const { page, athlete } = phone;
     await page.goto(`${new URL(MCP_URL).origin}/settings`);
     await button(page, `Continue as ${athlete.name}`).tap();
+    await openSection(page, 'Units and time zone');
     const units = region(page, 'Units and time zone');
     await units.getByLabel('Time zone', { exact: true }).fill(athlete.timeZone);
     await units.getByRole('radio', { name: athlete.unit === 'lb' ? 'Pounds (lb)' : 'Kilograms (kg)', exact: true }).check();
     await button(page, 'Save units').tap();
     await expect(units.getByRole('status')).toHaveText('Saved');
 
+    await openSection(page, 'Body weight and measurements');
     const measurements = region(page, 'Body weight and measurements');
     await measurements.getByLabel('Body weight', { exact: true }).fill(String(athlete.bodyWeight));
     await button(page, 'Add entry').tap();
     await expect(measurements.getByRole('listitem')).toContainText(`${athlete.bodyWeight} ${athlete.unit}`);
 
+    await openSection(page, 'MCP keys');
     await expect(region(page, 'MCP keys').getByText(MCP_URL, { exact: true })).toBeVisible();
     coaches.set(athlete, await connectCoach(await createKey(page, 'Synthetic coach', ['Change plans', 'See private details'])));
   });
@@ -557,6 +561,7 @@ test('a key does no more than it was made for, and nothing once revoked or expir
   const phone = world.phones[0]!;
   const { page, athlete } = phone;
   await page.goto(`${new URL(MCP_URL).origin}/settings`);
+  await openSection(page, 'MCP keys');
   const readOnly = await connectCoach(await createKey(page, 'Synthetic reader', [], '30 days'));
   const spare = await createKey(page, 'Synthetic spare', ['Change plans'], '30 days');
   const full = coachOf(athlete);

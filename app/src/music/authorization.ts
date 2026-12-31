@@ -6,7 +6,9 @@ interface Pending {
 }
 
 const KEY = 'spark:spotify-pending';
+/** Registered with Spotify, so it cannot follow the app's own routes. */
 export const RETURN_PATH = '/settings';
+export const MUSIC_PATH = '/settings/music';
 
 let returned: { state: string | null; code: string | null } | undefined;
 
@@ -16,7 +18,7 @@ export function captureReturn(): void {
   const params = new URLSearchParams(search);
   if (pathname !== RETURN_PATH || !params.has('state') || !(params.has('code') || params.has('error'))) return;
   returned = { state: params.get('state'), code: params.get('code') };
-  window.history.replaceState(null, '', RETURN_PATH);
+  window.history.replaceState(null, '', MUSIC_PATH);
 }
 
 export function savePending(pending: Pending): void {

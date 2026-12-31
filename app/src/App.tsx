@@ -139,7 +139,7 @@ function SignedInShell({ children }: { children?: ReactNode }) {
             <Route path="/calendar/workout/:phaseId/:occurrenceId" element={<WorkoutScreen />} />
             <Route path="/train/:sessionId" element={<TrainScreen />} />
             <Route path="/progress" element={<ProgressScreen />} />
-            <Route path="/settings" element={<SettingsScreen />} />
+            <Route path="/settings/:section?" element={<SettingsScreen />} />
             {Playground && <Route path="/playground" element={<Playground />} />}
             {children}
             <Route path="*" element={<Navigate to="/" replace />} />

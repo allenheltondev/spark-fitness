@@ -190,6 +190,13 @@ export function heightDraft(height: Height | undefined, unit: LengthUnit): Heigh
   return { cm: '', feet: String(feet), inches: String(roundForDisplay(value - feet * 12)) };
 }
 
+/** The same height for the other boxes. Undefined when what was typed is not a height yet. */
+export function convertHeightDraft(draft: HeightDraft, from: LengthUnit, to: LengthUnit): HeightDraft | undefined {
+  const height = heightOf(draft, from);
+  if (heightIssues(draft, from).length > 0 || (height && !Number.isFinite(height.value))) return undefined;
+  return heightDraft(height, to);
+}
+
 /** What `profileIssues` cannot see once feet and inches are added up. Inches alone may be the whole height. */
 export function heightIssues({ feet, inches }: HeightDraft, unit: LengthUnit): ValidationIssue[] {
   const ft = toNumber(feet);

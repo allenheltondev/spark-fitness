@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { expect, test, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
+import { openMenu, openSection } from './settings-nav';
 
 // The shared Playwright server runs the app without an API, so this spec starts its own pair. The API is
 // the stack that also serves /mcp.
@@ -55,6 +56,7 @@ async function shot(page: Page, name: string) {
 async function signIn(page: Page, name: 'Aurora' | 'Borealis') {
   await page.goto(`${APP_URL}/settings`);
   await page.getByRole('button', { name: `Continue as ${name}`, exact: true }).tap();
+  await openSection(page, 'MCP keys');
   await expect(card(page).getByText('No keys yet.')).toBeVisible();
 }
 
@@ -128,8 +130,10 @@ test('a key made in Settings connects an assistant until it is revoked', async (
 test('a key never reaches the other athlete', async ({ page }) => {
   await signIn(page, 'Aurora');
   const aurora = await create(page, 'Aurora’s key', ['See private details']);
+  await openMenu(page);
   await page.getByRole('button', { name: 'Sign out', exact: true }).tap();
   await page.getByRole('button', { name: 'Continue as Borealis', exact: true }).tap();
+  await openSection(page, 'MCP keys');
   await expect(card(page).getByText('No keys yet.')).toBeVisible();
   const borealis = await create(page, 'Borealis’s key', ['See private details']);
   await expect(list(page).getByRole('listitem')).toHaveCount(1);

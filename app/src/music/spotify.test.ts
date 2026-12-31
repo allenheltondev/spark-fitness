@@ -76,7 +76,7 @@ describe('authorization', () => {
       show_dialog: 'true',
     });
     comeBack(`code=one-time&state=${query.get('state')}`);
-    expect(window.location.search).toBe('');
+    expect(window.location.pathname + window.location.search).toBe('/settings/music');
 
     answers = [{ body: granted(1) }];
     expect(await music.resume('sub-a')).toBe('connected');
@@ -105,7 +105,7 @@ describe('authorization', () => {
 
   it('ignores an answer nobody asked for, but still cleans the address', async () => {
     comeBack('code=planted&state=planted');
-    expect(window.location.search).toBe('');
+    expect(window.location.pathname + window.location.search).toBe('/settings/music');
     expect(await create().resume('sub-a')).toBe('none');
   });
 });

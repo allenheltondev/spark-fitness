@@ -124,7 +124,7 @@ describe('player', () => {
     expect(status()).toBe(text);
     expect(music.connected).toBe(false);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Music settings' })).toHaveAttribute('href', '/settings');
+    expect(screen.getByRole('link', { name: 'Music settings' })).toHaveAttribute('href', '/settings/music');
   });
 
   it('asks nothing before Retry-After, then recovers', async () => {

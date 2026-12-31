@@ -15,7 +15,7 @@ const show = (strengthSex: StrengthSex | null | undefined) =>
 describe('ScoreCard', () => {
   it('says what is missing and how to be rid of the card', () => {
     show(null);
-    expect(screen.getByRole('link', { name: 'Open Settings' })).toHaveAttribute('href', '/settings');
+    expect(screen.getByRole('link', { name: 'Open Settings' })).toHaveAttribute('href', '/settings/about');
     expect(screen.getByText(/to hide this card/)).toBeInTheDocument();
   });
 

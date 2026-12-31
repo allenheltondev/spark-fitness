@@ -1,7 +1,7 @@
 import { Button } from '@spark/ui';
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { RETURN_PATH } from './authorization';
+import { MUSIC_PATH } from './authorization';
 import type { MusicController, MusicNotice } from './controller';
 import './music.css';
 import { SPOTIFY_HOME, type Track } from './types';
@@ -44,7 +44,7 @@ export function MusicPlayer({ controller, compact = true }: { controller: MusicC
           <p role="status" className="music__notice">
             {NOTICES[state.notice]}
           </p>
-          <Link className="music__link" to={RETURN_PATH}>
+          <Link className="music__link" to={MUSIC_PATH}>
             Music settings
           </Link>
         </div>
