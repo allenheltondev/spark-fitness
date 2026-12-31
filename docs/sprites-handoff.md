@@ -1,6 +1,6 @@
 # Sprite art handoff
 
-All 21 clips use illustrated, indexed PNGs. The committed sheets are the source artwork.
+All 21 clips use illustrated, indexed PNGs. Use the original vector art in `packages/animations/src/art/SparkPose.tsx` or redraw from scratch. Render each frame on transparency at 968 × 1056 px or larger, then smoothly downsample to 242 × 264 px. Keep fills fully opaque and backgrounds fully transparent. Reserve partial alpha for antialiased edges and shadows. If indexing, reduce colours once at the end with at least 96 colours and no dithering.
 
 ## Character
 
@@ -21,20 +21,18 @@ It must read on midnight navy (about `#11153a`). Flat fills and rounded strokes.
 
 ## Canvas and atlas
 
-Check the clip in `packages/animations/src/clips.ts` before exporting. Both sizes use transparent cells with an 11:12 aspect ratio and a bottom-centre anchor (`{ x: 0.5, y: 1 }`).
+Check the clip in `packages/animations/src/clips.ts` before exporting. All sheets use transparent cells with an 11:12 aspect ratio and a bottom-centre anchor (`{ x: 0.5, y: 1 }`).
 
 | Sheet size | Cell size | Horizontal centre | Feet | Lowest shadow pixel |
 |---|---|---|---|---|
-| Compact (`illustrated()`, such as `idle`) | 165 × 180 px | x = 82.5 | y ≈ 172 | y ≈ 178 (177–179) |
 | Full size (`sprite()`, such as `lift-dumbbell`) | 242 × 264 px | x = 121 | y ≈ 252 | y ≈ 261 (259–263) |
 
-Include the ground shadow even in airborne frames. The alignment test scales the target floor and tolerance by `frameHeight / 264`. For a full-size cell, use a shadow centred at y = 253 with half-height 7, a body about 200 px wide and a star tip near y = 53. Scale these guides by the same factor for compact cells.
+Include the ground shadow even in airborne frames. The alignment test scales the target floor and tolerance by `frameHeight / 264`. For a full-size cell, use a shadow centred at y = 253 with half-height 7, a body about 200 px wide and a star tip near y = 53.
 
-Pack four columns in reading order with no gaps or margins. Leave unused cells transparent. The loader requires the exact grid dimensions. For example, the 16 frames of `idle.png` form a 660 × 720 px sheet. A mismatched size triggers fallback.
+Pack four columns in reading order with no gaps or margins. Leave unused cells transparent. The loader requires the exact grid dimensions. For example, the 16 frames of `idle.png` form a 968 × 1056 px sheet. A mismatched size triggers fallback.
 
 - Nothing may touch a frame edge.
 - Format: PNG, 8-bit, non-interlaced, RGBA or indexed with `tRNS`. Name `<clip-id>.png`.
-- Do not dither, and keep solid areas fully opaque: 64 dithered colours left the compact sheets speckled, with pinholes in the outline. They have been filtered clean, but a fresh export from the original art would be sharper.
 - Budget: all atlases together under 1.5 MB (indexed colour helps; `scripts/sprites/png.mjs` exports an encoder).
 
 The static SVG pose (`SparkPose`) shares the 11:12 aspect ratio (view box `-10 -40 220 240`). It is shown under reduced motion and when an atlas is missing, so redraw it too if the silhouette changes.
