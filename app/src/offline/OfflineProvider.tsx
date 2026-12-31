@@ -16,6 +16,7 @@ const DRAIN_MS = 8_000;
 
 interface Leaving {
   unsent: readonly Entry[];
+  unread: boolean;
   decide: (leave: boolean) => void;
 }
 
@@ -65,8 +66,9 @@ export function OfflineProvider({ subject, children }: { subject: string; childr
       if (!offline) return true;
       const { engine } = offline;
       const unsent = await engine.drain(DRAIN_MS);
-      if (unsent.length > 0) {
-        const leave = await new Promise<boolean>((decide) => setLeaving({ unsent, decide }));
+      const { unread } = engine.getStatus();
+      if (unsent.length > 0 || unread) {
+        const leave = await new Promise<boolean>((decide) => setLeaving({ unsent, unread, decide }));
         setLeaving(undefined);
         if (!leave) return false;
       }
@@ -84,7 +86,7 @@ export function OfflineProvider({ subject, children }: { subject: string; childr
       <DataProvider {...(offline && { source: offline.source })}>
         {offline && <Rereads engine={offline.engine} />}
         {children}
-        {leaving && <SignOutDialog unsent={leaving.unsent} onDecide={leaving.decide} />}
+        {leaving && <SignOutDialog unsent={leaving.unsent} unread={leaving.unread} onDecide={leaving.decide} />}
       </DataProvider>
     </OfflineContext>
   );

@@ -13,7 +13,7 @@ export const useOffline = () => useContext(OfflineContext);
 /** Null when the build has no API. */
 export const useEngine = () => useOffline()?.engine ?? null;
 
-const IDLE: SyncStatus = { phase: 'idle', unsent: 0, problems: [], moved: [], stored: true };
+const IDLE: SyncStatus = { phase: 'idle', unsent: 0, problems: [], moved: [], stored: true, unread: false };
 
 export function useSyncStatus(): SyncStatus {
   const engine = useEngine();

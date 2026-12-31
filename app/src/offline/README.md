@@ -48,7 +48,7 @@ A set logged elsewhere before the athlete gets to it is no conflict. Rereads of 
 
 Signing out first tries to send what is left, for up to 8 seconds. If something remains, a dialog lists it, and the athlete stays signed in or deletes it. Then the database goes.
 
-A session can also end without that dialog, for example when it is revoked. Deleting unsent sets then would lose training without asking. So a database with unsent changes stays for up to 30 days, closed to anyone else because the store only opens the signed-in athlete's. The owner's next sign-in sends it, with a notice. A database with nothing unsent is deleted at once. The data is not encrypted, so someone with access to the unlocked device's browser storage could read it.
+A session can also end without that dialog, for example when it is revoked. Deleting unsent sets then would lose training without asking. So a database with unsent changes stays for up to 30 days, closed to anyone else because the store only opens the signed-in athlete's. The owner's next sign-in sends it, with a notice. A database with nothing unsent is deleted at once. That is decided by what the database itself last said, not by what this visit sent. If it could not be read, or could not be read since, it counts as holding unsent changes and stays just as long. The notice then says that earlier changes may be waiting, and signing out asks first. The data is not encrypted, so someone with access to the unlocked device's browser storage could read it.
 
 ## App shell
 

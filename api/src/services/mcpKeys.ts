@@ -14,7 +14,7 @@ import { generateMcpKey } from '../auth/mcpKeys';
 import { invalid } from '../errors';
 import { keys, ranges } from '../store/keys';
 import type { TenantStore } from '../store/tenantStore';
-import { operate, requireRevision, type ServiceContext } from './operations';
+import { operate, requireRevision, untilSettled, type ServiceContext } from './operations';
 
 const DAY_MS = 86_400_000;
 const epochSeconds = (instant: string) => Math.ceil(Date.parse(instant) / 1000);
@@ -60,15 +60,17 @@ export async function createMcpKey(store: TenantStore, input: CreateMcpKey, { no
   return { key: minted?.id === info.id ? minted.key : null, info };
 }
 
-/** Repeating it changes nothing. An unknown ID, or another athlete's key, looks like one already revoked. */
-export async function revokeMcpKey(store: TenantStore, id: Id, { now }: ServiceContext): Promise<void> {
-  const record = await store.getItem(keys.mcpKey(id), McpKeySchema);
-  if (!record) return;
-  // IDs never repeat, so one operation ID per key is enough and the caller needs none.
-  await store.withIdempotency(`mcpKey.revoke.${id}`, { action: 'mcpKey.revoke', id }, (tx) => {
-    tx.delete(keys.mcpKey(id), record.revision);
-    // DynamoDB may have removed an expired key's lookup already.
-    if (isLiveMcpKey(record.data, now)) tx.deleteKeyLookup(id);
-    return null;
+/**
+ * Deletes whatever is left of a key, and depends on nothing that a key can write. Repeating it changes
+ * nothing. An unknown ID, or another athlete's key, looks like one already revoked.
+ */
+export function revokeMcpKey(store: TenantStore, id: Id): Promise<void> {
+  return untilSettled(async () => {
+    // Any content will do: a record that cannot be read must not keep its key alive.
+    const [record, lookup] = await Promise.all([store.getItem(keys.mcpKey(id), z.unknown()), store.hasKeyLookup(id)]);
+    await store.transact((tx) => {
+      if (record) tx.delete(keys.mcpKey(id), record.revision);
+      if (lookup) tx.deleteKeyLookup(id);
+    });
   });
 }

@@ -9,7 +9,10 @@ beforeEach(() => {
   localStorage.clear();
   vi.stubGlobal('indexedDB', new IDBFactory());
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const unreachable = () => Promise.reject(new ApiError({ kind: 'network' }, 'no'));
 const databases = async () => (await indexedDB.databases()).map(({ name }) => name);
@@ -45,6 +48,27 @@ describe('signing out with unsent changes', () => {
     await vi.waitFor(async () => expect(await databases()).toEqual([]));
     await act(() => Promise.resolve());
     expect(localStorage.getItem('spark.accounts')).toBe('{}');
+  });
+});
+
+describe('when this phone’s copy cannot be read', () => {
+  it('says that earlier work may be waiting, and asks before signing out deletes it', async () => {
+    const dialog = await unsentSet();
+    fireEvent.click(dialog.getByRole('button', { name: 'Stay signed in' }));
+    cleanup();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(() => {
+      throw new DOMException('broken', 'UnknownError');
+    });
+    renderApp(fakeApi({ getProfile: vi.fn(unreachable) }));
+    expect(await screen.findByText(/could not read what this phone saved earlier/)).toBeInTheDocument();
+    expect(screen.queryByText(/saved on this phone/i)).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('link', { name: 'Settings' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    const asked = within(await screen.findByRole('dialog', { name: 'Earlier changes may be waiting' }));
+    expect(await databases()).toHaveLength(1);
+    fireEvent.click(asked.getByRole('button', { name: 'Stay signed in' }));
+    expect(await databases()).toHaveLength(1);
   });
 });
 

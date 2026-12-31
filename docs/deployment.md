@@ -186,6 +186,10 @@ Pass `DOMAIN_NAME` and `APP_CLIENT_ID` too if the environment sets them. Leaving
 
 **Bad release.** Run the Deploy workflow with `environment: Production` and `ref` set to the last good commit on `main`. This rebuilds and redeploys everything, and takes as long as a normal deploy. The next merge deploys `main` again, so revert the bad commit too. Records already written stay, so older code must be able to read them. Never change what an existing sort key or schema version means.
 
+**What older code can read.** A stored record may gain a field without breaking a rollback: the store leaves out fields it does not know (`api/src/store/stored.ts`). If the older code then rewrites that record, the field is lost. A new value of an existing field, such as another status, still breaks older code, and so does leaving out a field that it requires. Release the code that reads such a change before the code that writes it.
+
+**Do not roll the API back past the release that added this tolerance.** Earlier code refuses a whole record with an unknown field. The first such field is `trained`, on the `DAY#` record of a workout that began offline from an older version of the plan. Code without it fails to read that day, and with it the phase and calendar around it. Once such a workout is stored, fix forward. The same goes for the faster alias change below.
+
 **API code only, faster.** Each deploy publishes a version behind the `live` alias:
 
 ~~~sh

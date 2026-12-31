@@ -25,7 +25,7 @@ const clock = (instant: string) => {
 export function SyncNotice({ sessionId }: { sessionId?: Id }) {
   const { signInAgain } = useAuth();
   const offline = useOffline();
-  const { phase, unsent, problems, moved, staleSince, stored } = useSyncStatus();
+  const { phase, unsent, problems, moved, staleSince, stored, unread } = useSyncStatus();
   const online = useOnline();
   const cache = useContext(DataContext)?.cache;
   if (!offline) return null;
@@ -43,6 +43,9 @@ export function SyncNotice({ sessionId }: { sessionId?: Id }) {
       {!stored && (
         <div className="notice notice--warn" role="status">
           <p>This phone is not saving changes. Keep Spark open until they are sent.</p>
+          {unread && (
+            <p>Spark could not read what this phone saved earlier, so changes from before may still be waiting here. Once these are sent, close Spark and open it again.</p>
+          )}
         </div>
       )}
       {phase === 'sign-in' ? (
@@ -55,14 +58,14 @@ export function SyncNotice({ sessionId }: { sessionId?: Id }) {
         </div>
       ) : !online ? (
         <div className="sync sync--quiet" role="status">
-          <p>Offline — saved on this phone</p>
+          <p>{stored ? 'Offline — saved on this phone' : 'Offline'}</p>
           {count}
           {stale}
         </div>
       ) : phase === 'waiting' || staleSince ? (
         <div className="notice notice--warn notice--row sync" role="status">
           <div>
-            <p>{phase === 'waiting' ? 'Saved on this phone. Waiting for a connection.' : 'Could not reach Spark.'}</p>
+            <p>{phase === 'waiting' ? `${stored ? 'Saved on this phone. ' : ''}Waiting for a connection.` : 'Could not reach Spark.'}</p>
             {count}
             {stale}
           </div>

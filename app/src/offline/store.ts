@@ -1,6 +1,6 @@
 import { SessionViewSchema, type Id } from '@spark/domain';
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { CachedRead, Entry, SessionRecord } from './types';
+import { isWork, type CachedRead, type Entry, type SessionRecord } from './types';
 
 export interface Commit {
   sessions?: readonly SessionRecord[];
@@ -16,6 +16,8 @@ export interface Commit {
 /** One athlete's private data on this device. No method takes an athlete, so none can reach another one's. */
 export interface OfflineStore {
   load(): Promise<{ sessions: SessionRecord[]; queue: Entry[] }>;
+  /** Whether the queue on disk holds anything the athlete did, whichever tab put it there. */
+  hasWork(): Promise<boolean>;
   read(key: string): Promise<CachedRead | undefined>;
   /** All or nothing. */
   commit(changes: Commit): Promise<void>;
@@ -68,6 +70,7 @@ export function createIdbStore(subject: string): OfflineStore {
       const [sessions, queue] = await Promise.all([db.getAll('sessions'), db.getAll('queue')]);
       return { sessions: sessions.filter(({ view }) => SessionViewSchema.safeParse(view).success), queue: queue.sort(byOrder) };
     },
+    hasWork: async () => (await (await open()).getAll('queue')).some(isWork),
     read: async (key) => (await open()).get('reads', key),
     async commit({ sessions = [], removeSessions = [], add = [], update = [], remove = [], read }) {
       const tx = (await open()).transaction(['reads', 'sessions', 'queue'], 'readwrite');
@@ -105,6 +108,7 @@ export function createMemoryStore(): OfflineStore {
   return {
     // The engine holds sessions and the queue in memory anyway.
     load: () => Promise.resolve({ sessions: [], queue: [] }),
+    hasWork: () => Promise.resolve(false),
     read: (key) => Promise.resolve(reads.get(key)),
     commit({ read }) {
       if (read) reads.set(read.key, read);

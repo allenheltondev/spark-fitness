@@ -8,7 +8,10 @@ const KEY = 'spark.accounts';
 
 interface Account {
   usedAt: number;
+  /** As of the last time the database could be read. */
   unsent: boolean;
+  /** The database could not be read since, so it may hold unsent changes whatever `unsent` says. */
+  unread?: boolean;
   /** Signed out with unsent changes, without being asked. */
   interrupted?: boolean;
 }
@@ -46,19 +49,24 @@ export function createAccounts({ storage = localStorage, now = Date.now, remove 
   };
 
   return {
-    /** Call before the first unsent change is stored, and after the last one is sent. */
-    use(subject: string, unsent: boolean) {
+    /**
+     * Call before the first unsent change is stored, and after the last one is sent. `undefined` means that
+     * the database could not be read. That is no evidence of anything, so what was known stays.
+     */
+    use(subject: string, unsent: boolean | undefined) {
       const accounts = read();
-      write({ ...accounts, [subject]: { usedAt: now(), unsent } });
+      const account = unsent === undefined ? { unsent: false, ...accounts[subject], unread: true } : { unsent };
+      write({ ...accounts, [subject]: { ...account, usedAt: now() } });
     },
     /** For the athlete who is back: whether they were signed out with unsent changes. True until the next `use`. */
     wasInterrupted: (subject: string) => read()[subject]?.interrupted === true,
     /** Runs whenever the signed-in athlete changes. Deletes what the others no longer need. */
     async sweep(current: string | null) {
       const others = Object.entries(read()).filter(([subject]) => subject !== current);
-      for (const [subject, { unsent, usedAt }] of others) {
-        if (unsent && now() - usedAt <= RETENTION_MS) {
-          write({ ...read(), [subject]: { unsent, usedAt, interrupted: true } });
+      for (const [subject, account] of others) {
+        const mayHoldWork = account.unsent || account.unread;
+        if (mayHoldWork && now() - account.usedAt <= RETENTION_MS) {
+          write({ ...read(), [subject]: { ...account, interrupted: true } });
           continue;
         }
         await remove(subject);

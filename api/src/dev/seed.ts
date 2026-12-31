@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { addDays, daysBetween, fixtures, localDateInZone } from '@spark/domain';
 import type { Phase, SessionRecord } from '@spark/domain';
 import { putDay, putHeader, toDays } from '../services/planState';
@@ -70,7 +71,7 @@ async function seed(
   phase: Phase,
   records: readonly SessionRecord[],
 ): Promise<void> {
-  await store.withIdempotency('seed', { action: 'seed', phase: phase.name }, (tx) => {
+  await store.transact((tx) => {
     tx.put({ key: keys.profile(), type: 'profile', data: profile }, 0);
     const { workouts: _, ...header } = phase;
     putHeader(tx, header);
@@ -79,14 +80,9 @@ async function seed(
       const link = session && { session: { id: session.id, status: session.status, localDate: session.localDate } };
       putDay(tx, undefined, { ...day, ...link });
     }
-    return null;
   });
   for (const record of records) {
-    const { id } = record.session;
-    await store.withIdempotency(`seed-${id}`, { action: 'seed', session: id }, (tx) => {
-      putRecord(tx, record);
-      return null;
-    });
+    await store.transact((tx) => putRecord(tx, record));
   }
 }
 
@@ -137,7 +133,7 @@ async function seedMetrics(store: TenantStore, isAurora: boolean, today: string,
   ] as const;
   for (const { ago, ...entry } of entries) {
     const input = {
-      operationId: `seed-metric-${entry.id}`,
+      operationId: randomUUID(),
       expectedRevision: 0,
       payload: { ...entry, observedOn: addDays(today, -ago) },
     };

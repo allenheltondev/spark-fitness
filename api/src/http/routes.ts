@@ -393,7 +393,7 @@ function mcpKeyRoutes(): readonly Route[] {
     route('GET', '/mcp-keys', async (c) => ({ body: { items: await listMcpKeys(c.store) } })),
     route('POST', '/mcp-keys', async (c) => ({ body: await createMcpKey(c.store, c.body(CreateMcpKeySchema), c.service) })),
     route('DELETE', '/mcp-keys/{keyId}', async (c) => {
-      await revokeMcpKey(c.store, parse('keyId', IdSchema, c.params.keyId), c.service);
+      await revokeMcpKey(c.store, parse('keyId', IdSchema, c.params.keyId));
       return { body: { revoked: true } };
     }),
   ];

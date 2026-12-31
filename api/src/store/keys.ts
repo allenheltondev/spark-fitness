@@ -37,7 +37,11 @@ export const keys = {
   setResult: (sessionId: Id, resultId: Id, resultRevision: number) =>
     key('SET', id(sessionId), id(resultId), revision(resultRevision)),
   metric: (kind: Id, time: Instant) => key('METRIC', id(kind), instant(time)),
-  operation: (operationId: Id) => key('OP', id(operationId)),
+  /**
+   * Clients choose operation IDs, so each MCP key or delegated client has a namespace of its own and can
+   * never take an ID that the athlete's app uses. An ID contains no `#`, so neither reaches the other.
+   */
+  operation: (operationId: Id, delegate?: Id) => (delegate === undefined ? key('OP', id(operationId)) : key('OP', id(delegate), id(operationId))),
   /** One MCP key's label, scopes and dates. Its hash is in the lookup item. */
   mcpKey: (keyId: Id) => key('MCPKEY', id(keyId)),
   /** Rewritten by every new MCP key, so that the limit holds when two are made at once. */

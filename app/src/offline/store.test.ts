@@ -33,6 +33,16 @@ it('returns the queue in order and forgets the oldest reads', async () => {
   await store.destroy();
 });
 
+it('tells work from a mere position', async () => {
+  const store = createIdbStore('aurora');
+  expect(await store.hasWork()).toBe(false);
+  await store.commit({ add: [{ ...entry('a', 1), change: { kind: 'execution', milestone: false } as Entry['change'] }] });
+  expect(await store.hasWork()).toBe(false);
+  await store.commit({ add: [entry('b', 2)] });
+  expect(await store.hasWork()).toBe(true);
+  await store.destroy();
+});
+
 it('gives every athlete a database of their own', async () => {
   const [aurora, borealis] = [createIdbStore('aurora'), createIdbStore('borealis')];
   await aurora.commit({ add: [entry('a', 1)], read: read('today', 1) });
@@ -63,6 +73,31 @@ describe('accounts', () => {
     expect(accounts.wasInterrupted('borealis')).toBe(false);
     accounts.use('aurora', false);
     expect(accounts.wasInterrupted('aurora')).toBe(false);
+  });
+
+  it('keeps what could not be read as long as unsent work', async () => {
+    const { accounts, remove, wait } = setup();
+    accounts.use('aurora', false);
+    accounts.use('aurora', undefined);
+    accounts.use('celeste', undefined);
+    await accounts.sweep(null);
+    expect(remove).not.toHaveBeenCalled();
+    // One good look is enough to settle it.
+    accounts.use('celeste', false);
+    await accounts.sweep(null);
+    expect(remove.mock.calls).toEqual([['celeste']]);
+    wait(RETENTION_MS + 1);
+    await accounts.sweep(null);
+    expect(remove.mock.calls).toEqual([['celeste'], ['aurora']]);
+  });
+
+  it('remembers unsent work and an interrupted session through a failed read', async () => {
+    const { accounts } = setup();
+    accounts.use('aurora', true);
+    await accounts.sweep(null);
+    accounts.use('aurora', undefined);
+    expect(JSON.parse(localStorage.getItem('spark.accounts')!)).toEqual({ aurora: { usedAt: 1_000, unsent: true, interrupted: true, unread: true } });
+    expect(accounts.wasInterrupted('aurora')).toBe(true);
   });
 
   it('keeps unsent work for thirty days and never deletes the current athlete', async () => {

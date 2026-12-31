@@ -29,6 +29,8 @@ export interface SyncStatus {
   staleSince?: Instant | undefined;
   /** False when the browser refuses to store anything. */
   stored: boolean;
+  /** What earlier visits left here could not be read, so unsent changes may wait that nobody can see. */
+  unread: boolean;
 }
 
 export type Settled = { status: 'applied' } | { status: 'waiting' } | { status: 'refused'; error: unknown };
@@ -42,8 +44,8 @@ export interface EngineOptions {
   isOnline?: () => boolean;
   /** This athlete's token, or null. Tells a refused sign-in from one that cannot be renewed offline. */
   getToken?: () => Promise<string | null>;
-  /** Before the first unsent change is stored, and after the last one is gone. */
-  onUnsent?: (unsent: boolean) => void;
+  /** Before the first unsent change is stored, and after the last one is gone. Undefined when the store cannot tell. */
+  onUnsent?: (unsent: boolean | undefined) => void;
 }
 
 const RETRY_MS = [3_000, 10_000, 30_000, 60_000];
@@ -70,7 +72,7 @@ export class OfflineEngine {
   private readonly options: Required<EngineOptions>;
   private readonly sessions = new Map<Id, SessionRecord>();
   private queue: Entry[] = [];
-  private status: SyncStatus = { phase: 'idle', unsent: 0, problems: [], moved: [], stored: true };
+  private status: SyncStatus = { phase: 'idle', unsent: 0, problems: [], moved: [], stored: true, unread: false };
   private readonly listeners = new Set<() => void>();
   private readonly appliedListeners = new Set<() => void>();
   private readonly changedListeners = new Set<() => void>();
@@ -117,15 +119,18 @@ export class OfflineEngine {
   }
 
   private async load() {
+    let unread = false;
     try {
       const { sessions, queue } = await this.options.store.load();
       for (const session of sessions) this.sessions.set(session.id, session);
       this.queue = [...queue, ...this.queue].sort(byOrder);
     } catch (error) {
+      unread = true;
       this.notStored(error);
     }
-    this.options.onUnsent(this.queue.some(isWork));
-    this.publish();
+    // Reading nothing is not the same as finding nothing: the work may still be there.
+    this.options.onUnsent(this.queue.some(isWork) || (unread ? undefined : false));
+    this.publish({ unread });
   }
 
   // --- Reading ---------------------------------------------------------------------------------
@@ -646,8 +651,14 @@ export class OfflineEngine {
   }
 
   private settledQueue() {
-    if (!this.queue.some(isWork)) void this.written.then(() => !this.ended && this.options.onUnsent(this.queue.some(isWork)));
+    if (!this.queue.some(isWork)) void this.written.then(() => this.reportUnsent());
     this.publish();
+  }
+
+  /** The store decides, not the queue here: another tab, or a visit whose work could not be read, may have left more. */
+  private async reportUnsent() {
+    const onDisk = await this.options.store.hasWork().catch(() => undefined);
+    if (!this.ended) this.options.onUnsent(this.queue.some(isWork) || onDisk);
   }
 
   private write(changes: Commit) {

@@ -97,7 +97,7 @@ describe('authentication', () => {
     };
     const live = await mint();
     const revoked = await mint();
-    await revokeMcpKey(store, revoked.id, ctx());
+    await revokeMcpKey(store, revoked.id);
     const aurora = await world.keyFor(subject);
     const refused = {
       revoked: revoked.key,
@@ -188,5 +188,41 @@ describe('createHandlerFromEnv', () => {
     const event = { rawPath: '/mcp', headers: {}, requestContext: { requestId: 'r', http: { method: 'POST' } } };
     expect((await createHandlerFromEnv(env)(event as never)).statusCode).toBe(401);
     expect((await createHandlerFromEnv(env)({ ...event, rawPath: '/other' } as never)).statusCode).toBe(404);
+  });
+});
+
+describe('revoking from the app', () => {
+  it('cannot be blocked by anything that the key wrote', async () => {
+    const world = await createWorld();
+    try {
+      const { subject, profile } = AURORA;
+      const app = { authorization: `Bearer ${world.issuer.mintAppToken({ subject })}`, 'content-type': 'application/json' };
+      const rest = async (method: string, path: string, body?: object) => {
+        const response = await fetch(world.url + path, { method, headers: app, ...(body && { body: JSON.stringify(body) }) });
+        return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+      };
+      const coach = await world.connect(subject, [read, plan]);
+      const id = /^sparkmcp_([0-9a-f]+)\./.exec(coach.token)![1]!;
+      const { revision, updatedAt: _, ...rest0 } = profile;
+      const submitted = Object.fromEntries(Object.entries(rest0).filter(([name]) => !['goals', 'restrictions', 'notes'].includes(name)));
+      const poison = [`mcpKey.revoke.${id}`, `mcpKey.create.${id}`, 'mcpKey.create', id, 'MCPKEYS', `MCPKEY:${id}`];
+      for (const [i, operationId] of poison.entries()) {
+        const answer = await coach.call('update_profile', { profile: submitted, operationId, expectedRevision: revision + i });
+        expect(answer.error, operationId).toBeUndefined();
+      }
+
+      // The athlete can still make a key, even under an ID that the coach used first.
+      const minted = await rest('POST', '/mcp-keys', { operationId: 'mcpKey.create', expectedRevision: 0, payload: { label: 'Second', scopes: ['read'] } });
+      expect(minted.status).toBe(200);
+      expect(minted.body.key).toMatch(/^sparkmcp_/);
+
+      expect(await rest('DELETE', `/mcp-keys/${id}`)).toEqual({ status: 200, body: { revoked: true } });
+      const { items } = (await rest('GET', '/mcp-keys')).body as { items: { id: string }[] };
+      expect(items.map((item) => item.id)).toEqual([(minted.body.info as { id: string }).id]);
+      const next = await world.post({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { authorization: `Bearer ${coach.token}` });
+      expect(next.status).toBe(401);
+    } finally {
+      await world.close();
+    }
   });
 });

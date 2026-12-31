@@ -46,7 +46,9 @@ In tests, `startDevServer` accepts `table`, `issuer`, `clock` and `logger`, and 
 
 - **The partition comes from the principal.** No method accepts one, and the owner in an MCP key's lookup item is always the principal too. `keys.*` rejects IDs containing `#`.
 - **Revisions.** `put(record, expectedRevision)` stores `expectedRevision + 1`; 0 creates. A stale write throws `RevisionConflictError` with `currentRevision`. `append` is for immutable records, such as each revision of a set.
-- **Operations.** Wrap each client mutation in `store.withIdempotency(operationId, payload, (tx) => …)`. Queued writes, the result and the operation record commit in one transaction. Put the action name and expected revision in `payload`. The callback may run again, so keep other side effects out. One operation writes at most 99 records, and DynamoDB limits an item to 400 KB, including the stored result.
+- **Operations.** Wrap each client mutation in `store.withIdempotency(operationId, payload, (tx) => …)`. Queued writes, the result and the operation record commit in one transaction. Put the action name and expected revision in `payload`. The callback may run again, so keep other side effects out. One operation writes at most 99 records, and DynamoDB limits an item to 400 KB, including the stored result. Operation IDs belong to one client: the app's are `OP#<id>`, and each MCP key's are `OP#<key ID>#<id>`, chosen by the store from the verified credential. So nothing a key writes can take an ID that the app uses.
+- **Server's own changes.** Use `store.transact((tx) => …)` for a change that is harmless to repeat, such as revoking a key. Never invent an operation ID: clients choose those, so an invented one can be taken.
+- **Reading records.** `store` leaves out fields it does not know, at any depth, so that a rollback can read what a newer release wrote. Everything else must match the schema. Requests stay strict.
 - **Retention.** Operation records expire after 90 days. A later retry then fails on its stale revision.
 - **Pages.** 1-100 items, 25 by default. A cursor holds only a position and a digest of the athlete and query. Another athlete's cursor answers 422.
 - **Indexes.** `history` lists a record by exercise and `timeline` lists it by time. Both are eventually consistent. Only the current revision of a performed set has `history`, so corrected and undone revisions never appear.
@@ -173,7 +175,7 @@ The local day comes from the profile's time zone, so both need a profile. A sess
 
 Session, history and metric lists are newest first; `order=asc` reverses them. "Athlete only" means Spark's own client: a delegated one gets 403. MCP keys are not tokens, so all of these routes answer them with 401. Without `spark/sensitive`, reads leave out notes, mood, readiness and set feedback.
 
-`POST /mcp-keys` takes `label`, `scopes` (always including `read`) and optional `days`, 90 by default and at most 366. The answer holds the key once. A retry of the same operation returns `key: null` with the key's details, because the secret is not stored; revoke it and create another. A sixth live key answers 422 `key_limit`. `DELETE` needs no body, and answers the same for a key that is already gone.
+`POST /mcp-keys` takes `label`, `scopes` (always including `read`) and optional `days`, 90 by default and at most 366. The answer holds the key once. A retry of the same operation returns `key: null` with the key's details, because the secret is not stored; revoke it and create another. A sixth live key answers 422 `key_limit`. `DELETE` needs no body, and answers the same for a key that is already gone. It has no operation record: it deletes whatever is left of the key, even if one of its two items is missing or unreadable.
 
 `PUT /profile` replaces the whole profile. A caller without `spark/sensitive` cannot see or send goals, restrictions and preferences, and the stored ones are kept.
 

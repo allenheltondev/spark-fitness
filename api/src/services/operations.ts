@@ -23,16 +23,21 @@ const MAX_CLOCK_SKEW_MS = 5 * 60_000;
  * it runs again on fresh data, so a conflict reaches the caller only as a `StaleRevisionError` that
  * names the revision of the record they are editing.
  */
-export async function operate<T>(
+export function operate<T>(
   store: TenantStore,
   action: string,
   target: Readonly<Record<string, Id>>,
   { operationId, expectedRevision, payload }: Mutation<unknown>,
   run: (tx: TenantTransaction) => Promise<T>,
 ): Promise<T> {
+  return untilSettled(() => store.withIdempotency(operationId, { action, target, expectedRevision, payload }, run));
+}
+
+/** Reruns a read and its commit when another write lands between them. */
+export async function untilSettled<T>(attemptOnce: () => Promise<T>): Promise<T> {
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     try {
-      return await store.withIdempotency(operationId, { action, target, expectedRevision, payload }, run);
+      return await attemptOnce();
     } catch (error) {
       if (!(error instanceof RevisionConflictError) || error instanceof StaleRevisionError) throw error;
     }

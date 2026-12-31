@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TrainingController } from '../session/controller';
 import { failure, fakeRemote, type FakeRemote } from '../test/fakeRemote';
 import { planned } from '../test/fakeApp';
+import { createAccounts } from './accounts';
 import { OfflineEngine, type EngineOptions } from './engine';
 import { createOfflineSource } from './source';
 import { createIdbStore } from './store';
@@ -184,6 +185,77 @@ describe('restoring', () => {
     expect(phone.engine.getStatus().stored).toBe(false);
     expect(server.view(sessionId).results).toHaveLength(1);
     warn.mockRestore();
+  });
+});
+
+describe('when what an earlier visit left cannot be read', () => {
+  const unreadable = () => Promise.reject(new DOMException('broken', 'UnknownError'));
+  beforeEach(() => {
+    localStorage.clear();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => void vi.restoreAllMocks());
+
+  const accounts = createAccounts({ now: () => time });
+  const names = async () => (await indexedDB.databases()).map(({ name }) => name);
+  const visit = (store = createIdbStore('aurora')) => launch('aurora', { store, onUnsent: (unsent) => accounts.use('aurora', unsent) });
+  /** One set logged without a connection, then the app is closed. */
+  async function leaveWork() {
+    const phone = await visit();
+    const { sessionId, controller } = await begin(phone);
+    online = false;
+    controller.dispatch({ type: 'log' });
+    await phone.terminate();
+    return sessionId;
+  }
+
+  it('keeps the unsent work through a visit that could not read it, and sends it on the next', async () => {
+    const sessionId = await leaveWork();
+    const blind = await visit({ ...createIdbStore('aurora'), load: unreadable, hasWork: unreadable });
+    expect(blind.engine.getStatus()).toMatchObject({ stored: false, unread: true, unsent: 0 });
+    await blind.terminate();
+    await accounts.sweep('borealis');
+    await accounts.sweep(null);
+    expect(await names()).toEqual(['spark:aurora']);
+
+    online = true;
+    expect(accounts.wasInterrupted('aurora')).toBe(true);
+    const back = await visit();
+    expect(server.view(sessionId).results).toHaveLength(1);
+    expect(back.engine.getStatus()).toMatchObject({ unread: false, unsent: 0 });
+    await back.terminate();
+    await accounts.sweep(null);
+    expect(await names()).toEqual([]);
+  });
+
+  it('does not take work sent in such a visit as proof that nothing older waits', async () => {
+    await leaveWork();
+    online = true;
+    // Reading fails once, at the start. The store works again afterwards.
+    const blind = await visit({ ...createIdbStore('aurora'), load: unreadable });
+    const { controller } = await begin(blind);
+    controller.dispatch({ type: 'log' });
+    await blind.engine.flush();
+    await vi.waitFor(() => expect(blind.engine.getStatus().unsent).toBe(0));
+    await blind.terminate();
+    await accounts.sweep(null);
+    expect(await names()).toEqual(['spark:aurora']);
+  });
+
+  it('does not report another tab’s unsent work as sent', async () => {
+    const first = await visit();
+    const second = await visit();
+    const { controller } = await begin(first);
+    online = false;
+    controller.dispatch({ type: 'log' });
+    await first.terminate();
+    online = true;
+    // The second tab knows nothing of that set, and sends all of its own.
+    await begin(second);
+    await second.engine.flush();
+    await second.terminate();
+    await accounts.sweep(null);
+    expect(await names()).toEqual(['spark:aurora']);
   });
 });
 

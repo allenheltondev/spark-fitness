@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isLiveMcpKey, McpKeySchema, type McpKey, type McpKeyScope } from '@spark/domain';
 import { AuthUnavailableError, UnauthenticatedError } from '../errors';
 import { KeyLookupSchema, keys, lookupKey, partitionOf } from '../store/keys';
+import { parseStored } from '../store/stored';
 import type { Table, TableItem } from '../store/table';
 import type { Authenticate } from './authenticator';
 import { PERMISSIONS, type Permission, type Principal, type PrincipalFields } from './principal';
@@ -42,7 +43,7 @@ export function createMcpKeyAuthenticator({ table, now = () => new Date() }: { t
     try {
       const lookup = await table.get(lookupKey(id));
       if (!lookup) throw new UnauthenticatedError('unknown_key');
-      const stored = KeyLookupSchema.parse(lookup.data);
+      const stored = parseStored(KeyLookupSchema, lookup.data);
       if (!timingSafeEqual(Buffer.from(stored.secretHash, 'hex'), Buffer.from(hashOf(secret), 'hex'))) {
         throw new UnauthenticatedError('wrong_secret');
       }
@@ -53,7 +54,7 @@ export function createMcpKeyAuthenticator({ table, now = () => new Date() }: { t
       throw error instanceof UnauthenticatedError ? error : new AuthUnavailableError({ cause: error });
     }
     if (!item) throw new UnauthenticatedError('unknown_key');
-    const record = McpKeySchema.parse(item.data);
+    const record = parseStored(McpKeySchema, item.data);
     if (!isLiveMcpKey(record, now())) throw new UnauthenticatedError('expired');
     await recordUse(table, item, record, now());
 

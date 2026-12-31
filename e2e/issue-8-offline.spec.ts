@@ -318,6 +318,49 @@ test('signing out offline warns, and the next athlete finds nothing', async ({ p
   expect(cached.filter((path) => !/^\/(index\.html|manifest\.webmanifest|(assets|icons|sprites)\/)/.test(path))).toEqual([]);
 });
 
+test('unsent work survives a visit that cannot read it, even if the session then ends', async ({ page, context }) => {
+  // A failing disk, for as long as the flag is there.
+  await context.addInitScript(() => {
+    if (!sessionStorage.getItem('e2e:unreadable')) return;
+    IDBObjectStore.prototype.getAll = () => {
+      throw new DOMException('Synthetic failure', 'UnknownError');
+    };
+  });
+  const unreadable = (on: boolean) => page.evaluate((value) => sessionStorage.setItem('e2e:unreadable', value), on ? '1' : '');
+  await signIn(page, 'Aurora');
+  await ready(page);
+  await button(page, 'Start workout').tap();
+  await expect(h1(page, 'Back squat')).toBeVisible();
+  await queued(page).toBe(0);
+  const id = sessionId(page);
+  await disconnect(context);
+  await button(page, 'Nailed it').tap();
+  await queued(page).toBeGreaterThanOrEqual(1);
+
+  await unreadable(true);
+  await page.goto(`${APP_URL}/settings`);
+  await expect(page.getByText(/could not read what this phone saved earlier/)).toBeVisible();
+  await expect(page.getByText('Offline', { exact: true })).toBeVisible();
+  await button(page, 'Sign out').tap();
+  const dialog = page.getByRole('dialog', { name: 'Earlier changes may be waiting' });
+  await expect(dialog).toBeVisible();
+  await shot(page, 'unreadable-sign-out');
+  await dialog.getByRole('button', { name: 'Stay signed in', exact: true }).tap();
+  await shot(page, 'unreadable-notice');
+  const large = await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await large.evaluate((node) => (node as Element).remove());
+
+  await page.evaluate(() => localStorage.setItem('spark:dev-athlete', ''));
+  await page.goto(APP_URL);
+  await expect(button(page, 'Continue as Aurora')).toBeVisible();
+  await unreadable(false);
+  await page.reload();
+  await connect(context);
+  await button(page, 'Continue as Aurora').tap();
+  await expect.poll(async () => (await request<View>(`/sessions/${id}`)).results.length).toBe(1);
+});
+
 test('unsent work of a session that ended by itself waits for its owner alone', async ({ page, context }) => {
   await signIn(page, 'Aurora');
   await ready(page);

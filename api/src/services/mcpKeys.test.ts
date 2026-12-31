@@ -8,7 +8,7 @@ import { AuthUnavailableError } from '../errors';
 import { createRouter } from '../http/router';
 import { routes } from '../http/routes';
 import { createLogger } from '../log';
-import { keys, lookupKey } from '../store/keys';
+import { keys, lookupKey, partitionOf } from '../store/keys';
 import { createMemoryTable } from '../store/memoryTable';
 import type { Table, TableItem, TableWrite } from '../store/table';
 import { createTenantStore, type TenantStore } from '../store/tenantStore';
@@ -108,9 +108,9 @@ describe.each([
     await mint(b);
 
     await createMcpKey(a, input('After one expired'), at(later(DAY).toISOString()));
-    await revokeMcpKey(a, short.id, at(later(DAY).toISOString()));
+    await revokeMcpKey(a, short.id);
     const [newest] = await listMcpKeys(a);
-    await revokeMcpKey(a, newest!.id, ctx);
+    await revokeMcpKey(a, newest!.id);
     await mint();
     await expect(mint()).rejects.toMatchObject({ issues: [{ code: 'key_limit' }] });
   });
@@ -141,20 +141,89 @@ describe.each([
 
   it('revokes at once, repeatably, and only the athlete’s own', async () => {
     const { key, id } = await mint();
-    await revokeMcpKey(b, id, ctx);
+    await revokeMcpKey(b, id);
     expect(await reasonOf(key)).toBe('accepted');
-    await revokeMcpKey(a, id, ctx);
+    await revokeMcpKey(a, id);
     expect(await reasonOf(key)).toBe('unknown_key');
     expect(await table.get(lookupKey(id))).toBeUndefined();
     expect(await listMcpKeys(a)).toEqual([]);
-    await revokeMcpKey(a, id, ctx);
+    await revokeMcpKey(a, id);
   });
 
   it('removes an expired key whose lookup DynamoDB already removed', async () => {
     const { id } = await mint(a, 'Old', ['read'], 1);
     await table.write([{ type: 'delete', key: lookupKey(id), condition: { state: 'revision', revision: 1 } }]);
-    await revokeMcpKey(a, id, at(later(2 * DAY).toISOString()));
+    await revokeMcpKey(a, id);
     expect(await listMcpKeys(a)).toEqual([]);
+  });
+
+  describe('revoking a key that is only half there', () => {
+    const remove = (key: { pk: string; sk: string }) => table.write([{ type: 'delete', key, condition: { state: 'revision', revision: 1 } }]);
+    const ownKey = (id: string) => ({ pk: partitionOf(A.subject), sk: keys.mcpKey(id) });
+
+    it('deletes a live key’s record when its lookup is gone', async () => {
+      const { key, id } = await mint();
+      await remove(lookupKey(id));
+      await revokeMcpKey(a, id);
+      expect(await listMcpKeys(a)).toEqual([]);
+      expect(await reasonOf(key)).toBe('unknown_key');
+    });
+
+    it('deletes the lookup when the record is gone, for its owner only', async () => {
+      const { id } = await mint();
+      await remove(ownKey(id));
+      await revokeMcpKey(b, id);
+      expect(await table.get(lookupKey(id))).toBeDefined();
+      await revokeMcpKey(a, id);
+      expect(await table.get(lookupKey(id))).toBeUndefined();
+      await revokeMcpKey(a, id);
+    });
+
+    it('deletes both when the key’s record cannot be read', async () => {
+      const { key, id } = await mint();
+      await table.write([{ type: 'put', item: { ...ownKey(id), type: 'mcp-key', revision: 7, data: { odd: true } }, condition: { state: 'revision', revision: 1 } }]);
+      await table.write([
+        { type: 'put', item: { ...lookupKey(id), type: 'mcp-key-lookup', revision: 1, data: { subject: A.subject } }, condition: { state: 'revision', revision: 1 } },
+      ]);
+      await revokeMcpKey(a, id);
+      expect(await reasonOf(key)).toBe('unknown_key');
+      expect(await table.get(ownKey(id))).toBeUndefined();
+    });
+
+    it('starts over when DynamoDB or another tap removes a part first', async () => {
+      const { key, id } = await mint();
+      let raced = false;
+      const racing: Table = {
+        ...table,
+        write: async (writes) => {
+          if (!raced) {
+            raced = true;
+            await remove(lookupKey(id));
+          }
+          return table.write(writes);
+        },
+      };
+      const principal = await issuer.authenticator()(bearer(issuer.mintAppToken({ subject: A.subject })));
+      await revokeMcpKey(createTenantStore(racing, principal), id);
+      expect(await reasonOf(key)).toBe('unknown_key');
+      expect(await table.get(ownKey(id))).toBeUndefined();
+
+      const twice = await mint();
+      await Promise.all([revokeMcpKey(a, twice.id), revokeMcpKey(a, twice.id), revokeMcpKey(a, twice.id)]);
+      expect(await listMcpKeys(a)).toEqual([]);
+    });
+  });
+
+  it('keeps what a key writes apart from the athlete’s own operations', async () => {
+    const [one, two] = [await mint(a, 'One', ['read', 'plan']), await mint(a, 'Two', ['read', 'plan'])];
+    const [first, second] = [createTenantStore(table, await verify(one.key)), createTenantStore(table, await verify(two.key))];
+    const taken = input('Third');
+    await first.withIdempotency(taken.operationId, 'poison', () => 'first');
+    expect(await second.withIdempotency(taken.operationId, 'other', () => 'second')).toBe('second');
+    expect(await first.withIdempotency(taken.operationId, 'poison', () => 'again')).toBe('first');
+    await expect(first.withIdempotency(taken.operationId, 'changed', () => null)).rejects.toHaveProperty('code', 'operation_conflict');
+    expect((await createMcpKey(a, taken, ctx)).key).toMatch(/^sparkmcp_/);
+    expect((await a.exportAll()).records).toEqual([]);
   });
 
   it('records use every few minutes, without ever refusing or reviving a key', async () => {
@@ -178,7 +247,7 @@ describe.each([
       ...table,
       get: async (address) => {
         const item = await table.get(address);
-        if (address.sk === record) await revokeMcpKey(a, id, ctx);
+        if (address.sk === record) await revokeMcpKey(a, id);
         return item;
       },
     };
