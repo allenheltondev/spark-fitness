@@ -18,7 +18,7 @@ Solo sets emphasize load, reps and the last comparable actual performance. Super
 
 Nailed it records the target in one tap. Adjust starts at target, allows zero reps, extra reps, load changes and optional feedback. Keep skip separate. Offer undo. Rest begins on completion where prescribed, with skip and extension. Optional Easy, Solid, Hard or Maxed feedback belongs to the previous set. No extra tap to dismiss. End with actual records and optional mood change.
 
-Music controls stay above primary actions across blocks and rest when available. Always offer a working silent experience. Playback requires a separate integration decision.
+Music controls stay above primary actions across blocks and rest when available. Always offer a working silent experience. Playback follows the [Spotify decision](spotify.md).
 
 ## Character direction
 

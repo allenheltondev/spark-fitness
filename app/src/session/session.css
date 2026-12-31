@@ -5,15 +5,20 @@
 .train {
   container: train / inline-size;
   --train-cue: 0rem;
-  --train-spark: clamp(96px, 100dvh - 37rem - var(--train-cue), 240px);
+  --train-music: 0rem;
+  --train-spark: clamp(96px, 100dvh - 37rem - var(--train-cue) - var(--train-music), 240px);
   --train-spark-rest: 104px;
-  --train-spark-small: clamp(80px, 100dvh - 45rem - var(--train-cue), 120px);
+  --train-spark-small: clamp(80px, 100dvh - 45rem - var(--train-cue) - var(--train-music), 120px);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .train {
     --train-cue: 3.5rem;
   }
+}
+
+.train:has(.music) {
+  --train-music: 5rem;
 }
 
 .nowrap {

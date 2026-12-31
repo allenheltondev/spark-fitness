@@ -1,9 +1,10 @@
 import { ENERGY_LABELS, REST_PREVIEW_MS } from '@spark/animations';
 import { isPerformed, timerRemainingMs, type Timer } from '@spark/domain';
 import { Button } from '@spark/ui';
+import { MusicSlot } from '../musicSlot';
 import { exerciseName } from '../workout/format';
 import { blockTitle } from '../workout/WorkoutPreview';
-import { EffortChips, Heading, LastSet, MoveCards, MusicSlot, TimerRing } from './parts';
+import { EffortChips, Heading, LastSet, MoveCards, TimerRing } from './parts';
 import { RestSpark } from './TrainingSpark';
 import { UpNext, type StageProps } from './WorkView';
 

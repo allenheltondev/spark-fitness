@@ -5,9 +5,6 @@ import { Fragment, type ReactNode, type Ref } from 'react';
 import { exerciseName } from '../workout/format';
 import { bigFigures, describeResult, describeWork, formatClock } from './format';
 
-/** Reserved for playback above the primary actions. Training works in silence until that is decided. */
-export const MusicSlot = () => null;
-
 export function Heading({ ref, eyebrow, title, children }: { ref: Ref<HTMLHeadingElement>; eyebrow: string; title: string; children?: ReactNode }) {
   return (
     <header className="train__heading">

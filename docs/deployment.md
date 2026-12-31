@@ -16,7 +16,7 @@ Staging is one shared stack that holds the newest pull request deploy, so two op
 
 `template.yaml` creates one stack per stage, `spark-staging` and `spark-production`: a private bucket and CloudFront distribution for the app, an HTTP API, one Lambda function for the app and one for the [MCP server](#mcp-for-coaches), a DynamoDB table and Spark's Cognito app client. It does not create the user pool.
 
-The distribution serves the app and passes `/api/*` to the API, so there is no CORS. `/api/mcp` is the MCP server. Unknown app routes return `index.html`. API errors arrive unchanged. The content security policy allows only the app's own origin and Cognito; anything new, such as Spotify, must be added to `SecurityHeaders`.
+The distribution serves the app and passes `/api/*` to the API, so there is no CORS. `/api/mcp` is the MCP server. Unknown app routes return `index.html`. API errors arrive unchanged. The content security policy allows only the app's own origin and Cognito; anything new must be added to `SecurityHeaders`. On staging, `SPOTIFY_CLIENT_ID` adds three Spotify hosts.
 
 Production is served at `spark.<zone>`. Staging has no hosted zone and uses its `cloudfront.net` address.
 
@@ -39,6 +39,7 @@ rsc-core must already be deployed there. CloudFormation reads the pool ID from i
 | `DOMAIN_NAME` | Variable | Optional | Replaces `spark.<zone>` |
 | `AWS_REGION` | Variable | Optional | `us-east-1` by default |
 | `APP_CLIENT_ID` | Variable | Optional | Uses an existing Spark client instead of creating one |
+| `SPOTIFY_CLIENT_ID` | Variable | Staging, optional | Turns on the [Spotify prototype](spotify.md#turn-it-on), in the app and its security policy. Public, and ignored for production |
 
 Limit the `Production` environment to the `main` branch. The workflow also refuses production commits that are not on `main`.
 
@@ -180,7 +181,7 @@ scripts/deploy/app.sh staging      # build, upload, invalidate
 scripts/deploy/smoke.sh staging
 ~~~
 
-Pass `DOMAIN_NAME` and `APP_CLIENT_ID` too if the environment sets them. Leaving one out reverts it.
+Pass `DOMAIN_NAME`, `APP_CLIENT_ID` and `SPOTIFY_CLIENT_ID` too if the environment sets them, to both `stack.sh` and `app.sh`. Leaving one out reverts it.
 
 ## Roll back
 

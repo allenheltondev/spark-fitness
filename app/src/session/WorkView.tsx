@@ -2,11 +2,12 @@ import { timerRemainingMs, type Block, type Timer, type TrainingEvent, type Work
 import { Button, Tag } from '@spark/ui';
 import type { ReactNode, Ref } from 'react';
 import { shortDate } from '../dates';
+import { MusicSlot } from '../musicSlot';
 import { requiredEquipment } from '../workout/estimate';
 import { equipmentLabel, exerciseName, formatMeasure } from '../workout/format';
 import { blockTitle } from '../workout/WorkoutPreview';
 import { describeWork } from './format';
-import { BigTarget, EnergyLine, Heading, LastSet, MoveCards, MusicSlot, SetDots, TimerRing } from './parts';
+import { BigTarget, EnergyLine, Heading, LastSet, MoveCards, SetDots, TimerRing } from './parts';
 import { SetSpark, type Celebration } from './TrainingSpark';
 import type { Training } from './useTraining';
 

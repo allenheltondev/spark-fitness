@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Deploys the CloudFormation stack for one stage. Build @spark/api and @spark/mcp first.
-# Optional: HOSTED_ZONE_ID (required for production), DOMAIN_NAME, APP_CLIENT_ID, SAM_FLAGS.
+# Optional: HOSTED_ZONE_ID (required for production), DOMAIN_NAME, APP_CLIENT_ID, SPOTIFY_CLIENT_ID (staging
+# only), SAM_FLAGS.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 zone="${HOSTED_ZONE_ID:-}"
@@ -35,4 +36,4 @@ fi
 # shellcheck disable=SC2086 # SAM_FLAGS holds separate flags.
 sam deploy --stack-name "$stack" --s3-prefix "$stack" --region "$AWS_REGION" ${SAM_FLAGS:-} \
   --parameter-overrides "Stage=\"$stage\"" "HostedZoneId=\"$zone\"" "DomainName=\"$domain\"" \
-  "AppClientId=\"${APP_CLIENT_ID:-}\""
+  "AppClientId=\"${APP_CLIENT_ID:-}\"" "SpotifyClientId=\"$spotify\""

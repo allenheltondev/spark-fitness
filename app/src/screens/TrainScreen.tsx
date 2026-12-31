@@ -6,6 +6,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { useAuth } from '../auth';
 import { useComparables, useDataSource, useGhosts, useRecords, useSession, useViewMemory } from '../data';
 import { GhostStrip } from '../ghost';
+import { MusicSlot } from '../musicSlot';
 import { SyncNotice, useEngine } from '../offline';
 import { AdjustDrawer } from '../session/AdjustDrawer';
 import { describeResult, formatClock } from '../session/format';
@@ -364,6 +365,7 @@ function Paused({ ref, training: { state, steps }, now, onResume }: {
         {timer?.kind === 'rest' ? 'Next' : 'On'}: {exerciseName(step.target.exercise)}, {step.blockType === 'solo' ? 'set' : 'round'}{' '}
         {step.round} of {step.rounds}
       </p>
+      <MusicSlot />
       <Button block onClick={onResume}>
         Resume
       </Button>

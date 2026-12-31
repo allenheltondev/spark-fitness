@@ -12,7 +12,7 @@ interface JsYaml {
 const yaml = createRequire(import.meta.url)('js-yaml') as JsYaml;
 
 const intrinsics = (['scalar', 'sequence'] as const).flatMap((kind) =>
-  ['Ref', 'Sub', 'GetAtt', 'If', 'Not', 'Equals', 'Join'].map(
+  ['Ref', 'Sub', 'GetAtt', 'If', 'Not', 'Equals', 'And', 'Join'].map(
     (name) => new yaml.Type(`!${name}`, { kind, construct: (value) => ({ [name]: value }) }),
   ),
 );
@@ -119,7 +119,7 @@ describe('template.yaml', () => {
   });
 
   it('commits no environment-specific values', () => {
-    for (const name of ['AppClientId', 'HostedZoneId', 'DomainName']) expect(template.Parameters[name]?.Default, name).toBe('');
+    for (const name of ['AppClientId', 'HostedZoneId', 'DomainName', 'SpotifyClientId']) expect(template.Parameters[name]?.Default, name).toBe('');
     expect(template.Parameters.Stage).not.toHaveProperty('Default');
     expect(source).not.toMatch(/\b\d{12}\b|_[A-Za-z0-9]{9}\b/);
   });
@@ -239,9 +239,27 @@ describe('template.yaml', () => {
         'ReferrerPolicy',
         'StrictTransportSecurity',
       ]);
-      const { Sub: policy } = headers.ContentSecurityPolicy!.ContentSecurityPolicy as { Sub: string };
-      expect(policy).toContain("connect-src 'self' https://cognito-idp.${AWS::Region}.amazonaws.com;");
-      expect(policy).not.toMatch(/unsafe|\*/);
+      const { If: choice } = headers.ContentSecurityPolicy!.ContentSecurityPolicy as { If: [string, { Sub: string }, { Sub: string }] };
+      const [condition, { Sub: withSpotify }, { Sub: policy }] = choice;
+      expect(policy).toBe(
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
+          "connect-src 'self' https://cognito-idp.${AWS::Region}.amazonaws.com; " +
+          "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      );
+      // The prototype adds three hosts and nothing else.
+      expect(withSpotify).toBe(
+        policy
+          .replace('blob:;', 'blob: https://i.scdn.co;')
+          .replace('.amazonaws.com;', '.amazonaws.com https://accounts.spotify.com https://api.spotify.com;'),
+      );
+      expect(withSpotify).not.toMatch(/unsafe|\*/);
+      expect(condition).toBe('AllowsSpotify');
+      expect(template.Conditions.AllowsSpotify).toEqual({
+        And: [{ Equals: [{ Ref: 'Stage' }, 'staging'] }, { Not: [{ Equals: [{ Ref: 'SpotifyClientId' }, ''] }] }],
+      });
+      // Nothing else in the stack depends on it.
+      expect(source.match(/AllowsSpotify/g)).toHaveLength(2);
+      expect(source.match(/!Ref SpotifyClientId/g)).toHaveLength(1);
     });
   });
 
@@ -249,7 +267,7 @@ describe('template.yaml', () => {
     it('is on every stack, without OAuth', () => {
       expect(Object.keys(template.Resources).filter((name) => name.startsWith('Mcp'))).toEqual(['McpFunction', 'McpFunctionRole', 'McpFunctionLogGroup']);
       for (const name of ['McpFunction', 'McpFunctionRole', 'McpFunctionLogGroup']) expect(template.Resources[name], name).not.toHaveProperty('Condition');
-      expect(Object.keys(template.Conditions)).toEqual(['CreateAppClient', 'HasCustomDomain']);
+      expect(Object.keys(template.Conditions)).toEqual(['CreateAppClient', 'HasCustomDomain', 'AllowsSpotify']);
       expect(source).not.toMatch(/oauth|callback|ResourceServer/i);
       expect(ofType('AWS::Cognito::UserPoolClient')).toHaveLength(1);
     });
