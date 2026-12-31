@@ -12,6 +12,11 @@ esac
 export AWS_REGION AWS_DEFAULT_REGION="$AWS_REGION" AWS_PAGER=''
 stack="spark-$stage"
 
+# The Spotify prototype is private, so production never gets it, neither in the build nor in the security policy.
+# See docs/spotify.md.
+spotify=''
+[[ "$stage" == production ]] || spotify="${SPOTIFY_CLIENT_ID:-}"
+
 fail() { echo "$*" >&2; exit 1; }
 
 load_outputs() {

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi } from '../api';
 import { useAuth } from '../auth';
+import { MusicSettingsSlot } from '../musicSlot';
 import { AvailabilityCard } from '../settings/AvailabilityCard';
 import { EquipmentCard } from '../settings/EquipmentCard';
 import { MeasurementsCard } from '../settings/MeasurementsCard';
@@ -41,6 +42,7 @@ export function SettingsScreen() {
           </>
         )}
         {api && state.status !== 'loading' && <McpKeysCard api={api} />}
+        <MusicSettingsSlot />
         {import.meta.env.DEV && (
           <Card title="Developer">
             <Link className={buttonClassName({ variant: 'quiet', block: true })} to="/playground">

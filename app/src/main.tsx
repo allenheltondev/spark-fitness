@@ -5,11 +5,15 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { ApiProvider } from './api';
 import { App } from './App';
+import { captureReturn } from './music/authorization';
 import { AuthProvider, createAuthClient, type AuthEnv } from './auth';
 import { registerServiceWorker } from './offline/registerServiceWorker';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
+
+// Before the router reads the address.
+if (import.meta.env.VITE_SPOTIFY_CLIENT_ID) captureReturn();
 
 const env = import.meta.env as AuthEnv;
 const client = createAuthClient(env);

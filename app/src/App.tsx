@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNod
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { SignInScreen, useAuth } from './auth';
 import { CalendarIcon, ProgressIcon, SettingsIcon, TodayIcon } from './icons';
+import { MusicBoundary, MusicContext, type MusicViews } from './musicSlot';
 import { createAccounts, OfflineProvider, SyncNotice } from './offline';
 import { CalendarScreen } from './screens/CalendarScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
@@ -14,6 +15,9 @@ import { TrainingContext } from './training';
 
 // The dynamic import is dead code in production builds, so no playground chunk is emitted.
 const Playground = import.meta.env.DEV ? lazy(() => import('./playground/Playground')) : undefined;
+
+// The same for the Spotify prototype in every build without a client ID. vite.config.ts writes the value in.
+const loadMusic = import.meta.env.VITE_SPOTIFY_CLIENT_ID ? () => import('./music/Music') : undefined;
 
 export const DESTINATIONS: readonly NavItem[] = [
   { id: '/', label: 'Today', href: '/', icon: <TodayIcon /> },
@@ -44,8 +48,30 @@ export function App({ children }: { children?: ReactNode }) {
   // A different athlete gets a new tree, so no screen state carries over.
   return (
     <OfflineProvider key={subject} subject={subject}>
-      <SignedInShell>{children}</SignedInShell>
+      <MusicHost subject={subject}>
+        <SignedInShell>{children}</SignedInShell>
+      </MusicHost>
     </OfflineProvider>
+  );
+}
+
+/** Music loads beside the app, so that nothing waits for it or fails with it. */
+function MusicHost({ subject, children }: { subject: string; children: ReactNode }) {
+  const [views, setViews] = useState<MusicViews | null>(null);
+  const [Music, setMusic] = useState<Awaited<ReturnType<NonNullable<typeof loadMusic>>>['default']>();
+  useEffect(() => {
+    // Without it, training is silent.
+    loadMusic?.().then((module) => setMusic(() => module.default), () => {});
+  }, []);
+  return (
+    <MusicContext value={views}>
+      {children}
+      {Music && (
+        <MusicBoundary>
+          <Music clientId={import.meta.env.VITE_SPOTIFY_CLIENT_ID as string} subject={subject} onReady={setViews} />
+        </MusicBoundary>
+      )}
+    </MusicContext>
   );
 }
 

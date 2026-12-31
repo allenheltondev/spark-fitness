@@ -2,7 +2,7 @@
 
 Spark is a mobile workout companion. Preview the whole session, train one block at a time, and race your own history. Spark the character shows how hard to push, then finds something ridiculous to do during rest.
 
-**Status** • In progress. Today, Calendar, guided training, offline logging and sync, progress charts and trends, target weights, settings and the MCP server for coaches exist. Staging and production are [deployed](docs/deployment.md). The whole coaching loop passes an automated [acceptance run](docs/acceptance.md) for two athletes; its checks on real devices and accounts are still to do. Follow the [build order](docs/roadmap.md).
+**Status** • In progress. Today, Calendar, guided training, offline logging and sync, progress charts and trends, target weights, settings and the MCP server for coaches exist. Staging and production are [deployed](docs/deployment.md). The whole coaching loop passes an automated [acceptance run](docs/acceptance.md) for two athletes; its checks on real devices and accounts are still to do. A private [Spotify prototype](docs/spotify.md) is off by default and tested only against a simulated player. Follow the [build order](docs/roadmap.md).
 
 [Build order](docs/roadmap.md) · [Design and motion](docs/design.md) · [Architecture](docs/architecture.md) · [Analytics](docs/analytics.md) · [Acceptance](docs/acceptance.md) · [Coaching](COACH.md) · [Contributing agents](AGENTS.md)
 
@@ -23,7 +23,7 @@ npm run dev -w @spark/api -- --seed   # local API, in-memory store, synthetic to
 npm run dev:all -w @spark/mcp -- --seed   # the same API plus the MCP server. Prints a key
 ~~~
 
-Run one workspace with `-w`, for example `npm test -w @spark/domain`. Set `E2E_PORT` if 5173 is taken. Specs write synthetic phone evidence to `docs/evidence/`. The character playground at `/playground` exists only in dev builds. The playground includes all 21 illustrated clips. See [docs/sprites-handoff.md](docs/sprites-handoff.md).
+Run one workspace with `-w`, for example `npm test -w @spark/domain`. Set `E2E_PORT` if 5173 is taken. Specs write synthetic phone evidence to `docs/evidence/`. The character playground at `/playground` exists only in dev builds. The playground includes all 21 illustrated clips and the music player on a simulated Spotify. See [docs/sprites-handoff.md](docs/sprites-handoff.md).
 
 The service worker exists only in production builds. [app/src/offline](app/src/offline/README.md) explains what works offline and how changes reconcile. For lost answers, conflicts and leaked keys, see [Recover](docs/acceptance.md#recover).
 

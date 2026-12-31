@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Builds the app against a deployed stack and publishes it.
+# Optional: SPOTIFY_CLIENT_ID, the same as for stack.sh.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 load_outputs
 bucket="s3://$(output AppBucketName)"
@@ -7,7 +8,7 @@ distribution=$(output DistributionId)
 client=$(output AppClientId)
 
 # A relative API URL works on the custom domain and on cloudfront.net alike.
-VITE_API_URL=/api VITE_AUTH_REGION="$AWS_REGION" VITE_AUTH_CLIENT_ID="$client" VITE_AUTH_MODE='' npm run build -w @spark/app
+VITE_API_URL=/api VITE_AUTH_REGION="$AWS_REGION" VITE_AUTH_CLIENT_ID="$client" VITE_AUTH_MODE='' VITE_SPOTIFY_CLIENT_ID="$spotify" npm run build -w @spark/app
 
 dist=app/dist
 [[ -f $dist/index.html ]] || fail "The build wrote no index.html"
