@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploys the CloudFormation stack for one stage. Build @spark/api and @spark/mcp first.
-# Optional: HOSTED_ZONE_ID (required for production), DOMAIN_NAME, APP_CLIENT_ID, SPOTIFY_CLIENT_ID,
-# SAM_FLAGS.
+# Optional: HOSTED_ZONE_ID (required for production), DOMAIN_NAME, APP_CLIENT_ID, SPOTIFY_CLIENT_ID
+# (SPOTIFY_CLIENT_ID_PRODUCTION for production), SAM_FLAGS.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 zone="${HOSTED_ZONE_ID:-}"
