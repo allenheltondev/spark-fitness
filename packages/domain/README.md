@@ -27,6 +27,7 @@ The single source of Spark's contracts. Every schema is exported as `XSchema` wi
 - **Unknown fields are errors.** A misspelled `restSeconds` must not vanish from a prescription.
 - **One target per round.** Each movement has exactly `rounds` sets, so a target ID names one slot in a session. To do a movement twice in a round, list it twice. IDs for blocks, movements and targets are unique within a workout.
 - **Rest.** Set rest runs alongside transition or round rest, and the longer applies. Solo blocks use set rest only. The final step has none.
+- **Intervals.** `intervalSeconds` on any block starts each round on a clock, as in an EMOM. Rest is what is left of the interval, so rest after a round is refused except after the last. Running over starts the next round at once with a full interval. A pause stops the clock. `restAfter` holds an estimate, for planned time and comparisons. There is no open-ended block such as an AMRAP; use timed sets in a circuit.
 - **Load.** `per-hand` is one implement; the exercise's `implementCount` gives the total. `bodyweight` is the change from body weight, negative when assisted. One exercise uses one unit throughout a phase. Results may use another unit.
 - **Rounding.** Convert and compare unrounded. Only `roundForDisplay`, `formatWeight` and `formatLoad` round, to 0.1.
 - **Schedule changes are exceptions.** `schedule` keeps original dates. Read effective dates from `resolveSchedule` and the workout to perform from `applySubstitutions`. `by` says whether the athlete or the coach made the change.
@@ -43,7 +44,8 @@ The catalog is fixed in code. To add a movement, add an entry; never change what
 ## Profile and body metrics
 
 - **Loadings** are written in the unit on the implement: `steps` (dumbbells, stacks), `plates` (bar plus pairs) or `fixed` (kettlebells). `roundDownToIncrement` never rounds up and says why when nothing fits.
-- **Sensitive** profile fields are `SENSITIVE_PROFILE_FIELDS` (goals, restrictions, preferences). Every body metric is sensitive.
+- **Sensitive** profile fields are `SENSITIVE_PROFILE_FIELDS` (goals, restrictions, preferences, background). Every body metric is sensitive.
+- **Background** is what the athlete says about the past: experience, earlier phases, reference lifts. It is text for the coach. Analytics never read it, so it cannot become a session, a record or evidence for a target.
 - **As entered.** A metric keeps the value and unit typed. `metricInUnit` converts for display only, so switching units back shows the original.
 - **Corrections** add revisions under one `id`; `voided` removes the entry. `resolveEffectiveMetrics` takes an `asOf` instant, `latestBodyWeight` also a local date.
 - There are no photo or wearable fields, and unknown fields are errors.

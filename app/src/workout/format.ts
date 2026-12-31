@@ -20,6 +20,7 @@ const EQUIPMENT_LABELS: Record<Equipment, string> = {
   sled: 'Sled',
   'jump-rope': 'Jump rope',
   box: 'Box',
+  tire: 'Tire',
 };
 export const equipmentLabel = (item: Equipment) => EQUIPMENT_LABELS[item];
 

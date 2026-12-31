@@ -79,12 +79,20 @@ const blockBase = {
   name: NameSchema.optional(),
   rounds: z.int().min(1).max(50).describe('Each movement needs exactly this many sets'),
   notes: NoteSchema.optional(),
+  intervalSeconds: z
+    .int()
+    .min(10)
+    .max(3600)
+    .optional()
+    .describe(
+      'Each round starts this long after the one before, as in an EMOM (60). Rest is whatever is left, so prescribe rest after a round only for the last one',
+    ),
 };
 const groupedBlock = {
   ...blockBase,
   movements: z.array(MovementSchema).min(2).max(12).describe('In execution order'),
   transitionSeconds: RestSecondsSchema.describe('Between movements within a round'),
-  roundRestSeconds: RestSecondsSchema.describe('After each round'),
+  roundRestSeconds: RestSecondsSchema.describe('After each round. With intervalSeconds, only after the last one'),
 };
 
 export const SoloBlockSchema = z.strictObject({

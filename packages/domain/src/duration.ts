@@ -1,13 +1,5 @@
-import { toMeters } from './measure';
-import { flattenWorkout } from './steps';
-import type { SetTarget, Workout } from './workout';
-
-/** Rough pacing, used only for work the prescription does not time. */
-export const SECONDS_PER_REP = 3;
-export const SECONDS_PER_METER = 0.5;
-
-const workSeconds = ({ durationSeconds, distance, reps }: SetTarget): number =>
-  durationSeconds ?? (distance ? toMeters(distance) * SECONDS_PER_METER : (reps ?? 0) * SECONDS_PER_REP);
+import { flattenWorkout, workSeconds } from './steps';
+import type { Workout } from './workout';
 
 /** Work plus prescribed rest in canonical step order. Leaves out setup time, so it reads low. */
 export function estimateWorkoutSeconds(workout: Workout): number {

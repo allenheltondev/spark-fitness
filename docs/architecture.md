@@ -17,7 +17,7 @@ Version payloads. Use stable IDs, UTC instants, local calendar dates and IANA zo
 ~~~
 
 - Phase holds start date, duration, weekly emphasis, schedule, revision and exceptions. One occurrence can move independently. Republishing keeps started days, past days and the athlete's own changes.
-- Workout holds ordered blocks with solo, superset or circuit type, rounds, movement order and transition or round rest. Targets can vary by set. Support reps, duration or distance, plus explicit equipment and substitutions.
+- Workout holds ordered blocks with solo, superset or circuit type, rounds, movement order and transition or round rest. A block can instead start each round on a fixed interval. Targets can vary by set. Support reps, duration or distance, plus explicit equipment and substitutions.
 - Session snapshots the prescription at start. Each result links target ID, actual movement, load, reps or elapsed time, completion status, optional effort and feedback. Corrections supersede prior results. Keep readiness and mood optional.
 - Session state tracks block, round, movement, set, timer deadline and paused remainder. Persist each transition locally. Use absolute deadlines, recompute on resume and avoid auto-crediting work. Queue mutations by subject with operation IDs. A retry returns the same result. Surface conflicting revisions without silent overwrite. Clear private state on sign-out after handling unsynced changes.
 

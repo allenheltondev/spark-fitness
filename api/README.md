@@ -141,7 +141,7 @@ The local day comes from the profile's time zone, so both need a profile. A sess
 | Method and path | Permission |
 |---|---|
 | `GET /health` | None |
-| `GET /me`, `GET /profile` | read. Goals, restrictions and preferences also need sensitive |
+| `GET /me`, `GET /profile` | read. Goals, restrictions, preferences and background also need sensitive |
 | `PUT /profile` | plan. Sending those three also needs sensitive |
 | `GET /records/{type}`, `GET /export` | read, sensitive |
 | `GET /today` | read |
@@ -177,7 +177,7 @@ Session, history and metric lists are newest first; `order=asc` reverses them. "
 
 `POST /mcp-keys` takes `label`, `scopes` (always including `read`) and optional `days`, 90 by default and at most 366. The answer holds the key once. A retry of the same operation returns `key: null` with the key's details, because the secret is not stored; revoke it and create another. A sixth live key answers 422 `key_limit`. `DELETE` needs no body, and answers the same for a key that is already gone. It has no operation record: it deletes whatever is left of the key, even if one of its two items is missing or unreadable.
 
-`PUT /profile` replaces the whole profile. A caller without `spark/sensitive` cannot see or send goals, restrictions and preferences, and the stored ones are kept.
+`PUT /profile` replaces the whole profile. A caller without `spark/sensitive` cannot see or send goals, restrictions, preferences and background, and the stored ones are kept.
 
 `POST /targets/candidates` takes `{"requests":[{"exercise","sets","reps","restSeconds","targetRpe"}]}`, 1 to 20 of them, with `repsInReserve` in place of `targetRpe` if you prefer. It is a POST only because of the body: it writes nothing. `candidates` follows the order of the requests. [Target weights](../packages/analytics/README.md#target-weights) gives the rules.
 
@@ -189,7 +189,7 @@ Errors are `{"error":{"code","message","requestId"}}`.
 
 | Status | Code | Extra |
 |---|---|---|
-| 400, 413 | `invalid_json`, `body_too_large` (256 KB), `response_too_large` (5 MB) | |
+| 400, 413 | `invalid_json`, `body_too_large` (1 MB), `response_too_large` (5 MB) | |
 | 401 | `unauthenticated` | The log has the reason; the caller does not |
 | 403 | `forbidden` | |
 | 404, 405 | `not_found`, `method_not_allowed` | |

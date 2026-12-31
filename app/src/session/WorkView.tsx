@@ -4,7 +4,7 @@ import type { ReactNode, Ref } from 'react';
 import { shortDate } from '../dates';
 import { MusicSlot } from '../musicSlot';
 import { requiredEquipment } from '../workout/estimate';
-import { equipmentLabel, exerciseName, formatMeasure } from '../workout/format';
+import { equipmentLabel, exerciseName, formatMeasure, formatSeconds } from '../workout/format';
 import { blockTitle } from '../workout/WorkoutPreview';
 import { describeWork } from './format';
 import { BigTarget, EnergyLine, Heading, LastSet, MoveCards, SetDots, TimerRing } from './parts';
@@ -50,7 +50,10 @@ export function WorkView({ training, step, block, now, heading, celebration, dis
     <>
       <Heading ref={heading} eyebrow={blockLabel(block, step, steps)} title={superset ? blockTitle(block) : name}>
         <p className="train__position">
-          <span>{position}</span>
+          <span>
+            {position}
+            {step.intervalSeconds !== undefined && ` · Every ${formatSeconds(step.intervalSeconds)}`}
+          </span>
           <SetDots steps={steps.filter(({ movementId }) => movementId === step.movementId)} state={state} current={step.targetId} />
         </p>
       </Heading>

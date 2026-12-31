@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { createMcpKey, listMcpKeys, revokeMcpKey } from '@spark/api';
+import { createMcpKey, listMcpKeys, MAX_BODY_BYTES, revokeMcpKey } from '@spark/api';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startDevStack } from './dev/server';
 import { createHandlerFromEnv } from './handlers/mcp';
@@ -149,7 +149,7 @@ describe('authentication', () => {
     const stream = await fetch(`${world.url}/mcp`, { headers });
     expect([stream.status, stream.headers.get('allow')]).toEqual([405, 'POST']);
     expect((await world.post(LIST, { ...headers, origin: 'https://elsewhere.invalid' })).status).toBe(403);
-    expect((await world.post({ ...LIST, params: { filler: 'x'.repeat(300_000) } }, headers)).status).toBe(413);
+    expect((await world.post({ ...LIST, params: { filler: 'x'.repeat(MAX_BODY_BYTES) } }, headers)).status).toBe(413);
   });
 
   it('logs calls by key ID, without secrets, identity or arguments', async () => {

@@ -15,7 +15,9 @@ export const blockTitle = (block: Block) =>
   block.name ?? (block.type === 'solo' ? exerciseName(block.movements[0]!.exercise) : BLOCK_LABELS[block.type]);
 
 export const blockKind = (block: Block) =>
-  `${BLOCK_LABELS[block.type]} · ${plural(block.rounds, block.type === 'solo' ? 'set' : 'round')}`;
+  `${BLOCK_LABELS[block.type]} · ${plural(block.rounds, block.type === 'solo' ? 'set' : 'round')}${
+    block.intervalSeconds === undefined ? '' : ` · Every ${formatSeconds(block.intervalSeconds)}`
+  }`;
 
 export function WorkoutSummary({ workout }: { workout: Workout }) {
   const equipment = requiredEquipment(workout);
@@ -108,7 +110,12 @@ function BlockDetail({
 }) {
   return (
     <div className="detail">
-      {block.type !== 'solo' && (
+      {block.intervalSeconds !== undefined && (
+        <p className="muted">
+          A new {block.type === 'solo' ? 'set' : 'round'} starts every {formatSeconds(block.intervalSeconds)}. Rest with the time you have left.
+        </p>
+      )}
+      {block.type !== 'solo' && block.intervalSeconds === undefined && (
         <p className="muted">
           Rest {formatSeconds(block.transitionSeconds)} between moves, {formatSeconds(block.roundRestSeconds)} after each round
         </p>

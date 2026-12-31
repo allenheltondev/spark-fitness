@@ -22,13 +22,13 @@ describe('getAthleteContext', () => {
     const profile = { schemaVersion: 1, timeZone: 'America/Chicago', preferredUnit: 'lb', goals: 'Synthetic goal' } as const;
     await updateProfile(a, op(1, profile), monday, { sensitive: true });
     const partial = await getAthleteContext(a, monday);
-    expect(partial).toMatchObject({ today: '2026-01-12', withheld: ['goals', 'restrictions', 'preferences'] });
+    expect(partial).toMatchObject({ today: '2026-01-12', withheld: ['goals', 'restrictions', 'preferences', 'background'] });
     expect(partial.missing).toEqual(['preferredLengthUnit', 'equipment', 'availability']);
     expect(partial).not.toHaveProperty('bodyWeight');
     expect(JSON.stringify(partial)).not.toContain('Synthetic goal');
     const full = await getAthleteContext(a, monday, { sensitive: true });
     expect(full).toMatchObject({ profile: { goals: 'Synthetic goal' }, withheld: [], bodyWeight: null });
-    expect(full.missing).toEqual(['preferredLengthUnit', 'equipment', 'availability', 'restrictions', 'preferences']);
+    expect(full.missing).toEqual(['preferredLengthUnit', 'equipment', 'availability', 'restrictions', 'preferences', 'background']);
   });
 });
 

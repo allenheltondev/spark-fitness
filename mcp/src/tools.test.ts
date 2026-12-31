@@ -459,7 +459,7 @@ describe('body weight', () => {
 });
 
 describe('profile', () => {
-  const PRIVATE = { goals: 'SECRET goals', restrictions: 'SECRET restrictions', preferences: 'SECRET preferences' };
+  const PRIVATE = { goals: 'SECRET goals', restrictions: 'SECRET restrictions', preferences: 'SECRET preferences', background: 'SECRET background' };
   const editable = ({ revision: _, updatedAt: __, ...rest }: Record<string, unknown>) => rest;
 
   it('keeps private text from a coach without the sensitive permission, who can neither write nor erase it', async () => {

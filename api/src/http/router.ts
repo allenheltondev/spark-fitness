@@ -20,7 +20,8 @@ import type { ServiceContext } from '../services/operations';
 import type { Table } from '../store/table';
 import { createTenantStore, type PageOptions, type TenantStore } from '../store/tenantStore';
 
-export const MAX_BODY_BYTES = 256 * 1024;
+/** Room for a detailed phase of eight weeks or more, sent whole. Storage has its own limit, in `reconcile`. */
+export const MAX_BODY_BYTES = 1024 * 1024;
 /** Lambda caps responses at 6 MB. */
 export const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 

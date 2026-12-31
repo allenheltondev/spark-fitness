@@ -37,6 +37,7 @@ export const EQUIPMENT_NAMES: Record<Equipment, string> = {
   sled: 'Sled',
   'jump-rope': 'Jump rope',
   box: 'Box',
+  tire: 'Tire',
 };
 
 export type LoadingType = Loading['type'] | 'none';

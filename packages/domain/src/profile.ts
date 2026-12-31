@@ -137,12 +137,15 @@ export const AthleteProfileSchema = z.strictObject({
   goals: NoteSchema.optional(),
   restrictions: NoteSchema.optional(),
   preferences: NoteSchema.optional(),
+  background: NoteSchema.optional().describe(
+    'Training history as the athlete tells it, such as experience, past phases and reference lifts. Never counts as a logged result or a record',
+  ),
   updatedAt: InstantSchema.optional(),
 });
 export type AthleteProfile = z.infer<typeof AthleteProfileSchema>;
 
 /** Free text the athlete wrote about themselves. Reading or writing it needs the sensitive permission. */
-export const SENSITIVE_PROFILE_FIELDS = ['goals', 'restrictions', 'preferences'] as const;
+export const SENSITIVE_PROFILE_FIELDS = ['goals', 'restrictions', 'preferences', 'background'] as const;
 export type SensitiveProfileField = (typeof SENSITIVE_PROFILE_FIELDS)[number];
 
 export const lengthUnitOf = (profile: Pick<AthleteProfile, 'preferredUnit' | 'preferredLengthUnit'>): LengthUnit =>
