@@ -73,6 +73,15 @@ describe('strength score', () => {
     expect(score({ window: { from: '2026-06-02' } }).score).toMatchObject({ missing: { code: 'incomplete_total' } });
   });
 
+  it('takes no body weight from before the window, even a recent one', () => {
+    const window = { from: '2026-06-10', to: '2026-06-30' };
+    const sessions = [lifts('s1', '2026-06-15')];
+    const { score: metric, inputs } = score({ window, bodyWeights: [weighed('2026-06-05')] }, sessions);
+    expect(metric).toMatchObject({ missing: { code: 'body_weight_unavailable', message: 'No body weight is logged from 2026-06-10 through 2026-06-30.' } });
+    expect(inputs).toBeNull();
+    expect(score({ window, bodyWeights: [weighed('2026-06-10')] }, sessions).score.status).toBe('available');
+  });
+
   it('is part of the shared summary', () => {
     const source = input([lifts('s1', '2026-06-01')], { asOf: '2026-06-30T12:00:00.000Z', strengthSex: 'male', bodyWeights: [weighed('2026-06-20')] });
     expect(progressSummary(source, UTC).strengthScore).toEqual(strengthScore(source, UTC));

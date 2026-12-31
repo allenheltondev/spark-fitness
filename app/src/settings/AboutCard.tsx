@@ -2,7 +2,7 @@ import { lengthUnitOf, PERSONAL_PROFILE_FIELDS, type StrengthSex } from '@spark/
 import { Button, Card } from '@spark/ui';
 import { useState, type FormEvent } from 'react';
 import { Choice, errorsOf, SaveStatus, TextInput, toNumber } from './fields';
-import { heightDraft, heightOf, profileIssues } from './profileForms';
+import { heightDraft, heightIssues, heightOf, profileIssues } from './profileForms';
 import type { ProfileCardProps } from './UnitsCard';
 import { inputOf } from './useProfile';
 import { useSave } from './useSave';
@@ -32,7 +32,10 @@ export function AboutCard({ profile, save, reload }: ProfileCardProps) {
       height: untouched ? profile?.height : heightOf(height, unit),
       strengthSex: strengthSex || undefined,
     };
-    const issues = profileIssues({ ...inputOf(profile), ...changes });
+    const parts = untouched ? [] : heightIssues(height, unit);
+    const whole = profileIssues({ ...inputOf(profile), ...changes });
+    // A wrong box explains more than the wrong total it makes.
+    const issues = [...parts, ...whole.filter(({ path }) => parts.length === 0 || !path.startsWith('height'))];
     if (issues.length > 0) return invalid(issues);
     void run(changes, (operationId) => save(operationId, changes));
   }
@@ -68,13 +71,14 @@ export function AboutCard({ profile, save, reload }: ProfileCardProps) {
               inputMode="numeric"
               value={height.feet}
               onChange={(event) => setHeight({ ...height, feet: event.target.value })}
-              error={heightError}
+              error={errors.get('height.feet') ?? (height.feet ? heightError : undefined)}
             />
             <TextInput
               label="Height, inches"
               inputMode="decimal"
               value={height.inches}
               onChange={(event) => setHeight({ ...height, inches: event.target.value })}
+              error={errors.get('height.inches') ?? (height.feet ? undefined : heightError)}
               hint="Helps a coach plan. It changes none of your numbers."
             />
           </>
@@ -92,7 +96,7 @@ export function AboutCard({ profile, save, reload }: ProfileCardProps) {
         <Button type="submit" block disabled={state.status === 'saving'}>
           Save about you
         </Button>
-        <SaveStatus state={state} shown={[...PERSONAL_PROFILE_FIELDS, 'height.value']} onReload={reload} />
+        <SaveStatus state={state} shown={[...PERSONAL_PROFILE_FIELDS, 'height.value', 'height.feet', 'height.inches']} onReload={reload} />
       </form>
     </Card>
   );

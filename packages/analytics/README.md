@@ -82,7 +82,7 @@ DOTS v1 is total × 500 ÷ P(body weight), both in kg, where P is a fourth-degre
 - **Body weight:** the latest reading, at most 42 days old.
 - **Sex:** which formula to use, from the profile. Not given and `undisclosed` both mean no score, and only the first asks. There is no default and no average of the two.
 - **Privacy:** the score with its total gives body weight away, so without the sensitive permission the answer is `private`, whether or not anything is filled in.
-- **Window:** a window that ended earlier moves both periods back to its last day.
+- **Window:** a window that ended earlier moves both periods back to its last day. One that starts later shortens both: neither a lift nor a weigh-in from before it counts.
 
 Example: a woman at 60 kg with a 300 kg total scores 332.6. A man at 100 kg with 500 kg scores 307.8.
 

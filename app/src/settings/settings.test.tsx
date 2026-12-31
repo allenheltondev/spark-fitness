@@ -195,6 +195,33 @@ describe('about you', () => {
     expect(api.putProfile.mock.calls[1]![0].payload.height).toEqual({ value: 68, unit: 'in' });
   });
 
+  it.each([
+    ['5', '21', 'Height, inches'],
+    ['6', '-2', 'Height, inches'],
+    ['5', '12', 'Height, inches'],
+    ['5.5', '', 'Height, feet'],
+    ['-1', '80', 'Height, feet'],
+  ])('refuses %s ft %s in at the box that is wrong', async (feet, inches, wrong) => {
+    await open();
+    const about = card('About you');
+    type(about, 'Height, feet', feet);
+    type(about, 'Height, inches', inches);
+    press(about, 'Save about you');
+    for (const label of ['Height, feet', 'Height, inches']) {
+      expect(about.getByLabelText(label)).toHaveAttribute('aria-invalid', String(label === wrong || (feet === '-1' && label === 'Height, inches')));
+    }
+    expect(api.putProfile).not.toHaveBeenCalled();
+  });
+
+  it('takes a height in inches alone', async () => {
+    await open();
+    const about = card('About you');
+    type(about, 'Height, inches', '67.5');
+    press(about, 'Save about you');
+    await about.findByText('Saved');
+    expect(api.putProfile.mock.calls[0]![0].payload.height).toEqual({ value: 67.5, unit: 'in' });
+  });
+
   it('explains an impossible height next to its box and sends nothing', async () => {
     await open();
     const about = card('About you');

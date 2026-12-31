@@ -57,8 +57,12 @@ export function strengthScore(source: AnalyticsSource, { timeZone }: { timeZone:
   const reading = dataset.bodyWeights.findLast(
     ({ measuredAt }) => compareInstants(measuredAt, asOf) <= 0 && localDateInZone(measuredAt, timeZone) <= to,
   );
-  if (!reading) return missing('body_weight_unavailable', 'No body weight is logged.');
-  const weighedOn = localDateInZone(reading.measuredAt, timeZone);
+  const weighedOn = reading && localDateInZone(reading.measuredAt, timeZone);
+  // The window limits every input, so a weigh-in before it does not carry over.
+  if (!weighedOn || (window.from !== undefined && weighedOn < window.from)) {
+    const period = window.from === undefined ? '' : ` from ${window.from} through ${to}`;
+    return missing('body_weight_unavailable', `No body weight is logged${period}.`);
+  }
   if (weighedOn <= addDays(to, -SCORE_RULES.bodyWeightDays)) {
     return missing('stale', `The latest body weight is from ${weighedOn}. The score needs one from the last ${SCORE_RULES.bodyWeightDays} days.`);
   }
