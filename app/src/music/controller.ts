@@ -1,4 +1,5 @@
-import { MusicError, type Command, type MusicPort, type MusicProblem, type Playback } from './types';
+import type { MusicMood } from '../musicSlot';
+import { MusicError, type Playlist, type Command, type MusicPort, type MusicProblem, type Playback } from './types';
 
 export type MusicNotice = MusicProblem | 'offline' | 'denied' | 'failed';
 
@@ -45,6 +46,7 @@ export class MusicController {
   ) {}
 
   getState = (): MusicState => this.state;
+  getPicks = () => this.port.picks;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
@@ -98,24 +100,51 @@ export class MusicController {
 
   disconnect = () => this.drop();
 
-  press = async (command: Command) => {
+  pick = (mood: MusicMood, playlist: string | undefined) => {
+    void this.port.pick(mood, playlist);
+    this.notify();
+  };
+
+  /** Starts the playlist chosen for a mood. False when nothing started. */
+  play = (mood: MusicMood): Promise<boolean> => {
+    const playlist = this.port.picks[mood];
+    return playlist ? this.press('play', playlist) : Promise.resolve(false);
+  };
+
+  /** The athlete's playlists, or why they cannot be shown. */
+  playlists = async (): Promise<Playlist[] | MusicNotice> => {
+    if (!navigator.onLine) return 'offline';
+    if (this.limited()) return 'limited';
+    const { era } = this;
+    try {
+      return await this.port.playlists();
+    } catch (error) {
+      const problem = error instanceof MusicError ? error.problem : 'unavailable';
+      if (era === this.era) this.failStale(error);
+      return problem;
+    }
+  };
+
+  press = async (command: Command, playlist?: string): Promise<boolean> => {
     const { state } = this;
-    if (state.status !== 'connected' || state.busy || !navigator.onLine || this.limited()) return;
+    if (state.status !== 'connected' || state.busy || !navigator.onLine || this.limited()) return false;
     const era = this.era;
     this.version += 1;
     // A read that is already due would start under this command and could end it early.
     clearTimeout(this.timer);
     this.set({ ...state, busy: true });
     try {
-      await this.port.send(command);
-      if (era !== this.era || this.state.status !== 'connected') return;
+      await this.port.send(command, playlist);
+      if (era !== this.era || this.state.status !== 'connected') return false;
       const { playback } = this.state;
       // A wait that an older read was given still holds, so the controls stay closed for it.
       this.set({ status: 'connected', playback: playback && { ...playback, playing: command !== 'pause' }, busy: false, ...(this.limited() && { notice: 'limited' as const }) });
+      return true;
     } catch (error) {
-      if (era !== this.era) return;
+      if (era !== this.era) return false;
       this.keepNoticeUntil = Date.now() + NOTICE_MS;
       this.fail(error);
+      return false;
     } finally {
       if (era === this.era) {
         this.version += 1;
@@ -132,7 +161,7 @@ export class MusicController {
   }
 
   private connected() {
-    this.set({ status: 'connected', playback: undefined, busy: false });
+    this.set({ status: 'connected', playback: undefined, busy: false, ...(!navigator.onLine && { notice: 'offline' as const }) });
     this.delay = POLL_MS;
     this.readIn(0);
   }
@@ -164,7 +193,7 @@ export class MusicController {
     const { state } = this;
     // A press reads again when it is answered, so no new read starts under it.
     if (state.status !== 'connected' || state.busy || state.notice === 'premium' || !this.watchers || !navigator.onLine || document.visibilityState === 'hidden') return;
-    const wait = this.dueAt - Date.now();
+    const wait = Math.max(this.dueAt, this.limitedUntil) - Date.now();
     if (wait <= 0) void this.read();
     // Through here again, so that whatever changed while waiting is checked.
     else this.timer = setTimeout(this.schedule, wait);
@@ -178,10 +207,10 @@ export class MusicController {
       const playback = await this.port.read();
       // An answer that a command has overtaken says nothing about now: it keeps the wait a 429 asked for.
       if (era !== this.era || version !== this.version) return;
-      this.limitedUntil = 0;
       this.delay = POLL_MS;
       if (navigator.onLine && this.state.status === 'connected') {
-        const notice = playback === null ? 'no-device' : this.kept();
+        // Another request may have been limited while this one was on its way.
+        const notice = this.limited() ? 'limited' : playback === null ? 'no-device' : this.kept();
         this.set({ status: 'connected', playback, busy: this.state.busy, ...(notice && { notice }) });
       }
     } catch (error) {
@@ -199,7 +228,7 @@ export class MusicController {
   }
 
   /**
-   * A read that a command has overtaken. Its failure must not replace the playback the command confirmed
+   * A read that a command has overtaken, or one that playback does not depend on. Its failure must not replace the playback the command confirmed
    * or end a command that is still waiting. A rate limit and a dead credential still hold.
    */
   private failStale(error: unknown) {
@@ -231,6 +260,10 @@ export class MusicController {
 
   private set(state: MusicState) {
     this.state = state;
+    this.notify();
+  }
+
+  private notify() {
     this.listeners.forEach((listener) => listener());
   }
 }

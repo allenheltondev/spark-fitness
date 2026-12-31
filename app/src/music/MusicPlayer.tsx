@@ -23,7 +23,7 @@ export const NOTICES: Record<MusicNotice, string> = {
 /** Spotify's own file. Its guidelines ask for at least 21px, clear space of half its height and no changes. */
 const icon = Object.values(import.meta.glob<string>('./brand/spotify-icon.svg', { eager: true, query: '?url', import: 'default' }))[0];
 
-const OpenSpotify = () => (
+export const OpenSpotify = () => (
   <span className="music__brand">
     {icon && <img src={icon} alt="" width="24" height="24" />}
     OPEN SPOTIFY

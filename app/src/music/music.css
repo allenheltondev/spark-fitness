@@ -131,3 +131,24 @@
   color: var(--spark-ivory);
   font-weight: 800;
 }
+
+.music__picks,
+.music__pick,
+.music__start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spark-space-2);
+  min-width: 0;
+}
+
+.music__picks {
+  gap: var(--spark-space-3);
+}
+
+.music__pick .music__link {
+  align-self: flex-start;
+}
+
+.music__start .spark-btn {
+  text-align: center;
+}

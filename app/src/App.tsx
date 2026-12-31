@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNod
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { SignInScreen, useAuth } from './auth';
 import { CalendarIcon, ProgressIcon, SettingsIcon, TodayIcon } from './icons';
-import { MusicBoundary, MusicContext, type MusicViews } from './musicSlot';
+import { forgetMusic, MusicBoundary, MusicContext, type MusicViews } from './musicSlot';
 import { createAccounts, OfflineProvider, SyncNotice } from './offline';
 import { CalendarScreen } from './screens/CalendarScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
@@ -60,6 +60,8 @@ function MusicHost({ subject, children }: { subject: string; children: ReactNode
   const [views, setViews] = useState<MusicViews | null>(null);
   const [Music, setMusic] = useState<Awaited<ReturnType<NonNullable<typeof loadMusic>>>['default']>();
   useEffect(() => {
+    // A build without music deletes what an earlier one with it kept.
+    if (!loadMusic) forgetMusic().catch(() => {});
     // Without it, training is silent.
     loadMusic?.().then((module) => setMusic(() => module.default), () => {});
   }, []);
@@ -79,6 +81,7 @@ function MusicHost({ subject, children }: { subject: string; children: ReactNode
 function SignedOut() {
   useEffect(() => {
     createAccounts().sweep(null).catch(() => {});
+    forgetMusic().catch(() => {});
   }, []);
   return <SignInScreen />;
 }

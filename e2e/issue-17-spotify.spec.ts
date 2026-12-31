@@ -141,7 +141,10 @@ const stored = (page: Page) =>
       }
       db.close();
     }
-    return JSON.stringify(kept);
+    // Bytes as text, so that a secret written in the clear cannot hide in a buffer.
+    return JSON.stringify(kept, (_, value: unknown) =>
+      value instanceof ArrayBuffer || ArrayBuffer.isView(value) ? new TextDecoder('latin1').decode(value) : value,
+    );
   });
 
 test('connects, controls music by tap, and keeps logging to one tap', async ({ page }) => {
@@ -195,6 +198,55 @@ test('connects, controls music by tap, and keeps logging to one tap', async ({ p
     expect(kept).not.toMatch(/Cardboard Thunder|Paper Lantern|spotify/i);
   }
   expect(outside).toEqual([]);
+});
+
+test('a playlist for how the workout opens starts from Today with one tap', async ({ page }) => {
+  await signIn(page, APP_URL);
+  await button(page, 'Connect Spotify').tap();
+  await expect(card(page).getByText(FIRST)).toBeVisible();
+  await goTo(page, 'Today');
+  await expect(page.getByRole('link', { name: 'Choose your workout playlists' })).toBeVisible();
+  await page.getByRole('link', { name: 'Choose your workout playlists' }).tap();
+  for (const [mood, name] of [['Easy', 'Slow Lantern Drift'], ['Working', 'Steady Cardboard Hours'], ['All out', 'Loudest Imaginary Garage']] as const) {
+    await card(page).getByRole('combobox', { name: new RegExp(`^${mood}`) }).selectOption(name);
+  }
+  await page.getByRole('heading', { name: 'Workout playlists' }).scrollIntoViewIfNeeded();
+  await shot(page, 'playlists');
+  expect(await fitsWidth(page)).toBe(true);
+  expect((await music(page)).commands).toEqual([]);
+
+  await goTo(page, 'Today');
+  const play = button(page, 'Play Easy playlist');
+  await expect(play).toBeEnabled();
+  expect((await play.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await shot(page, 'today-play');
+  await play.tap();
+  await advance(page, 1);
+  await expect(page.getByText(SECOND)).toBeVisible();
+  await shot(page, 'today-playing');
+  expect((await music(page)).commands).toEqual(['play inventedDrift']);
+
+  await simulate(page, 'no-device');
+  await advance(page, 15);
+  await expect(page.getByRole('link', { name: 'Open Easy playlist in Spotify' })).toBeVisible();
+  await shot(page, 'today-no-device');
+
+  // Larger text, by keyboard.
+  await simulate(page, 'playing');
+  await advance(page, 15);
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  await play.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await music(page)).commands.length).toBe(2);
+  expect(await fitsWidth(page)).toBe(true);
+  await shot(page, 'today-large-text');
+
+  // Training never touches it, and Spark still starts in one tap.
+  await button(page, 'Start workout').tap();
+  await button(page, 'Nailed it').tap();
+  await expect.poll(() => logged(page)).toEqual(['squat-1']);
+  expect((await music(page)).commands).toHaveLength(2);
+  expect(await stored(page)).not.toMatch(/Slow Lantern|invented/i);
 });
 
 test('an expired connection leaves training alone and waits for a tap to reconnect', async ({ page }) => {
@@ -305,22 +357,22 @@ test('works by keyboard at 200% text with reduced motion', async ({ page }) => {
   await expect(h1(page, 'Rest')).toBeFocused();
 });
 
-test('the real adapter connects with PKCE and controls the active device', async ({ page, context }) => {
+/** Spotify's side of the real adapter, with invented answers. */
+async function answerSpotify(context: BrowserContext) {
   const asked: string[] = [];
   let tokens = 0;
-  let revoked = false;
-  let consent: URLSearchParams | undefined;
-  const cors = { 'access-control-allow-origin': REAL_URL, 'access-control-allow-headers': 'authorization', 'access-control-allow-methods': 'GET, PUT, POST' };
+  const spotify = { asked, revoked: false, consent: undefined as URLSearchParams | undefined };
+  const cors = { 'access-control-allow-origin': REAL_URL, 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, PUT, POST' };
   await context.route('https://accounts.spotify.com/**', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/authorize') {
-      consent = url.searchParams;
-      return route.fulfill({ status: 302, headers: { location: `${REAL_URL}/settings?code=invented-code&state=${consent.get('state')}` } });
+      spotify.consent = url.searchParams;
+      return route.fulfill({ status: 302, headers: { location: `${REAL_URL}/settings?code=invented-code&state=${spotify.consent.get('state')}` } });
     }
     const form = new URLSearchParams(route.request().postData()!);
     asked.push(form.get('grant_type')!);
     expect(form.has('client_secret')).toBe(false);
-    if (revoked) return route.fulfill({ status: 400, headers: cors, json: { error: 'invalid_grant' } });
+    if (spotify.revoked) return route.fulfill({ status: 400, headers: cors, json: { error: 'invalid_grant' } });
     tokens += 1;
     return route.fulfill({ headers: cors, json: { access_token: `invented-access-${tokens}`, refresh_token: 'invented-refresh', expires_in: 3600 } });
   });
@@ -328,10 +380,14 @@ test('the real adapter connects with PKCE and controls the active device', async
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     if (request.method() !== 'GET') {
-      asked.push(`${request.method()} ${new URL(request.url()).pathname}`);
+      const body = request.postDataJSON() as { context_uri?: string } | null;
+      asked.push([request.method(), new URL(request.url()).pathname, body?.context_uri].filter(Boolean).join(' '));
       return route.fulfill({ status: 204, headers: cors });
     }
-    if (revoked) return route.fulfill({ status: 401, headers: cors, json: {} });
+    if (spotify.revoked) return route.fulfill({ status: 401, headers: cors, json: {} });
+    if (new URL(request.url()).pathname === '/v1/me/playlists') {
+      return route.fulfill({ headers: cors, json: { items: [{ id: 'inventedWire', name: 'Invented Wire Warm-up' }], next: null } });
+    }
     return route.fulfill({
       headers: cors,
       json: {
@@ -342,22 +398,26 @@ test('the real adapter connects with PKCE and controls the active device', async
       },
     });
   });
+  return spotify;
+}
 
+test('the real adapter connects with PKCE and controls the active device', async ({ page, context }) => {
+  const spotify = await answerSpotify(context);
   await signIn(page, REAL_URL);
   await button(page, 'Connect Spotify').tap();
   await expect(card(page).getByText('Invented Over The Wire')).toBeVisible();
   // Spotify only returns to the registered address. The app shows the section from there.
   expect(page.url()).toBe(`${REAL_URL}/settings/music`);
-  expect(consent!.get('redirect_uri')).toBe(`${REAL_URL}/settings`);
-  expect(consent!.get('code_challenge_method')).toBe('S256');
+  expect(spotify.consent!.get('redirect_uri')).toBe(`${REAL_URL}/settings`);
+  expect(spotify.consent!.get('code_challenge_method')).toBe('S256');
   expect(await stored(page)).not.toMatch(/invented-|spotify/i);
 
   await startWorkout(page);
   await button(page, 'Pause music').tap();
   await expect(button(page, 'Play music')).toBeVisible();
-  expect(asked).toEqual(['authorization_code', 'PUT /v1/me/player/pause']);
+  expect(spotify.asked).toEqual(['authorization_code', 'PUT /v1/me/player/pause']);
 
-  revoked = true;
+  spotify.revoked = true;
   // The next poll is due 15 seconds after an answer, which arrives in real time.
   await expect(async () => {
     await advance(page, 5);
@@ -367,10 +427,41 @@ test('the real adapter connects with PKCE and controls the active device', async
   await button(page, 'Nailed it').tap();
   await expect.poll(() => logged(page)).toEqual(['squat-1']);
 
-  // Tokens live in memory only, so a reload is silent.
+  // Nothing is left to come back to.
   await page.reload();
   await expect(h1(page, 'Rest')).toBeVisible();
   await expect(player(page)).toHaveCount(0);
+  expect(outside).toEqual([]);
+});
+
+test('a reload mid-workout keeps music and playlists, and signing out deletes them', async ({ page, context }) => {
+  const spotify = await answerSpotify(context);
+  const kept = () => page.evaluate(async () => (await indexedDB.databases()).map(({ name }) => name).includes('spark-music'));
+  await signIn(page, REAL_URL);
+  await button(page, 'Connect Spotify').tap();
+  await expect(card(page).getByText('Invented Over The Wire')).toBeVisible();
+  await card(page).getByRole('combobox', { name: /^Easy/ }).selectOption('Invented Wire Warm-up');
+  await page.reload();
+  await expect(card(page).getByRole('combobox', { name: /^Easy/ })).toHaveValue('inventedWire');
+  expect(await stored(page)).not.toMatch(/invented|spotify/i);
+
+  await goTo(page, 'Today');
+  await button(page, 'Play Easy playlist').tap();
+  await expect.poll(() => spotify.asked.at(-1)).toBe('PUT /v1/me/player/play spotify:playlist:inventedWire');
+  await button(page, 'Start workout').tap();
+  await expect(h1(page, 'Back squat')).toBeVisible();
+  await page.reload();
+  await expect(player(page).getByText('Invented Over The Wire')).toBeVisible();
+  expect(spotify.asked.filter((what) => what === 'authorization_code')).toHaveLength(1);
+
+  await page.goto(`${REAL_URL}/settings`);
+  expect(await kept()).toBe(true);
+  await button(page, 'Sign out').tap();
+  await expect(button(page, 'Continue as Borealis')).toBeVisible();
+  await expect.poll(kept).toBe(false);
+  await button(page, 'Continue as Borealis').tap();
+  await openSection(page, 'Music');
+  await expect(button(page, 'Connect Spotify')).toBeVisible();
   expect(outside).toEqual([]);
 });
 

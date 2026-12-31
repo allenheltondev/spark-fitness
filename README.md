@@ -2,7 +2,7 @@
 
 Spark is a mobile workout companion. Preview the whole session, train one block at a time, and race your own history. Spark the character shows how hard to push, then finds something ridiculous to do during rest.
 
-**Status** • In progress. Today, Calendar, guided training, offline logging and sync, progress charts and trends, target weights, settings and the MCP server for coaches exist. Staging and production are [deployed](docs/deployment.md). The whole coaching loop passes an automated [acceptance run](docs/acceptance.md) for two athletes; its checks on real devices and accounts are still to do. A private [Spotify prototype](docs/spotify.md) is off by default and tested only against a simulated player. Follow the [build order](docs/roadmap.md).
+**Status** • In progress. Today, Calendar, guided training, offline logging and sync, progress charts and trends, target weights, settings and the MCP server for coaches exist. Staging and production are [deployed](docs/deployment.md). The whole coaching loop passes an automated [acceptance run](docs/acceptance.md) for two athletes; its checks on real devices and accounts are still to do. A private [Spotify prototype](docs/spotify.md), with a playlist for how each workout opens, is off by default and tested only against a simulated player. Follow the [build order](docs/roadmap.md).
 
 [Build order](docs/roadmap.md) · [Design and motion](docs/design.md) · [Architecture](docs/architecture.md) · [Analytics](docs/analytics.md) · [Acceptance](docs/acceptance.md) · [Coaching](COACH.md) · [Contributing agents](AGENTS.md)
 
