@@ -21,7 +21,7 @@ npm run dev -w @spark/app          # opens as a fictional athlete, no API
 npm run dev -w @spark/api -- --seed   # local API, in-memory store, synthetic tokens
 ~~~
 
-Run one workspace with `-w`, for example `npm test -w @spark/domain`. Set `E2E_PORT` if 5173 is taken. Specs write synthetic phone evidence to `docs/evidence/issue-<n>/`. The character playground at `/playground` exists only in dev builds. Deployment and rollback steps are in [docs/deployment.md](docs/deployment.md), written but not executed. The playground includes illustrated and placeholder clips. See [docs/sprites-handoff.md](docs/sprites-handoff.md).
+Run one workspace with `-w`, for example `npm test -w @spark/domain`. Set `E2E_PORT` if 5173 is taken. Specs write synthetic phone evidence to `docs/evidence/issue-<n>/`. The character playground at `/playground` exists only in dev builds. Deployment and rollback steps are in [docs/deployment.md](docs/deployment.md), written but not executed. The playground includes all 21 illustrated clips. See [docs/sprites-handoff.md](docs/sprites-handoff.md).
 
 | Workspace | Holds |
 |---|---|
