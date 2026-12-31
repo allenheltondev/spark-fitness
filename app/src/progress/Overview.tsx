@@ -6,6 +6,7 @@ import { useProgressOverview } from '../data/progress';
 import { EmptyState } from '../screens/EmptyState';
 import { ErrorCard, Loading, StaleNotice } from '../screens/parts';
 import { shortDay } from './format';
+import { ScoreCard } from './ScoreCard';
 import { PhaseSelect } from './PhaseSelect';
 import { liftPath, Stats } from './RestDayStats';
 import { TrendSummary } from './Trends';
@@ -47,6 +48,7 @@ export function Overview({ phaseId, onPhase }: { phaseId: Id | undefined; onPhas
           ) : (
             <>
               <Stats data={data} celebrate />
+              <ScoreCard strength={data.strengthScore} />
               <TrendSummary />
               {others.length > 0 && (
                 <Card title="All other exercises">

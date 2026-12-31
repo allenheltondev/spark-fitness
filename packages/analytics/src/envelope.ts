@@ -12,6 +12,7 @@ export const METHODS = {
   'lifted-record': 'lifted-record-v1',
   'projected-total': 'projected-total-v1',
   'achieved-total': 'achieved-total-v1',
+  dots: 'dots-v1',
   density: 'density-v2',
   'ghost-lead': 'ghost-lead-v1',
   'ghost-benchmark': 'ghost-benchmark-v1',
@@ -98,6 +99,8 @@ export type MissingCode =
   | 'max_attempt'
   | 'review_required'
   | 'body_weight_unavailable'
+  | 'sex_not_given'
+  | 'sex_undisclosed'
   | 'equipment_unavailable'
   | 'increments_unknown'
   | 'below_minimum'

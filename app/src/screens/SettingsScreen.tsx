@@ -1,9 +1,11 @@
+import { lengthUnitOf } from '@spark/domain';
 import { Button, buttonClassName, Card, Screen } from '@spark/ui';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi } from '../api';
 import { useAuth } from '../auth';
 import { MusicSettingsSlot } from '../musicSlot';
+import { AboutCard } from '../settings/AboutCard';
 import { AvailabilityCard } from '../settings/AvailabilityCard';
 import { EquipmentCard } from '../settings/EquipmentCard';
 import { MeasurementsCard } from '../settings/MeasurementsCard';
@@ -38,6 +40,13 @@ export function SettingsScreen() {
             <EquipmentCard key={`equipment-${state.generation}`} profile={state.profile} save={save} reload={reload} />
             <AvailabilityCard key={`availability-${state.generation}`} profile={state.profile} save={save} reload={reload} />
             <NotesCard key={`notes-${state.generation}`} profile={state.profile} save={save} reload={reload} />
+            {/* Starts again when the length unit changes, because its height boxes do. */}
+            <AboutCard
+              key={`about-${state.generation}-${state.profile && lengthUnitOf(state.profile)}`}
+              profile={state.profile}
+              save={save}
+              reload={reload}
+            />
             <MeasurementsCard api={api} profile={state.profile} />
           </>
         )}

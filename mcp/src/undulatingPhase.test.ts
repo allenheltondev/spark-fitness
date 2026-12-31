@@ -169,7 +169,7 @@ it('saves the profile, asks about what is unknown, and publishes 40 different da
   expect(saved.data.profile).toMatchObject(PROFILE);
 
   const brief = await call('get_coaching_brief');
-  expect(brief.data).toMatchObject({ missing: [], recentSessions: [] });
+  expect(brief.data).toMatchObject({ missing: ['birthYear', 'height', 'strengthSex'], recentSessions: [] });
   const flags = (brief.data.flags as { code: string; message: string }[]).filter(({ code }) => code === 'increments_unknown');
   expect(flags).toEqual([expect.objectContaining({ message: 'No available loads recorded for: medicine-ball' })]);
 

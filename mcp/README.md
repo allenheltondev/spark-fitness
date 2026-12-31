@@ -29,7 +29,7 @@ Every key has `spark/read`.
 | `reschedule_workout` | `spark/plan` | Move one workout |
 | `update_profile` | `spark/plan` | Replace the whole profile. A visible field left out is erased: read, change, write back |
 
-`spark/sensitive` adds goals, restrictions, preferences, training background, body measurements, session notes, mood, readiness and set feedback. Without it those fields are absent, and `update_profile` keeps the stored ones and refuses new ones. Totals of bodyweight movements are absent too, because they reveal body weight, and a limitation says so. The reason on a moved or skipped day is part of the plan, so `spark/read` shows it, as the HTTP API does.
+`spark/sensitive` adds goals, restrictions, preferences, training background, birth year, height, the sex used for the strength score, that score, body measurements, session notes, mood, readiness and set feedback. Without it those fields are absent, and `update_profile` keeps the stored ones and refuses new ones. Totals of bodyweight movements are absent too, because they reveal body weight, and a limitation says so. The reason on a moved or skipped day is part of the plan, so `spark/read` shows it, as the HTTP API does.
 
 Logging a workout or a measurement is for the athlete and has no tool.
 

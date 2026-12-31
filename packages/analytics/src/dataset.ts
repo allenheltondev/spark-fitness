@@ -21,6 +21,7 @@ import type {
   SessionRecord,
   SessionStatus,
   SetResult,
+  StrengthSex,
   TotalLoadResult,
   Weight,
   WeightUnit,
@@ -50,8 +51,10 @@ export interface AnalyticsInput {
   unit: WeightUnit;
   /** Limits every metric to these dates. Omit for all history. */
   window?: DateWindow | undefined;
-  /** Used only to resolve bodyweight loads to totals. The latest reading at or before a set applies. */
+  /** Resolves bodyweight loads to totals: the latest reading at or before a set applies. Also for the strength score. */
   bodyWeights?: readonly BodyWeightReading[] | undefined;
+  /** For the strength score. Null when not filled in. Omit it when the caller may not see private data. */
+  strengthSex?: StrengthSex | null | undefined;
   /** Defaults to the built-in catalog. */
   exercises?: ExerciseLookup | undefined;
 }
@@ -91,6 +94,8 @@ export interface Dataset {
   window: DateWindow;
   exercises: ExerciseLookup;
   bodyWeights: readonly BodyWeightReading[];
+  /** Undefined when private to the caller. */
+  strengthSex: StrengthSex | null | undefined;
   /** Oldest first. */
   sessions: DatasetSession[];
   /** Ignores `window`. */
@@ -117,6 +122,7 @@ export function prepare(source: AnalyticsSource): Dataset {
     window: source.window ?? {},
     exercises: source.exercises ?? EXERCISES_BY_ID,
     bodyWeights: [...(source.bodyWeights ?? [])].sort((a, b) => compareInstants(a.measuredAt, b.measuredAt)),
+    strengthSex: source.strengthSex,
   };
   const allSessions = mergeRecords(source.sessions)
     .filter(({ session }) => compareInstants(session.startedAt, asOf) <= 0)

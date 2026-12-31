@@ -21,6 +21,7 @@ import { loadAnalyticsInput } from './sessionReads';
 import { correctSetResult, logSetResult, startSession } from './sessions';
 import { MAX_EXCLUSIONS } from './targets';
 import { at, op } from './testing';
+import { getProfile, updateProfile, type ProfileInput } from './profile';
 
 const { ATHLETE_AURORA: A, ATHLETE_BOREALIS: B } = fixtures;
 const NOW = new Date('2030-03-13T15:00:00.000Z');
@@ -152,5 +153,30 @@ describe('progress reads', () => {
     const read = await get(`/progress/exercises/${BENCH}`, coach, { pinReps: '3' });
     expect(read.status).toBe(200);
     expect(read.body.pinnedReps!.exclusions.length).toBeLessThanOrEqual(MAX_EXCLUSIONS);
+  });
+});
+
+describe('strength score', () => {
+  const answer = async (store: TenantStore, changes: Partial<ProfileInput>) => {
+    const { revision, updatedAt: _, ...profile } = (await getProfile(store, { sensitive: true }))!;
+    return updateProfile(store, op(revision, { ...profile, ...changes }), NOW, { sensitive: true });
+  };
+
+  it('belongs to one athlete, and a coach without the sensitive permission cannot tell what is filled in', async () => {
+    const before = (await get('/progress', coach)).body.strengthScore;
+    expect((await get('/progress', tokens.a)).body.strengthScore.score).toMatchObject({ missing: { code: 'sex_not_given' } });
+    await answer(stores.a, { strengthSex: 'female' });
+
+    const { score, inputs } = (await get('/progress', tokens.a)).body.strengthScore;
+    expect(score).toMatchObject({ status: 'available', methodVersion: 'dots-v1' });
+    expect(inputs).toMatchObject({ bodyWeight: 151.2, unit: 'lb', weighedOn: '2030-03-06' });
+    expect((await get('/progress', coach)).body.strengthScore).toEqual(before);
+    expect(before).toMatchObject({ inputs: null, score: { missing: { code: 'private' }, sampleSize: 0, sourceIds: [], exclusions: [] } });
+    expect((await get('/progress', tokens.b)).body.strengthScore.score).toMatchObject({ missing: { code: 'sex_not_given' } });
+  });
+
+  it('refuses a birth year in the future', async () => {
+    await expect(answer(stores.a, { birthYear: 2031 })).rejects.toMatchObject({ issues: [{ path: 'payload.birthYear' }] });
+    expect(await answer(stores.a, { birthYear: 1987 })).toMatchObject({ birthYear: 1987 });
   });
 });

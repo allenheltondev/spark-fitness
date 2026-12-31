@@ -51,6 +51,16 @@ describe('profile', () => {
     }
   });
 
+  it('takes a birth year, a height as entered and a formula choice, and rejects impossible ones', () => {
+    const personal = { birthYear: 1987, height: { value: 5 * 12 + 7.5, unit: 'in' }, strengthSex: 'undisclosed' };
+    expect(AthleteProfileSchema.parse({ ...profile, ...personal })).toMatchObject(personal);
+    const paths = (extra: object) => validateSchema(AthleteProfileSchema, { ...profile, ...extra }).issues.map(({ path }) => path);
+    expect(paths({ birthYear: 87 })).toEqual(['birthYear']);
+    expect(paths({ height: { value: 170, unit: 'in' } })).toEqual(['height.value']);
+    expect(paths({ height: { value: 5.7, unit: 'cm' } })).toEqual(['height.value']);
+    expect(paths({ strengthSex: 'other' })).toEqual(['strengthSex']);
+  });
+
   it('validates time zones, windows and duplicates with field paths', () => {
     for (const timeZone of ['Mars/Olympus', '+05:00', 'EST']) {
       expect(AthleteProfileSchema.safeParse({ ...profile, timeZone }).success).toBe(false);

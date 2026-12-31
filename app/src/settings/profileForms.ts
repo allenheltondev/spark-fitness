@@ -1,11 +1,14 @@
 import {
   AthleteProfileSchema,
+  convertLength,
+  roundForDisplay,
   SCHEMA_VERSION,
   validateSchema,
   type AthleteProfile,
   type Availability,
   type Equipment,
   type EquipmentItem,
+  type Height,
   type LengthUnit,
   type Loading,
   type ValidationIssue,
@@ -164,4 +167,47 @@ export function availabilityOf({ sessionMinutes, days }: AvailabilityDraft): Ava
       return window ? [{ day, ...(window.from && { from: window.from }), ...(window.to && { to: window.to }) }] : [];
     }),
   };
+}
+
+/** Centimetres in one box, or feet and inches in two. */
+export interface HeightDraft {
+  cm: string;
+  feet: string;
+  inches: string;
+}
+
+export function heightDraft(height: Height | undefined, unit: LengthUnit): HeightDraft {
+  if (!height) return { cm: '', feet: '', inches: '' };
+  const value = roundForDisplay(convertLength(height.value, height.unit, unit));
+  if (unit === 'cm') return { cm: String(value), feet: '', inches: '' };
+  const feet = Math.floor(value / 12);
+  return { cm: '', feet: String(feet), inches: String(roundForDisplay(value - feet * 12)) };
+}
+
+/** What `profileIssues` cannot see once feet and inches are added up. Inches alone may be the whole height. */
+export function heightIssues({ feet, inches }: HeightDraft, unit: LengthUnit): ValidationIssue[] {
+  const ft = toNumber(feet);
+  if (unit === 'cm' || ft === undefined) return [];
+  const rest = toNumber(inches) ?? 0;
+  const issue = (box: string, message: string, remediation: string) => ({
+    path: `height.${box}`,
+    severity: 'error' as const,
+    code: 'height_part',
+    message,
+    remediation,
+  });
+  return [
+    ...(Number.isInteger(ft) && ft >= 0 ? [] : [issue('feet', 'Feet must be a whole number', 'Put the rest in inches')]),
+    ...(rest >= 0 && rest < 12 ? [] : [issue('inches', 'Inches must be from 0 to less than 12', 'Put whole feet in the box above')]),
+  ];
+}
+
+/** Undefined when every box is empty. May be invalid; `profileIssues` says how. */
+export function heightOf({ cm, feet, inches }: HeightDraft, unit: LengthUnit): Height | undefined {
+  if (unit === 'cm') {
+    const value = toNumber(cm);
+    return value === undefined ? undefined : { value, unit };
+  }
+  const [ft, rest] = [toNumber(feet), toNumber(inches)];
+  return ft === undefined && rest === undefined ? undefined : { value: (ft ?? 0) * 12 + (rest ?? 0), unit };
 }

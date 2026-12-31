@@ -7,7 +7,7 @@ const data = prepare({ sessions, asOf, unit: profile.preferredUnit }); // one at
 latestEstimatedStrength(data, { exercise: 'bench.flat.barbell' });
 ```
 
-Every function takes that input, or the result of `prepare` to share its work. Optional input: `window` (inclusive local dates), `bodyWeights` (dated readings) and `exercises` (another catalog). Pass every session of the athlete, or results such as records are wrong.
+Every function takes that input, or the result of `prepare` to share its work. Optional input: `window` (inclusive local dates), `bodyWeights` (dated readings), `strengthSex` (null when not filled in, omitted when private to the caller) and `exercises` (another catalog). Pass every session of the athlete, or results such as records are wrong.
 
 ## Functions
 
@@ -21,13 +21,14 @@ Every function takes that input, or the result of `prepare` to share its work. O
 | `computeRecords`, `listRecords`, `recordsSetInSession` | Current records; `kind` separates lifted from estimated | `lifted-record-v1`, `epley-v1` |
 | `projectedTotal` | Latest estimates within a phase, withheld if incomplete | `projected-total-v1` |
 | `achievedTotal` | Actual singles within a required window | `achieved-total-v1` |
+| `strengthScore`, `dotsScore` | Estimated total relative to body weight. [Rules](#strength-score) | `dots-v1` |
 | `sessionDensity` | One movement's load × reps per active minute | `density-v2` |
 | `ghostLead` | Previous minus current active time at the same set. No surface uses it; races use `ghostRace` | `ghost-lead-v1` |
 | `ghostBenchmarks`, `ghostRun` | Personal best of each block of a course, and one session's run of it | `ghost-benchmark-v1` |
 | `ghostRace` | Time ahead of or behind that best, set by set | `ghost-race-v1` |
 | `exerciseHistory` | `get_exercise_history`, paged | `effective-observations-v1` |
 | `exerciseAnalytics`, `pinOptions` | `get_exercise_analytics` | per metric |
-| `progressSummary` | `get_progress_summary` | `latest-performance-v1`, `session-exceptions-v1`, `adherence-v1` |
+| `progressSummary` | `get_progress_summary` | `latest-performance-v1`, `session-exceptions-v1`, `adherence-v1`, `dots-v1` |
 | `targetCandidate` | A load to consider for a movement and set scheme | `target-epley-inverse-v2`, or `target-carry-forward-v2` as fallback |
 | `trendReport` | `get_trends`: trends, backtest, forecast, density, pace decay and mood | `trend-v2`, `strength-backtest-v1`, `strength-forecast-v2`, density as above, `pace-decay-v1`, `mood-pairs-v1` |
 | `evaluateWorkoutTargets` | A proposed workout against history, equipment and time | `plan-check-v1` (`PLAN_CHECK_VERSION`) |
@@ -72,6 +73,20 @@ A series value is `{ points, gaps }`. Break the line at a gap; never draw zero. 
 - **A phase** includes sessions started from it and unplanned sessions during its dates.
 - **Density** divides by the active time of the blocks that hold the movement. If any of them is untimed, or they were interleaved, it divides by the whole session and says so.
 - **Ghost lead** needs the same prescribed work performed up to the checkpoint, so skipping sets never looks faster.
+
+## Strength score
+
+DOTS v1 is total × 500 ÷ P(body weight), both in kg, where P is a fourth-degree polynomial with one set of coefficients for women and one for men. The coefficients and bounds are those of [OpenPowerlifting](https://github.com/sstangl/openpowerlifting/blob/main/crates/coefficients/src/dots.rs). Outside 40 to 210 kg (men) or 40 to 150 kg (women) the nearest bound is used, as published.
+
+- **Total:** the latest estimated max of squat, bench and deadlift from the last 84 days. All three are needed. It is not a competition total, so the score is labelled estimated.
+- **Body weight:** the latest reading, at most 42 days old.
+- **Sex:** which formula to use, from the profile. Not given and `undisclosed` both mean no score, and only the first asks. There is no default and no average of the two.
+- **Privacy:** the score with its total gives body weight away, so without the sensitive permission the answer is `private`, whether or not anything is filled in.
+- **Window:** a window that ended earlier moves both periods back to its last day. One that starts later shortens both: neither a lift nor a weigh-in from before it counts.
+
+Example: a woman at 60 kg with a 300 kg total scores 332.6. A man at 100 kg with 500 kg scores 307.8.
+
+Birth year and height feed no calculation. The rep-to-max formula is not adjusted for sex either: the athlete's own sets are better evidence than a population average.
 
 ## Ghost races
 

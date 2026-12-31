@@ -1,7 +1,7 @@
-import { AthleteProfileSchema, mutationSchema, SENSITIVE_PROFILE_FIELDS } from '@spark/domain';
+import { AthleteProfileSchema, localDateInZone, mutationSchema, SENSITIVE_PROFILE_FIELDS } from '@spark/domain';
 import type { AthleteProfile, MutationEnvelope } from '@spark/domain';
 import type { z } from 'zod';
-import { ForbiddenError } from '../errors';
+import { ForbiddenError, invalid } from '../errors';
 import { keys } from '../store/keys';
 import type { TenantStore } from '../store/tenantStore';
 import type { ReadOptions } from './sessionReads';
@@ -21,15 +21,15 @@ export function visibleProfile(profile: AthleteProfile, { sensitive }: ReadOptio
   return visible;
 }
 
-/** Without `sensitive: true`, which needs `spark/sensitive`, private free text is left out. */
+/** Without `sensitive: true`, which needs `spark/sensitive`, private fields are left out. */
 export async function getProfile(store: TenantStore, options: ReadOptions = {}): Promise<AthleteProfile | undefined> {
   const stored = await store.getItem(keys.profile(), AthleteProfileSchema);
   return stored && visibleProfile(stored.data, options);
 }
 
 /**
- * Replaces the profile. A caller without `sensitive` cannot send private free text, and what is
- * stored of it is kept, so that editing what they can see never erases what they cannot.
+ * Replaces the profile. A caller without `sensitive` cannot send private fields, and what is
+ * stored of them is kept, so that editing what they can see never erases what they cannot.
  */
 export function updateProfile(
   store: TenantStore,
@@ -39,6 +39,9 @@ export function updateProfile(
 ): Promise<AthleteProfile> {
   if (!options.sensitive && SENSITIVE_PROFILE_FIELDS.some((field) => payload[field] !== undefined)) {
     return Promise.reject(new ForbiddenError('spark/sensitive'));
+  }
+  if (payload.birthYear !== undefined && payload.birthYear > Number(localDateInZone(now, payload.timeZone).slice(0, 4))) {
+    return Promise.reject(invalid('payload.birthYear', 'future_time', 'This year has not happened yet', 'Enter the year of birth'));
   }
   return store.withIdempotency(operationId, { action: 'profile.update', expectedRevision, payload }, async (tx) => {
     const current = options.sensitive ? undefined : await getProfile(store, { sensitive: true });

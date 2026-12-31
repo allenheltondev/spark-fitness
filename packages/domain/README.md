@@ -44,7 +44,7 @@ The catalog is fixed in code. To add a movement, add an entry; never change what
 ## Profile and body metrics
 
 - **Loadings** are written in the unit on the implement: `steps` (dumbbells, stacks), `plates` (bar plus pairs) or `fixed` (kettlebells). `singles` names fixed weights the athlete has one of; a movement with two implements cannot use them. A box can have `heights`, and any item a `note` such as outdoors only. Neither is checked against a plan, so name the height in a cue. `roundDownToIncrement` never rounds up and says why when nothing fits.
-- **Sensitive** profile fields are `SENSITIVE_PROFILE_FIELDS` (goals, restrictions, preferences, background). Every body metric is sensitive.
+- **Sensitive** profile fields are `SENSITIVE_PROFILE_FIELDS` (goals, restrictions, preferences, background, birth year, height and `strengthSex`). The last three are optional facts, `PERSONAL_PROFILE_FIELDS`: nothing warns when they are missing. `strengthSex` picks a published formula and is not gender; `undisclosed` is an answer. Every body metric is sensitive.
 - **Background** is what the athlete says about the past: experience, earlier phases, reference lifts. It is text for the coach. Analytics never read it, so it cannot become a session, a record or evidence for a target.
 - **As entered.** A metric keeps the value and unit typed. `metricInUnit` converts for display only, so switching units back shows the original.
 - **Corrections** add revisions under one `id`; `voided` removes the entry. `resolveEffectiveMetrics` takes an `asOf` instant, `latestBodyWeight` also a local date.
