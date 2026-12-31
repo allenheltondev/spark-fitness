@@ -7,10 +7,11 @@ import type { Phase, PhaseDraft, Substitution } from './phase';
 import { SessionRecordSchema } from './session';
 import type { SessionRecord, SetResult } from './session';
 import { localDateInZone } from './time';
+import { roundSeconds } from './steps';
 import { formatPath, validateSchema } from './validation';
 import type { ValidationIssue, ValidationResult } from './validation';
 import { WorkoutSchema, targetMeasure } from './workout';
-import type { Movement, SetTarget, Workout } from './workout';
+import type { Block, Movement, SetTarget, Workout } from './workout';
 
 export interface ValidationContext {
   /** Known exercises. Defaults to the built-in catalog. */
@@ -94,6 +95,9 @@ function checkTarget(check: Checker, target: SetTarget, movement: Movement, exer
   if (target.distance) {
     check.consistentUnit(exercise.id, 'distance', target.distance.unit, [...path, 'distance', 'unit']);
   }
+  if (target.boxHeight && !exercise.equipment.includes('box')) {
+    check.error([...path, 'boxHeight'], 'unsupported_box_height', `${exercise.id} does not use a box`, 'Remove boxHeight');
+  }
   if (target.load) {
     check.basis(exercise, target.load, [...path, 'load', 'basis']);
     check.consistentUnit(exercise.id, 'load', target.load.unit, [...path, 'load', 'unit']);
@@ -104,6 +108,32 @@ function checkTarget(check: Checker, target: SetTarget, movement: Movement, exer
       `No load is prescribed for ${exercise.id}`,
       'Add a load, or tell the athlete how to choose one',
     );
+  }
+}
+
+/** Rounds on a clock: the work has to fit, and the clock alone sets the rest. */
+function checkInterval(check: Checker, block: Block, path: Path) {
+  const { intervalSeconds } = block;
+  if (intervalSeconds === undefined) return;
+  const last = block.movements.length - 1;
+  block.movements[last]!.sets.slice(0, block.rounds - 1).forEach(({ restSeconds }, s) => {
+    if (restSeconds === 0) return;
+    check.error(
+      [...path, 'movements', last, 'sets', s, 'restSeconds'],
+      'interval_rest',
+      'The interval already sets the rest after this round',
+      'Use 0, or remove intervalSeconds',
+    );
+  });
+  const rounds = Array.from({ length: block.rounds }, (_, i) => roundSeconds(block, i + 1));
+  const timed = Math.max(...rounds.map((round) => round.timed));
+  const estimated = Math.max(...rounds.map((round) => round.estimated));
+  if (timed > intervalSeconds) {
+    const message = `A round prescribes ${timed} s of work and rest, but the next one starts after ${intervalSeconds} s`;
+    check.error([...path, 'intervalSeconds'], 'interval_too_short', message, 'Lengthen the interval or shorten the work');
+  } else if (estimated >= intervalSeconds) {
+    const message = `A round takes about ${Math.round(estimated)} s, which leaves no rest in ${intervalSeconds} s`;
+    check.warn([...path, 'intervalSeconds'], 'interval_tight', message, 'Lengthen the interval or cut reps');
   }
 }
 
@@ -127,6 +157,7 @@ function checkWorkout(check: Checker, workout: Workout, path: Path) {
   workout.blocks.forEach((block, b) => {
     const blockPath = [...path, 'blocks', b];
     check.unique(blockIds, block.id, [...blockPath, 'id'], 'block in the workout');
+    checkInterval(check, block, blockPath);
 
     block.movements.forEach((movement: Movement, m) => {
       const movementPath = [...blockPath, 'movements', m];

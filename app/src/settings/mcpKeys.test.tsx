@@ -52,7 +52,8 @@ describe('MCP keys', () => {
     press('Create key');
 
     const panel = await screen.findByRole('group', { name: 'Copy your new key now' });
-    expect(panel).toHaveFocus();
+    // It takes focus just after it appears.
+    await vi.waitFor(() => expect(panel).toHaveFocus());
     expect(panel).toHaveTextContent('You won’t see this again');
     expect(api.createMcpKey.mock.calls[0]![0]).toMatchObject({ expectedRevision: 0, payload: { label: 'Laptop', scopes: ['read', 'plan'], days: 30 } });
     press('Copy key');

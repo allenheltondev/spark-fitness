@@ -1,4 +1,4 @@
-import { formatLoad, getExercise, type Equipment, type ExerciseId, type Movement, type SetTarget } from '@spark/domain';
+import { formatBoxHeight, formatLoad, getExercise, type Equipment, type ExerciseId, type Movement, type SetTarget } from '@spark/domain';
 
 export const exerciseName = (id: ExerciseId) => getExercise(id)?.name ?? id;
 
@@ -20,6 +20,7 @@ const EQUIPMENT_LABELS: Record<Equipment, string> = {
   sled: 'Sled',
   'jump-rope': 'Jump rope',
   box: 'Box',
+  tire: 'Tire',
 };
 export const equipmentLabel = (item: Equipment) => EQUIPMENT_LABELS[item];
 
@@ -45,6 +46,8 @@ export function summarizeTargets({ sets }: Movement): string {
   else if (sets.every((set) => set.reps !== undefined)) measure = `${sets.map((set) => set.reps).join(' / ')} reps`;
   else measure = measures.join(' / ');
   const loads = distinct(sets.flatMap((set) => (set.load ? [formatLoad(set.load)] : [])));
+  const boxes = distinct(sets.flatMap((set) => (set.boxHeight ? [formatBoxHeight(set.boxHeight)] : [])));
+  if (boxes.length > 0) measure += ` · ${boxes.join(', ')}`;
   if (loads.length === 0) return measure;
   return `${measure} · ${loads.length === 1 ? loads[0]! : `${loads[0]!} to ${loads.at(-1)!}`}`;
 }

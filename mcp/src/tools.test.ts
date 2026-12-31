@@ -463,6 +463,7 @@ describe('profile', () => {
     goals: 'SECRET goals',
     restrictions: 'SECRET restrictions',
     preferences: 'SECRET preferences',
+    background: 'SECRET background',
     birthYear: 1987,
     height: { value: 171.5, unit: 'cm' },
     strengthSex: 'female',

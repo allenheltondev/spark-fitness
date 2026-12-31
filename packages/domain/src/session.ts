@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ExerciseIdSchema } from './exercise';
 import { LoadSchema } from './load';
-import { DistanceSchema } from './measure';
+import { BoxHeightSchema, DistanceSchema } from './measure';
 import { ScheduleExceptionSchema } from './phase';
 import {
   IdSchema,
@@ -47,6 +47,7 @@ export const SetResultSchema = z
     reps: z.int().min(0).max(1000).optional(),
     durationSeconds: z.number().min(0).max(86_400).optional(),
     distance: DistanceSchema.optional(),
+    boxHeight: BoxHeightSchema.optional().describe('The box actually used. Absent is unknown when one was prescribed'),
     effort: EffortSchema.optional(),
     flags: z.array(ResultFlagSchema).max(3).optional(),
     feedback: NoteSchema.optional(),
@@ -67,7 +68,7 @@ export const SetResultSchema = z
         ),
       );
     }
-    if (!performed && (measured || result.load || result.effort)) {
+    if (!performed && (measured || result.load || result.boxHeight || result.effort)) {
       ctx.addIssue(
         customIssue(
           'result_measure',

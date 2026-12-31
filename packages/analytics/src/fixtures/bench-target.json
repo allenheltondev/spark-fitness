@@ -5,7 +5,8 @@
     "reps": 5,
     "restSeconds": 120,
     "targetRpe": 8,
-    "repsInReserve": 2
+    "repsInReserve": 2,
+    "boxHeight": null
   },
   "steps": [
     {
@@ -87,6 +88,7 @@
           "reps": 5,
           "durationSeconds": null,
           "distance": null,
+          "boxHeight": null,
           "effort": "hard",
           "flags": [],
           "display": "145 lb × 5"
@@ -122,6 +124,7 @@
           "reps": 5,
           "durationSeconds": null,
           "distance": null,
+          "boxHeight": null,
           "effort": "maxed",
           "flags": [
             "form-breakdown"

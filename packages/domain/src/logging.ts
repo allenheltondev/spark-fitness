@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ExerciseIdSchema } from './exercise';
 import { ExecutionInputSchema, ExecutionStateSchema, mutationSchema } from './execution';
 import { LoadSchema } from './load';
-import { DistanceSchema } from './measure';
+import { BoxHeightSchema, DistanceSchema } from './measure';
 import type { ScheduleException } from './phase';
 import { IdSchema, InstantSchema, LocalDateSchema, NameSchema, NoteSchema, RevisionSchema } from './primitives';
 import type { Id, Instant } from './primitives';
@@ -100,6 +100,7 @@ export const ActualSetSchema = z.strictObject({
   reps: z.int().min(0).max(1000).nullable().optional(),
   durationSeconds: z.number().min(0).max(86_400).nullable().optional(),
   distance: DistanceSchema.nullable().optional(),
+  boxHeight: BoxHeightSchema.nullable().optional().describe('The box used, when not the one prescribed'),
   effort: EffortSchema.nullable().optional(),
   flags: z.array(ResultFlagSchema).max(3).nullable().optional(),
   feedback: NoteSchema.nullable().optional(),
@@ -137,7 +138,7 @@ export type AnnotateSession = z.infer<typeof AnnotateSessionSchema>;
 
 /**
  * The next revision of a set from what the athlete entered. Starts at `previous`, or at the target when
- * the set is unlogged, undone or skipped. Changing the exercise clears the load unless one is given.
+ * the set is unlogged, undone or skipped. Changing the exercise clears the load and the box unless they are given.
  */
 export function applyActual(input: {
   target: SetTarget;
@@ -156,5 +157,5 @@ export function applyActual(input: {
     Object.entries(actual).flatMap(([field, value]) => (value === undefined ? [] : [[field, value ?? undefined]])),
   );
   const substituted = actual.exercise !== undefined && actual.exercise !== start.exercise;
-  return correctResult(start, { ...(substituted && { load: undefined }), ...changes }, recordedAt);
+  return correctResult(start, { ...(substituted && { load: undefined, boxHeight: undefined }), ...changes }, recordedAt);
 }

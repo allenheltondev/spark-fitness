@@ -1,6 +1,6 @@
 import type { AthleteRecord } from '@spark/analytics';
 import { Spark } from '@spark/animations';
-import { deriveSessionExceptions, formatLoad, isPerformed, type Mood, type SessionView, type SetDifference, type SetTarget } from '@spark/domain';
+import { deriveSessionExceptions, formatBoxHeight, formatLoad, isPerformed, type Mood, type SessionView, type SetDifference, type SetTarget } from '@spark/domain';
 import { Button, Card, Numeral, Screen } from '@spark/ui';
 import { useNavigate } from 'react-router-dom';
 import { useAction, useGhosts, useRecords } from '../data';
@@ -20,7 +20,7 @@ const MOODS: readonly (readonly [NonNullable<Mood['change']>, string])[] = [
 ];
 
 const CATEGORY = {
-  'heaviest-load': () => 'heaviest yet',
+  'heaviest-load': ({ qualifier }: AthleteRecord) => (qualifier ? `heaviest yet, ${qualifier}` : 'heaviest yet'),
   'load-at-reps': (record: AthleteRecord) => `best ${record.qualifier}`,
   'reps-at-load': (record: AthleteRecord) => `most reps at ${record.qualifier}`,
   // A calculation, never presented as something lifted.
@@ -115,6 +115,8 @@ function describeDifference(difference: SetDifference, target: SetTarget): strin
       return `${count(difference.actual)} reps, planned ${difference.planned}`;
     case 'duration':
       return `${difference.actual === null ? 'Unknown time' : formatSeconds(difference.actual)}, planned ${formatSeconds(difference.planned)}`;
+    case 'box-height':
+      return `${difference.actual ? formatBoxHeight(difference.actual) : 'Unknown box'}, planned ${formatBoxHeight(difference.planned)}`;
     case 'distance':
       return `${difference.actual ? describeWork({ distance: difference.actual }) : 'Unknown distance'}, planned ${describeWork({ distance: difference.planned })}`;
   }

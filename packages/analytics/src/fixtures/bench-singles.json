@@ -30,6 +30,7 @@
           "reps": 1,
           "durationSeconds": null,
           "distance": null,
+          "boxHeight": null,
           "effort": "maxed",
           "flags": [],
           "display": "185 lb × 1"

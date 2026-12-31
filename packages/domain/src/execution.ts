@@ -40,6 +40,8 @@ const inProgress = {
   position: StepPositionSchema,
   /** Set while the whole workout is explicitly paused. */
   pausedAt: InstantSchema.optional(),
+  /** When the current round of an interval block began, pauses left out. */
+  roundStartedAt: InstantSchema.optional(),
 };
 const working = { ...inProgress, stage: z.literal('working'), timer: TimerSchema.optional() };
 const resting = { ...inProgress, stage: z.literal('resting'), timer: TimerSchema };

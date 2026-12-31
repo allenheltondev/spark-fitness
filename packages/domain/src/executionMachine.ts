@@ -121,7 +121,36 @@ export function reduceTraining(state: TrainingState, event: TrainingEvent, conte
   if (next === state) return state;
   // A rest that ran out unseen, such as with the app closed, still ended at its deadline.
   const timer = state.execution.stage === 'resting' && event.type === 'rest-over' ? state.execution.timer : undefined;
-  return markBlockStart(next, timer?.state === 'running' ? timer.deadline : context.now.toISOString());
+  const at = timer?.state === 'running' ? timer.deadline : context.now.toISOString();
+  return markBlockStart(markRoundStart(state, next, event, at, context), at);
+}
+
+/** When the round being worked in began. The first one begins with its block. */
+function roundStart({ execution, blockStarts }: TrainingState): Instant | undefined {
+  if (execution.stage === 'finished') return undefined;
+  if (execution.roundStartedAt || execution.stage === 'resting' || execution.position.round > 1) return execution.roundStartedAt;
+  return blockStarts?.find(({ blockId }) => blockId === execution.position.blockId)?.startedAt;
+}
+
+/** Keeps the clock of an interval block: a new round starts it, and a pause stops it. */
+function markRoundStart(before: TrainingState, next: TrainingState, event: TrainingEvent, at: Instant, { steps, now }: TrainingContext): TrainingState {
+  const { execution } = next;
+  if (execution === before.execution || execution.stage === 'finished') return next;
+  const step = findStep(steps, execution.position);
+  if (step?.intervalSeconds === undefined) return next;
+
+  const from = before.execution;
+  const sameRound = from.stage !== 'finished' && from.position.blockId === step.blockId && from.position.round === step.round;
+  let started = sameRound ? roundStart(before) : undefined;
+  if (started !== undefined && event.type === 'resume' && from.stage !== 'finished' && from.pausedAt) {
+    started = new Date(Date.parse(started) + Math.max(0, now.getTime() - Date.parse(from.pausedAt))).toISOString();
+  }
+  if (execution.stage === 'resting') {
+    // More rest before a round puts off its start.
+    if (event.type === 'extend-rest' && step.movementIndex === 0) started = undefined;
+  } else started ??= at;
+  const { roundStartedAt: _, ...rest } = execution;
+  return { ...next, execution: { ...rest, ...(started !== undefined && { roundStartedAt: started }) } };
 }
 
 function applyEvent(state: TrainingState, event: TrainingEvent, context: TrainingContext): TrainingState {
@@ -246,9 +275,15 @@ function at(step: WorkoutStep | undefined): ExecutionInput {
 }
 
 /** The prescribed rest after `from` leads to the next open set. */
-function advance({ results }: TrainingState, from: WorkoutStep, { steps, now }: TrainingContext): ExecutionInput {
-  const next = nextOpenStep(steps, results, from.index);
-  const { seconds } = from.restAfter;
+function advance(state: TrainingState, from: WorkoutStep, { steps, now }: TrainingContext): ExecutionInput {
+  const next = nextOpenStep(steps, state.results, from.index);
+  const started = roundStart(state);
+  let { seconds } = from.restAfter;
+  if (from.intervalSeconds !== undefined && from.endsRound && next?.blockId === from.blockId && started !== undefined) {
+    // What is left of the interval. Someone who has fallen behind starts the next round now.
+    const left = from.intervalSeconds - (now.getTime() - Date.parse(started)) / 1000;
+    seconds = Math.min(Math.max(left, 0), from.intervalSeconds);
+  }
   if (!next || seconds === 0) return at(next);
   return { stage: 'resting', position: stepPosition(next), timer: running('rest', seconds, seconds * 1000, now) };
 }

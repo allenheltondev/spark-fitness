@@ -1,8 +1,8 @@
 import type { ExerciseId } from './exercise';
 import { convertWeight, isSameLoad } from './load';
 import type { Load, WeightUnit } from './load';
-import { toMeters } from './measure';
-import type { Distance } from './measure';
+import { isSameBox, toMeters } from './measure';
+import type { BoxHeight, Distance } from './measure';
 import type { Id, Instant, TimeZone } from './primitives';
 import { SCHEMA_VERSION } from './primitives';
 import { SessionSchema, SetResultSchema } from './session';
@@ -52,6 +52,7 @@ export function resultFromTarget(target: SetTarget, at: { sessionId: Id; recorde
     reps: target.reps,
     durationSeconds: target.durationSeconds,
     distance: target.distance,
+    boxHeight: target.boxHeight,
     completedAt: at.recordedAt,
     recordedAt: at.recordedAt,
   }));
@@ -68,7 +69,7 @@ export type ResultCorrection = Partial<
 export function correctResult(previous: SetResult, changes: ResultCorrection, recordedAt: Instant): SetResult {
   const next = { ...previous, ...changes, revision: previous.revision + 1, recordedAt };
   if (next.status === 'skipped' || next.status === 'voided') {
-    for (const field of ['load', 'reps', 'durationSeconds', 'distance', 'effort'] as const) delete next[field];
+    for (const field of ['load', 'reps', 'durationSeconds', 'distance', 'boxHeight', 'effort'] as const) delete next[field];
   }
   return SetResultSchema.parse(withoutUndefined(next));
 }
@@ -112,7 +113,8 @@ export type SetDifference =
   | { kind: 'load'; planned: Load | null; actual: Load | null; delta: number | null; unit: WeightUnit }
   | { kind: 'reps'; planned: number; actual: number | null; delta: number | null }
   | { kind: 'duration'; planned: number; actual: number | null; delta: number | null }
-  | { kind: 'distance'; planned: Distance; actual: Distance | null; deltaMeters: number | null };
+  | { kind: 'distance'; planned: Distance; actual: Distance | null; deltaMeters: number | null }
+  | { kind: 'box-height'; planned: BoxHeight; actual: BoxHeight | null };
 
 /** At most one per prescribed set, however many ways it differed. */
 export interface SessionException extends StepPosition {
@@ -161,6 +163,9 @@ function compareToTarget({ target }: WorkoutStep, result: SetResult): SetDiffere
   } else {
     const load = compareLoad(target.load, result.load);
     if (load) differences.push(load);
+    if (target.boxHeight && !isSameBox(target.boxHeight, result.boxHeight)) {
+      differences.push({ kind: 'box-height', planned: target.boxHeight, actual: result.boxHeight ?? null });
+    }
   }
 
   if (target.reps !== undefined && target.reps !== result.reps) {

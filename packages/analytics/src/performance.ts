@@ -1,5 +1,5 @@
-import { compareWeights, convertWeight, formatLoad, roundForDisplay, toMeters } from '@spark/domain';
-import type { Distance, Effort, Load, ResultFlag, SetResult, Weight } from '@spark/domain';
+import { compareWeights, convertWeight, formatBoxHeight, formatLoad, roundForDisplay, toMeters } from '@spark/domain';
+import type { BoxHeight, Distance, Effort, Load, ResultFlag, SetResult, Weight } from '@spark/domain';
 import type { Dataset, Observation } from './dataset';
 import { totalLoadOf } from './dataset';
 
@@ -15,6 +15,8 @@ export interface Performance {
   reps: number | null;
   durationSeconds: number | null;
   distance: Distance | null;
+  /** The box actually used. Null when there was none or it is unknown. */
+  boxHeight: BoxHeight | null;
   /** Null is unknown, never maximal. */
   effort: Effort | null;
   flags: ResultFlag[];
@@ -33,6 +35,7 @@ export function toPerformance(dataset: Dataset, observation: Observation): Perfo
     reps: result.reps ?? null,
     durationSeconds: result.durationSeconds ?? null,
     distance: result.distance ?? null,
+    boxHeight: result.boxHeight ?? null,
     effort: result.effort ?? null,
     flags: [...(result.flags ?? [])].sort(),
     display: formatPerformance(result, load),
@@ -49,7 +52,7 @@ function formatPerformance(result: SetResult, load: Load | null): string {
     ...(distance ? [`${roundForDisplay(distance.value)} ${distance.unit}`] : []),
     ...(durationSeconds === undefined ? [] : [`${roundForDisplay(durationSeconds)} s`]),
   ].join(' in ');
-  return load ? `${formatLoad(load)} × ${work}` : work;
+  return (load ? `${formatLoad(load)} × ${work}` : work) + (result.boxHeight ? ` on a ${formatBoxHeight(result.boxHeight)}` : '');
 }
 
 /** Order loads on the same basis across units, tolerating conversion noise. */

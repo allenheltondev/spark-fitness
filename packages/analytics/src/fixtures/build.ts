@@ -34,6 +34,10 @@ export interface SetSpec {
   effort?: Effort;
   flags?: ResultFlag[];
   role?: SetRole;
+  /** Prescribed box, in inches. */
+  box?: number;
+  /** The box used instead. Null when it was not recorded. */
+  usedBox?: number | null;
   /** Performed instead of `exercise`. */
   did?: ExerciseId;
   log?: 'skipped' | 'unlogged';
@@ -52,7 +56,7 @@ export function session(
   const blocks: Block[] = [];
   const overrides: Record<string, ResultCorrection | null> = {};
   sets.forEach((spec, i) => {
-    const { exercise = BENCH, load, reps = 5, target: planned = Math.max(1, reps), effort, flags, role, did, log } = spec;
+    const { exercise = BENCH, load, reps = 5, target: planned = Math.max(1, reps), effort, flags, role, did, log, box, usedBox } = spec;
     const target: SetTarget = {
       id: `t${i + 1}`,
       exercise,
@@ -61,6 +65,7 @@ export function session(
       energy: 'determined',
       ...(load && { load }),
       ...(role && { role }),
+      ...(box !== undefined && { boxHeight: { value: box, unit: 'in' as const } }),
     };
     const last = blocks.at(-1);
     if (last?.movements[0]?.exercise === exercise) {
@@ -76,7 +81,7 @@ export function session(
     }
     if (log === 'unlogged') overrides[target.id] = null;
     else if (log === 'skipped') overrides[target.id] = { status: 'skipped' };
-    else overrides[target.id] = { reps, ...(effort && { effort }), ...(flags && { flags }), ...(did && { exercise: did }) };
+    else overrides[target.id] = { reps, ...(effort && { effort }), ...(flags && { flags }), ...(did && { exercise: did }), ...(usedBox !== undefined && { boxHeight: usedBox === null ? undefined : { value: usedBox, unit: 'in' } }) };
   });
   const record = fixtures.buildSessionRecord({
     id,

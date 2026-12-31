@@ -1,3 +1,4 @@
+import { toMeters } from './measure';
 import type { Block, BlockType, Movement, SetTarget, Workout } from './workout';
 
 /** Why the rest after a step exists. `none` marks the end of the workout. */
@@ -20,7 +21,31 @@ export interface WorkoutStep extends StepPosition {
   target: SetTarget;
   endsRound: boolean;
   endsBlock: boolean;
+  /** In an interval block, the rest after a round is an estimate. The real one depends on how long the work takes. */
   restAfter: { kind: RestKind; seconds: number };
+  /** Set in a block whose rounds start on a clock. */
+  intervalSeconds?: number;
+}
+
+/** Rough pacing, used only for work the prescription does not time. */
+export const SECONDS_PER_REP = 3;
+export const SECONDS_PER_METER = 0.5;
+
+export const workSeconds = ({ durationSeconds, distance, reps }: SetTarget): number =>
+  durationSeconds ?? (distance ? toMeters(distance) * SECONDS_PER_METER : (reps ?? 0) * SECONDS_PER_REP);
+
+/** One round without the rest that follows it: `timed` counts only what is prescribed in seconds. */
+export function roundSeconds(block: Block, round: number): { timed: number; estimated: number } {
+  let timed = 0;
+  let estimated = 0;
+  block.movements.forEach((movement: Movement, index) => {
+    const target = movement.sets[round - 1];
+    if (!target) return;
+    const inside = block.type === 'solo' || index === block.movements.length - 1 ? 0 : Math.max(target.restSeconds, block.transitionSeconds);
+    timed += (target.durationSeconds ?? 0) + inside;
+    estimated += workSeconds(target) + inside;
+  });
+  return { timed, estimated };
 }
 
 /**
@@ -52,7 +77,8 @@ export function flattenWorkout(workout: Workout): WorkoutStep[] {
           target,
           endsRound,
           endsBlock,
-          restAfter: endsWorkout ? { kind: 'none', seconds: 0 } : restAfter(block, target, endsRound, endsBlock),
+          restAfter: endsWorkout ? { kind: 'none', seconds: 0 } : restAfter(block, target, round, endsRound, endsBlock),
+          ...(block.intervalSeconds !== undefined && { intervalSeconds: block.intervalSeconds }),
         });
       });
     }
@@ -60,7 +86,11 @@ export function flattenWorkout(workout: Workout): WorkoutStep[] {
   return steps;
 }
 
-function restAfter(block: Block, target: SetTarget, endsRound: boolean, endsBlock: boolean): WorkoutStep['restAfter'] {
+function restAfter(block: Block, target: SetTarget, round: number, endsRound: boolean, endsBlock: boolean): WorkoutStep['restAfter'] {
+  if (block.intervalSeconds !== undefined && endsRound && !endsBlock) {
+    const left = block.intervalSeconds - roundSeconds(block, round).estimated;
+    return { kind: block.type === 'solo' ? 'set' : 'round', seconds: Math.max(0, Math.round(left)) };
+  }
   if (block.type === 'solo') return { kind: endsBlock ? 'block' : 'set', seconds: target.restSeconds };
   const blockRest = endsRound ? block.roundRestSeconds : block.transitionSeconds;
   return {

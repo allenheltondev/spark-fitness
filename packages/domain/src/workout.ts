@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { EquipmentSchema, ExerciseIdSchema } from './exercise';
 import { LoadSchema } from './load';
-import { DistanceSchema } from './measure';
+import { BoxHeightSchema, DistanceSchema } from './measure';
 import type { Distance } from './measure';
 import { IdSchema, NameSchema, NoteSchema, RestSecondsSchema, SchemaVersionSchema, customIssue } from './primitives';
 
@@ -22,6 +22,7 @@ export const SetTargetSchema = z
     reps: z.int().min(1).max(1000).optional(),
     durationSeconds: z.int().min(1).max(86_400).optional(),
     distance: DistanceSchema.optional(),
+    boxHeight: BoxHeightSchema.optional().describe('For movements that use a box'),
     restSeconds: RestSecondsSchema.describe('Rest after this set'),
     targetRpe: z.number().min(1).max(10).multipleOf(0.5).optional(),
     energy: EnergySchema,
@@ -79,12 +80,20 @@ const blockBase = {
   name: NameSchema.optional(),
   rounds: z.int().min(1).max(50).describe('Each movement needs exactly this many sets'),
   notes: NoteSchema.optional(),
+  intervalSeconds: z
+    .int()
+    .min(10)
+    .max(3600)
+    .optional()
+    .describe(
+      'Each round starts this long after the one before, as in an EMOM (60). Rest is whatever is left, so prescribe rest after a round only for the last one',
+    ),
 };
 const groupedBlock = {
   ...blockBase,
   movements: z.array(MovementSchema).min(2).max(12).describe('In execution order'),
   transitionSeconds: RestSecondsSchema.describe('Between movements within a round'),
-  roundRestSeconds: RestSecondsSchema.describe('After each round'),
+  roundRestSeconds: RestSecondsSchema.describe('After each round. With intervalSeconds, only after the last one'),
 };
 
 export const SoloBlockSchema = z.strictObject({

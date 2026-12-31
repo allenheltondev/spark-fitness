@@ -30,6 +30,7 @@
           "reps": 5,
           "durationSeconds": null,
           "distance": null,
+          "boxHeight": null,
           "effort": "hard",
           "flags": [],
           "display": "145 lb × 5"
@@ -72,6 +73,7 @@
           "reps": 4,
           "durationSeconds": null,
           "distance": null,
+          "boxHeight": null,
           "effort": "hard",
           "flags": [],
           "display": "150 lb × 4"
@@ -114,6 +116,7 @@
           "reps": 5,
           "durationSeconds": null,
           "distance": null,
+          "boxHeight": null,
           "effort": "hard",
           "flags": [],
           "display": "145 lb × 5"

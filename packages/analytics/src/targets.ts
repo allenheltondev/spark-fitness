@@ -3,14 +3,19 @@ import {
   compareWeights,
   comparabilityKey,
   convertWeight,
+  formatBoxHeight,
   formatLoad,
   formatWeight,
+  isBallSlam,
+  isSameBox,
   loadedImplement,
   roundDownToIncrement,
   roundForDisplay,
   setRole,
+  slamRatingUnknown,
 } from '@spark/domain';
 import type {
+  BoxHeight,
   Effort,
   EquipmentItem,
   Exercise,
@@ -87,6 +92,7 @@ export type TargetFlagCode =
   | 'effort_not_modeled'
   | 'shorter_rest'
   | 'increments_unknown'
+  | 'slam_rating_unknown'
   | 'effort_unknown'
   | 'unlogged_sets';
 
@@ -114,6 +120,8 @@ export interface TargetScheme {
   targetRpe: number | null;
   /** The modeled reserve. Null when the effort cap is too low to model. */
   repsInReserve: number | null;
+  /** The box the evidence is limited to. Null when none was named. */
+  boxHeight: BoxHeight | null;
 }
 
 /** The last session with similar work: all of its sets, not only the best one. */
@@ -180,21 +188,22 @@ const hasFlags = ({ result }: Observation) => (result.flags?.length ?? 0) > 0;
 const shortfall = ({ step, result }: Observation) =>
   result.reps === undefined ? Infinity : (step?.target.reps ?? 0) - result.reps;
 
-/** Sessions with a performed set of similar work, newest first. */
-function comparableSessions(dataset: Dataset, exercise: Exercise, reps: number): Comparable[] {
+/** Sessions with a performed set of similar work, on the same box if it uses one, newest first. */
+function comparableSessions(dataset: Dataset, exercise: Exercise, { reps, boxHeight }: TargetRequest): Comparable[] {
   const key = comparabilityKey(exercise);
   const similar = (step: WorkoutStep | null): step is WorkoutStep =>
     isWork(step) && step.target.reps !== undefined && Math.abs(step.target.reps - reps) <= TARGET_RULES.comparableReps;
   return dataset.sessions.toReversed().flatMap((day): Comparable[] => {
     const slots = day.observations.filter(({ step }) => similar(step));
-    const performed = slots.filter((o) => o.performed && o.key === key);
+    const performed = slots.filter((o) => o.performed && o.key === key && isSameBox(o.result.boxHeight, boxHeight));
     if (performed.length === 0) return [];
     const missed = performed.filter(
       (o) => o.step?.target.exercise === exercise.id && (o.result.status === 'partial' || shortfall(o) > 0),
     );
     // A slot counts when it was meant for this movement or done with it, but not when it was swapped away.
-    const swapped = slots.filter((o) => o.performed && o.key !== key);
-    const isOwn = (step: WorkoutStep) => step.target.exercise === exercise.id && !swapped.some((o) => o.step === step);
+    const swapped = slots.filter((o) => o.performed && !performed.includes(o));
+    const isMeant = ({ target }: WorkoutStep) => target.exercise === exercise.id && isSameBox(target.boxHeight, boxHeight);
+    const isOwn = (step: WorkoutStep) => isMeant(step) && !swapped.some((o) => o.step === step);
     return [
       {
         day,
@@ -205,7 +214,7 @@ function comparableSessions(dataset: Dataset, exercise: Exercise, reps: number):
         demonstrated: performed
           .filter((o) => o.load && !missed.includes(o) && !hasFlags(o) && (o.result.reps ?? 0) >= reps)
           .sort((a, b) => byLoad(b, a)),
-        skipped: slots.filter((o) => !o.performed && o.step?.target.exercise === exercise.id).length,
+        skipped: slots.filter((o) => !o.performed && o.step && isMeant(o.step)).length,
       },
     ];
   });
@@ -459,8 +468,14 @@ function roundDown(dataset: Dataset, exercise: Exercise, raw: Load, equipment: T
   const implement = loadedImplement(exercise);
   const item = equipment?.find((entry) => entry.equipment === implement);
   if (item?.loading) {
-    const fit = roundDownToIncrement(raw, item);
+    const fit = roundDownToIncrement(raw, item, exercise);
     if (!fit.feasible) {
+      if (fit.reason === 'not_slam_rated') {
+        throw new Missing('equipment_unavailable', 'None of the athlete’s medicine balls is rated for slams. Choose a throw instead.');
+      }
+      if (fit.reason === 'pair_unavailable') {
+        throw new Missing('equipment_unavailable', `${exercise.name} needs two of the same weight, and the athlete has one of each. Choose a movement with one ${item.equipment}.`);
+      }
       throw new Missing('below_minimum', `The evidence supports less than the lightest load the athlete’s ${item.equipment} can make. Use a lighter implement or another movement.`);
     }
     const value = convertWeight(fit.load.value, fit.load.unit, raw.unit);
@@ -548,17 +563,21 @@ export interface WorkedTarget {
 
 /** The public result with the unrounded load behind it. Use `targetCandidate` outside this package. */
 export function workTarget(dataset: Dataset, request: TargetRequest, { equipment }: TargetOptions = {}): WorkedTarget {
-  const { sets, reps, restSeconds, targetRpe, repsInReserve } = request;
+  const { sets, reps, restSeconds, targetRpe, repsInReserve, boxHeight } = request;
   if ((targetRpe === undefined) === (repsInReserve === undefined)) {
     throw new AnalyticsQueryError('targetRpe', 'Send exactly one of targetRpe and repsInReserve');
   }
   const reserve = reserveOf(request);
-  const scheme: TargetScheme = { sets, reps, restSeconds, targetRpe: targetRpe ?? null, repsInReserve: reserve };
+  const scheme: TargetScheme = { sets, reps, restSeconds, targetRpe: targetRpe ?? null, repsInReserve: reserve, boxHeight: boxHeight ?? null };
   const exercise = findExercise(dataset, request.exercise);
   const empty = { exercise: request.exercise, scheme, steps: [], implementLoad: null, estimate: null, comparison: null, flags: [], needsReview: false };
   if (!exercise) return { target: { ...empty, candidate: unknownExercise('target-carry-forward', dataset, request.exercise) }, raw: null };
 
-  const sessions = comparableSessions(dataset, exercise, reps);
+  if (boxHeight && !exercise.equipment.includes('box')) {
+    throw new AnalyticsQueryError('boxHeight', `${exercise.id} does not use a box. Remove boxHeight`);
+  }
+
+  const sessions = comparableSessions(dataset, exercise, request);
   const comparison = sessions[0] ? compare(dataset, sessions[0], restSeconds) : null;
   const provenance = { unit: basisOf(exercise) && dataset.unit, basis: basisOf(exercise), asOf: dataset.asOf };
   let method: Method = exercise.strengthLift ? 'target-epley-inverse' : 'target-carry-forward';
@@ -620,7 +639,7 @@ export function workTarget(dataset: Dataset, request: TargetRequest, { equipment
         ...select(dataset, exercise, recordRule, (o) => performed.includes(o)).exclusions.filter(({ source }) => performed.some((o) => o.source === source)),
       ].filter((item, i, all) => all.findIndex((other) => other.source === item.source && other.reason === item.reason) === i);
       const found = fromHistory(dataset, exercise, request, reserve, sessions);
-      if (!found) throw noEvidence(dataset, exercise, reps, sessions, noEstimate, exclusions);
+      if (!found) throw noEvidence(dataset, exercise, request, sessions, noEstimate, exclusions);
       ({ working, evidence, tooHard } = found);
       sampleSize = performed.length;
     }
@@ -637,9 +656,14 @@ export function workTarget(dataset: Dataset, request: TargetRequest, { equipment
       ...scopeLimitations(dataset, exercise),
     ];
     const input = { ...provenance, method, sampleSize, sourceIds: working.sources.map(({ source }) => source), exclusions, limitations };
-    const more: TargetFlag[] = rounded.assumed
-      ? [{ code: 'increments_unknown', severity: 'warning', message: `The available loads for ${exercise.name} are not recorded. This is one the athlete has used. Add the increments to the profile.`, sources: [] }]
-      : [];
+    const unrated = isBallSlam(exercise) && (equipment?.some(slamRatingUnknown) ?? true);
+    const more: TargetFlag[] = [];
+    if (rounded.assumed) {
+      more.push({ code: 'increments_unknown', severity: 'warning', message: `The available loads for ${exercise.name} are not recorded. This is one the athlete has used. Add the increments to the profile.`, sources: [] });
+    }
+    if (unrated) {
+      more.push({ code: 'slam_rating_unknown', severity: 'warning', message: 'Which medicine balls can be slammed is not recorded. Ask before prescribing this, and add slamRated to the profile.', sources: [] });
+    }
     if (working.floored) {
       const message = `The full reduction would go below ${working.least}, so it could not be applied. Ask for fewer reps per set, or use an assisted variant.`;
       more.push({ code: 'below_bodyweight', severity: 'warning', message, sources: working.sources.map(({ source }) => source) });
@@ -660,11 +684,18 @@ function display({ load, implement }: Rounded, unit: WeightUnit): Display {
   return implement.unit === unit ? shown : { ...shown, text: `${shown.text} (${formatWeight(implement)})` };
 }
 
-function noEvidence(dataset: Dataset, exercise: Exercise, reps: number, sessions: readonly Comparable[], noEstimate: string, exclusions: readonly Exclusion[]): Missing {
+function noEvidence(dataset: Dataset, exercise: Exercise, { reps, boxHeight }: TargetRequest, sessions: readonly Comparable[], noEstimate: string, exclusions: readonly Exclusion[]): Missing {
   const key = comparabilityKey(exercise);
   const range = `${Math.max(1, reps - TARGET_RULES.comparableReps)} to ${reps + TARGET_RULES.comparableReps}`;
   const unlock = `Log a clean working set of at least ${formatReps(reps)}, prescribed at ${range} reps${exercise.strengthLift ? ', or one of 2 to 8 reps rated Hard or Maxed' : ''}.`;
-  const history = dataset.sessions.some(({ observations }) => observations.some((o) => o.performed && o.key === key));
+  const done = dataset.sessions.flatMap(({ observations }) => observations.filter((o) => o.performed && o.key === key));
+  const history = done.some((o) => isSameBox(o.result.boxHeight, boxHeight));
+  if (!history && done.length > 0) {
+    const message = boxHeight
+      ? `No ${exercise.name} is logged on a ${formatBoxHeight(boxHeight)}, and a load from another height does not carry over. ${unlock}`
+      : `${exercise.name} is logged on known box heights, and this names none. Send boxHeight.`;
+    return new Missing('no_observations', message);
+  }
   if (!history) return new Missing('no_observations', `No ${exercise.name} is logged, so there is nothing to base a load on. ${unlock}`);
   if (sessions.some(({ flagged }) => flagged.length > 0)) {
     return new Missing('review_required', `The only similar sets of ${exercise.name} were flagged for discomfort, form or assistance. Ask the athlete about them. ${unlock}`);

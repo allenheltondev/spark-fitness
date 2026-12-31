@@ -77,6 +77,26 @@ test('settings, units and measurements stay private to one athlete', async ({ pa
   await expect(equipment(page).getByRole('status')).toHaveText('Saved');
   await shot(page, 'Equipment and increments', 'equipment');
 
+  // Kettlebells of which one has no twin, and a box.
+  const add = equipment(page).getByLabel('Add equipment');
+  if ((await equipment(page).getByRole('group', { name: 'Kettlebells' }).count()) === 0) await add.selectOption('kettlebell');
+  const bells = equipment(page).getByRole('group', { name: 'Kettlebells' });
+  await bells.getByLabel('How it loads').selectOption('fixed');
+  await bells.getByLabel('Weights', { exact: true }).fill('15, 30, 55');
+  await bells.getByLabel('Weights you have only one of').fill('55');
+  if ((await equipment(page).getByRole('group', { name: 'Medicine ball' }).count()) === 0) await add.selectOption('medicine-ball');
+  const balls = equipment(page).getByRole('group', { name: 'Medicine ball' });
+  await balls.getByLabel('How it loads').selectOption('fixed');
+  await balls.getByLabel('Weights', { exact: true }).fill('10, 25');
+  await balls.getByLabel('Safe to slam').fill('10');
+  await dumbbells.getByLabel('Adjust the same ones').check();
+  if ((await equipment(page).getByRole('group', { name: 'Box' }).count()) === 0) await add.selectOption('box');
+  await equipment(page).getByRole('group', { name: 'Box' }).getByLabel('Heights').fill('12, 18');
+  await equipment(page).getByRole('button', { name: 'Save equipment', exact: true }).tap();
+  await expect(equipment(page).getByRole('status')).toHaveText('Saved');
+  expect(await fitsWidth(page)).toBe(true);
+  await shot(page, 'Equipment and increments', 'equipment-details');
+
   // Add a body weight, then correct it.
   const body = measurements(page);
   await expect(body.getByLabel('Body weight', { exact: true })).toHaveAttribute('inputmode', 'decimal');
@@ -112,7 +132,7 @@ test('settings, units and measurements stay private to one athlete', async ({ pa
   await page.getByRole('button', { name: 'Continue as Borealis', exact: true }).tap();
   await expect(body.getByText('87.9 kg')).toBeVisible();
   await expect(body.getByText(/150\.25|151\.2|152\.4/)).toHaveCount(0);
-  await expect(dumbbells.getByLabel('Weights')).toHaveValue('6, 10, 14, 18, 22');
+  await expect(dumbbells.getByLabel('Weights', { exact: true })).toHaveValue('6, 10, 14, 18, 22');
   await expect(page.getByLabel('Restrictions and limits')).toHaveValue('Fictional limit: no running');
 });
 

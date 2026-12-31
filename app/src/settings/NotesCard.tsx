@@ -11,6 +11,7 @@ const LABELS: Record<ProfileNoteField, string> = {
   goals: 'Goals',
   restrictions: 'Restrictions and limits',
   preferences: 'Preferences',
+  background: 'Training background',
 };
 
 export function NotesCard({ profile, save, reload }: ProfileCardProps) {
@@ -18,6 +19,7 @@ export function NotesCard({ profile, save, reload }: ProfileCardProps) {
     goals: profile?.goals ?? '',
     restrictions: profile?.restrictions ?? '',
     preferences: profile?.preferences ?? '',
+    background: profile?.background ?? '',
   }));
   const { state, run, invalid, reset } = useSave();
   const errors = errorsOf(state);

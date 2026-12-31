@@ -44,6 +44,7 @@ export interface SourceRef {
 export const EXCLUSION_DETAILS = {
   skipped: 'The set was skipped',
   substituted: 'A different movement was performed',
+  different_box: 'Done on another box height, or the height is unknown',
   unknown_target: 'The set matches no prescribed target, so its role is unknown',
   warmup: 'Warm-up set',
   assisted: 'Assisted reps',

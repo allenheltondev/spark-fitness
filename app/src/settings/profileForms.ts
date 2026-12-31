@@ -41,6 +41,7 @@ export const EQUIPMENT_NAMES: Record<Equipment, string> = {
   sled: 'Sled',
   'jump-rope': 'Jump rope',
   box: 'Box',
+  tire: 'Tire',
 };
 
 export type LoadingType = Loading['type'] | 'none';
@@ -56,6 +57,13 @@ export interface EquipmentDraft {
   bar: string;
   plates: { weight: string; pairs: string }[];
   loads: string;
+  singles: string;
+  /** `none` is an answer. Empty is unknown. */
+  slamRated: string;
+  adjustable: boolean;
+  heights: string;
+  heightUnit: LengthUnit;
+  note: string;
 }
 
 const DEFAULT_TYPE: Partial<Record<Equipment, LoadingType>> = {
@@ -79,29 +87,49 @@ export function newEquipment(equipment: Equipment, unit: WeightUnit): EquipmentD
     bar,
     plates: [],
     loads: '',
+    singles: '',
+    slamRated: '',
+    adjustable: false,
+    heights: '',
+    heightUnit: unit === 'kg' ? 'cm' : 'in',
+    note: '',
   };
 }
 
-export function toDraft({ equipment, loading }: EquipmentItem, preferred: WeightUnit): EquipmentDraft {
-  const draft = { ...newEquipment(equipment, loading?.unit ?? preferred), type: loading?.type ?? ('none' as const) };
+export function toDraft({ equipment, loading, heights, note }: EquipmentItem, preferred: WeightUnit): EquipmentDraft {
+  const draft = {
+    ...newEquipment(equipment, loading?.unit ?? preferred),
+    type: loading?.type ?? ('none' as const),
+    note: note ?? '',
+    ...(heights && { heights: heights.values.join(', '), heightUnit: heights.unit }),
+  };
   if (loading?.type === 'steps') {
-    return { ...draft, min: String(loading.min), max: String(loading.max), step: String(loading.step) };
+    return { ...draft, min: String(loading.min), max: String(loading.max), step: String(loading.step), adjustable: loading.adjustable ?? false };
   }
   if (loading?.type === 'plates') {
     const plates = loading.plates.map(({ weight, pairs }) => ({ weight: String(weight), pairs: String(pairs) }));
     return { ...draft, bar: String(loading.bar), plates };
   }
-  if (loading?.type === 'fixed') return { ...draft, loads: loading.loads.join(', ') };
+  if (loading?.type === 'fixed') return { ...draft, loads: loading.loads.join(', '), singles: loading.singles?.join(', ') ?? '', slamRated: loading.slamRated?.join(', ') || (loading.slamRated ? 'none' : '') };
   return draft;
 }
+
+const numbers = (text: string) => text.split(/[\s,;]+/).filter(Boolean).map(Number);
 
 /** May be invalid; `profileIssues` says how. */
 export function fromDraft(draft: EquipmentDraft): EquipmentItem {
   const { equipment, type, unit } = draft;
-  if (type === 'none') return { equipment };
+  const heights = numbers(draft.heights);
+  const more = {
+    ...(heights.length > 0 && { heights: { unit: draft.heightUnit, values: heights } }),
+    ...(draft.note.trim() && { note: draft.note.trim() }),
+  };
+  if (type === 'none') return { equipment, ...more };
+  const singles = numbers(draft.singles);
+  const rated = draft.slamRated.trim().toLowerCase();
   const loading =
     type === 'steps'
-      ? { type, unit, min: toNumber(draft.min), max: toNumber(draft.max), step: toNumber(draft.step) }
+      ? { type, unit, min: toNumber(draft.min), max: toNumber(draft.max), step: toNumber(draft.step), ...(draft.adjustable && { adjustable: true }) }
       : type === 'plates'
         ? {
             type,
@@ -109,8 +137,8 @@ export function fromDraft(draft: EquipmentDraft): EquipmentItem {
             bar: toNumber(draft.bar),
             plates: draft.plates.map(({ weight, pairs }) => ({ weight: toNumber(weight), pairs: toNumber(pairs) })),
           }
-        : { type, unit, loads: draft.loads.split(/[\s,;]+/).filter(Boolean).map(Number) };
-  return { equipment, loading: loading as Loading };
+        : { type, unit, loads: numbers(draft.loads), ...(singles.length > 0 && { singles }), ...(rated && { slamRated: rated === 'none' ? [] : numbers(rated) }) };
+  return { equipment, loading: loading as Loading, ...more };
 }
 
 export const WEEKDAYS: readonly (readonly [Weekday, string])[] = [

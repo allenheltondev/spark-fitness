@@ -54,7 +54,7 @@ describe('targets from an estimate', () => {
     expect(sets).toBeCloseTo(138.648649, 5);
     expect(increment).toBe(135);
     expect(result.estimate).toMatchObject({ value: 180, display: '180 lb', localDate: DAY, ageDays: 6 });
-    expect(result.scheme).toEqual({ sets: 3, reps: 5, restSeconds: 120, targetRpe: 8, repsInReserve: 2 });
+    expect(result.scheme).toEqual({ sets: 3, reps: 5, restSeconds: 120, targetRpe: 8, repsInReserve: 2, boxHeight: null });
     expect(result.candidate.limitations.join(' ')).toMatch(/2 reps in reserve, Spark’s figure for RPE 8.*does not guarantee 3 sets of 5/);
   });
 
@@ -446,6 +446,87 @@ describe('evaluateWorkoutTargets', () => {
     expect(check(plan([{ load: lb(132.3) }]), [six], { equipment: [PLATES_KG, ...GYM.slice(1)] })).toEqual([]);
   });
 
+  it('lets a weight the athlete has one of go to one hand only', () => {
+    const bells = (loads: number[]): EquipmentItem => ({ equipment: 'kettlebell', loading: { type: 'fixed', unit: 'lb', loads, singles: [55] } });
+    const carry = (exercise: string, loads = [30, 55]) => {
+      const set: SetTarget = { id: 's', exercise, load: { value: 55, unit: 'lb', basis: 'per-hand' }, distance: { value: 40, unit: 'yd' }, restSeconds: 60, energy: 'determined' };
+      const workout: Workout = {
+        schemaVersion: 1, id: 'w', name: 'Synthetic', equipment: ['kettlebell'],
+        blocks: [{ id: 'b', type: 'solo', rounds: 1, movements: [{ id: 'm', exercise, sets: [set] }] }],
+      };
+      return check(workout, [six], { equipment: [bells(loads)] }).filter(({ severity }) => severity === 'error');
+    };
+    expect(carry('carry.suitcase.kettlebell')).toEqual([]);
+    expect(carry('carry.farmer.kettlebell')).toMatchObject([{ code: 'load_not_feasible', suggestedLoad: { value: 30, basis: 'per-hand' } }]);
+    expect(carry('carry.farmer.kettlebell', [55])).toMatchObject([{ code: 'equipment_unavailable', remediation: 'Choose a movement that uses one' }]);
+  });
+
+  describe('equipment in a circuit', () => {
+    const KB = 'swing.two-hand.kettlebell';
+    const SLAM = 'slam.overhead.medicine-ball';
+    const JUMP = 'jump.box.bodyweight';
+    const CURL = 'curl.standing.dumbbell';
+    const RAISE = 'raise.lateral.dumbbell';
+    const circuit = (moves: [string, Partial<SetTarget>][], transitionSeconds = 10): Workout => ({
+      schemaVersion: 1, id: 'w', name: 'Synthetic', equipment: moves.flatMap(([id]) => EXERCISES_BY_ID.get(id)!.equipment),
+      blocks: [{
+        id: 'b', type: 'circuit', rounds: 2, transitionSeconds, roundRestSeconds: 90,
+        movements: moves.map(([exercise, set], m) => ({
+          id: `m${m}`, exercise,
+          sets: [0, 1].map((r) => ({ id: `s${m}-${r}`, exercise, reps: 5, restSeconds: 0, energy: 'excited' as const, ...set })),
+        })),
+      }],
+    });
+    const hand = (value: number): Partial<SetTarget> => ({ load: { value, unit: 'lb', basis: 'per-hand' } });
+    const about = (workout: Workout, equipment: EquipmentItem[], code: string) => check(workout, [six], { equipment }).filter((found) => found.code === code);
+    const pair = (adjustable: boolean): EquipmentItem[] => [{ equipment: 'dumbbells', loading: { type: 'steps', unit: 'lb', min: 5, max: 50, step: 5, ...(adjustable && { adjustable }) } }];
+
+    it('warns when a shared implement has to change weight without time for it', () => {
+      const uneven = [[CURL, hand(25)], [RAISE, hand(10)]] as [string, Partial<SetTarget>][];
+      expect(about(circuit(uneven), pair(true), 'equipment_change')).toMatchObject([{ severity: 'warning', path: 'blocks[0].movements[1].sets[0].load' }]);
+      expect(about(circuit(uneven, 20), pair(true), 'equipment_change')).toEqual([]);
+      expect(about(circuit([[CURL, hand(10)], [RAISE, hand(10)]]), pair(true), 'equipment_change')).toEqual([]);
+      expect(about(circuit(uneven), pair(false), 'equipment_change')).toEqual([]);
+      // Work on something else in between does not free the athlete's hands.
+      const between = [uneven[0]!, [JUMP, {}], uneven[1]!] as [string, Partial<SetTarget>][];
+      expect(about(circuit(between, 5), pair(true), 'equipment_change')).toHaveLength(1);
+      const bells: EquipmentItem[] = [{ equipment: 'kettlebell', loading: { type: 'fixed', unit: 'lb', loads: [15, 30] } }];
+      expect(about(circuit([[KB, { load: lb(30) }], ['press.single-arm.kettlebell', { load: lb(15) }]]), bells, 'equipment_change')).toEqual([]);
+      const bar = [['row.bent-over.barbell', { load: lb(95) }], ['press.overhead.barbell', { load: lb(65) }]] as [string, Partial<SetTarget>][];
+      expect(about(circuit(bar, 45), GYM, 'equipment_change')).toHaveLength(1);
+    });
+
+    it('asks which balls can be slammed, then holds the plan to the answer', () => {
+      const balls = (slamRated?: number[]): EquipmentItem[] => [{ equipment: 'medicine-ball', loading: { type: 'fixed', unit: 'lb', loads: [10, 25], ...(slamRated && { slamRated }) } }];
+      const slams = circuit([[SLAM, { load: lb(25) }], [JUMP, {}]]);
+      expect(about(slams, balls(), 'slam_rating_unknown')).toHaveLength(1);
+      expect(about(slams, balls([10]), 'slam_rating_unknown')).toEqual([]);
+      expect(about(slams, balls([10]), 'load_not_feasible')).toMatchObject([{ suggestedLoad: lb(10) }, { suggestedLoad: lb(10) }]);
+      // Also when the plan leaves the weight to the athlete.
+      const FLOOR = 'push-up.standard.bodyweight';
+      const timed = circuit([[SLAM, { reps: undefined, durationSeconds: 20 }], [FLOOR, {}]]);
+      for (const workout of [circuit([[SLAM, { load: lb(25) }], [FLOOR, {}]]), timed]) {
+        expect(about(workout, balls([]), 'equipment_unavailable')).toMatchObject([{ severity: 'error', remediation: 'Choose a throw instead' }]);
+        expect(about(workout, balls([10]), 'equipment_unavailable')).toEqual([]);
+      }
+      const bells = (singles: number[]): EquipmentItem[] => [{ equipment: 'kettlebell', loading: { type: 'fixed', unit: 'lb', loads: [15, 30], singles } }];
+      const cleans = circuit([['clean.double.kettlebell', {}], [FLOOR, {}]]);
+      expect(about(cleans, bells([15, 30]), 'equipment_unavailable')).toMatchObject([{ severity: 'error', remediation: 'Choose a movement that uses one' }]);
+      expect(about(cleans, bells([30]), 'equipment_unavailable')).toEqual([]);
+      expect(about(slams, balls([25]), 'load_not_feasible')).toEqual([]);
+      expect(about(circuit([['throw.scoop.medicine-ball', { load: lb(25) }], [JUMP, {}]]), balls([10]), 'load_not_feasible')).toEqual([]);
+    });
+
+    it('checks box heights and repeats what the athlete noted', () => {
+      const box: EquipmentItem[] = [{ equipment: 'box', heights: { unit: 'in', values: [12, 18] }, note: 'Synthetic: garage only.' }];
+      const jumps = (value?: number) => circuit([[JUMP, value === undefined ? {} : { boxHeight: { value, unit: 'in' } }], ['push-up.standard.bodyweight', {}]]);
+      expect(about(jumps(16), box, 'height_not_available')[0]).toMatchObject({ severity: 'error', remediation: 'Use the 12 in box' });
+      expect(about(jumps(12), box, 'height_not_available')).toEqual([]);
+      expect(about(jumps(), box, 'box_height_unspecified')).toHaveLength(1);
+      expect(about(jumps(12), box, 'equipment_note')).toMatchObject([{ message: 'The athlete noted about the box: Synthetic: garage only' }]);
+    });
+  });
+
   it('names missing equipment and unknown increments once per movement', () => {
     const workout = plan([{ load: lb(100) }, { load: lb(100) }]);
     expect(brief(check(workout, [six], { equipment: GYM.slice(1) }))).toEqual([`error equipment_unavailable ${M}.exercise`]);
@@ -525,5 +606,38 @@ describe('evaluateWorkoutTargets', () => {
     // 35 more on 160 moved is 22%.
     const bodyWeights = [{ weight: { value: 150, unit: 'lb' as const }, measuredAt: '2026-03-01T12:00:00.000Z' }];
     expect(brief(evaluateWorkoutTargets(input([pull], { ...NOW, bodyWeights }), workout, profile))).toContain(`warning load_above_evidence ${M}.sets[0].load`);
+  });
+});
+
+describe('work on a box', () => {
+  const STEP_UP = 'step-up.box.dumbbell';
+  const inches = (value: number) => ({ value, unit: 'in' as const });
+  const hand = (value: number) => ({ value, unit: 'lb' as const, basis: 'per-hand' as const });
+  const gym: EquipmentItem[] = [DUMBBELLS, { equipment: 'box', heights: { unit: 'in', values: [20, 30] } }];
+  const at = (records: ReturnType<typeof session>[], boxHeight?: TargetRequest['boxHeight']) =>
+    targetCandidate(input(records, NOW), ask({ exercise: STEP_UP, ...(boxHeight && { boxHeight }) }), { equipment: gym });
+  const low = session('low', DAY, times(3, { exercise: STEP_UP, load: hand(40), box: 20 }));
+
+  it('takes evidence from the same height only', () => {
+    expect(at([low], inches(20))).toMatchObject({ candidate: { value: 40 }, scheme: { boxHeight: inches(20) } });
+    expect(at([low], { value: 50.8, unit: 'cm' }).candidate.value).toBe(40);
+    const high = at([low], inches(30));
+    expect(high).toMatchObject({ candidate: { value: null, missing: { code: 'no_observations' } }, comparison: null });
+    expect(high.candidate.status === 'insufficient' && high.candidate.missing.message).toContain('a load from another height does not carry over');
+    // Not naming a height does not mix them either.
+    expect(missing(at([low]))).toBe('no_observations');
+  });
+
+  it('goes by the box used, and never guesses an unknown one', () => {
+    const swapped = session('swapped', DAY, times(3, { exercise: STEP_UP, load: hand(40), box: 30, usedBox: 20 }));
+    expect(missing(at([swapped], inches(30)))).toBe('no_observations');
+    expect(at([swapped], inches(20))).toMatchObject({ candidate: { value: 40 }, comparison: { sets: { planned: 3, completed: 3, unlogged: 0 } } });
+    const unknown = session('unknown', DAY, times(3, { exercise: STEP_UP, load: hand(40), box: 30, usedBox: null }));
+    expect([20, 30].map((height) => missing(at([unknown], inches(height))))).toEqual(['no_observations', 'no_observations']);
+  });
+
+  it('still warns about discomfort on another height', () => {
+    const sore = session('sore', DAY, times(3, { exercise: STEP_UP, load: hand(40), box: 20, flags: ['discomfort'] }));
+    expect(codes(at([sore], inches(30)))).toContain('discomfort');
   });
 });

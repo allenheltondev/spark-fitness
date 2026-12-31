@@ -1,5 +1,5 @@
-import { compareInstants, comparabilityKey, setRole, targetMeasure, toMeters } from '@spark/domain';
-import type { BlockType, ExerciseId, Id, Instant, LocalDate, SetRole, TargetMeasure, WorkoutStep } from '@spark/domain';
+import { compareInstants, comparabilityKey, formatBoxHeight, isSameBox, setRole, targetMeasure, toMeters } from '@spark/domain';
+import type { BlockType, BoxHeight, ExerciseId, Id, Instant, LocalDate, SetRole, TargetMeasure, WorkoutStep } from '@spark/domain';
 import type { AnalyticsSource, Observation } from './dataset';
 import { findExercise, prepare } from './dataset';
 import { available, insufficient } from './envelope';
@@ -15,6 +15,8 @@ export interface ComparableQuery {
   target: TargetMeasure;
   role: SetRole;
   blockType: BlockType;
+  /** Matched against the box actually used, since jumps onto different boxes are not the same work. */
+  boxHeight?: BoxHeight | undefined;
   /** Prefer the same round. Without a match in that session, the top set is used. */
   round?: number | undefined;
   /** The session being logged, so that it is not compared with itself. */
@@ -46,6 +48,7 @@ export function comparableQuery(
     target: targetMeasure(step.target),
     role: setRole(step.target),
     blockType: step.blockType,
+    boxHeight: step.target.boxHeight,
     round: step.round,
     ...rest,
   };
@@ -98,8 +101,14 @@ export function findComparable(source: AnalyticsSource, query: ComparableQuery):
         .filter((o) => o.step?.target.exercise === exercise.id && (!o.performed || o.key !== key))
         .map((o) => exclude(o.performed ? 'substituted' : 'skipped', o)),
     );
-    const matches = slots
-      .filter((o) => o.performed && o.key === key)
+    const done = slots.filter((o) => o.performed && o.key === key);
+    const sameBox = (o: Observation) => isSameBox(o.result.boxHeight, query.boxHeight);
+    // Planned on this box but done on another, or not recorded.
+    exclusions.push(
+      ...done.filter((o) => !sameBox(o) && isSameBox(o.step?.target.boxHeight, query.boxHeight)).map((o) => exclude('different_box', o)),
+    );
+    const matches = done
+      .filter(sameBox)
       .sort((a, b) => (a.step?.index ?? 0) - (b.step?.index ?? 0));
     const chosen = matches.find((o) => o.step?.round === query.round) ?? pickBest(matches, comparePerformance)?.best;
     if (!chosen?.step) continue;
@@ -129,6 +138,6 @@ export function findComparable(source: AnalyticsSource, query: ComparableQuery):
   return insufficient(
     { ...base, limitations },
     'no_comparable',
-    `No earlier ${query.role} set of ${exercise.name} with a target of ${formatMeasure(query.target)} in a ${query.blockType} block.`,
+    `No earlier ${query.role} set of ${exercise.name} with a target of ${formatMeasure(query.target)}${query.boxHeight ? ` on a ${formatBoxHeight(query.boxHeight)}` : ''} in a ${query.blockType} block.`,
   );
 }

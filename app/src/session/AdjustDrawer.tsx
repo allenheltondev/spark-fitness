@@ -6,6 +6,7 @@ import {
   type ActualSet,
   type Effort,
   type ExerciseId,
+  type LengthUnit,
   type Load,
   type Movement,
   type ResultFlag,
@@ -25,6 +26,9 @@ const FLAGS: readonly (readonly [ResultFlag, string])[] = [
   ['discomfort', 'Discomfort'],
   ['assisted', 'Had help'],
 ];
+
+/** Between common box sizes. */
+const BOX_STEP: Record<LengthUnit, number> = { in: 2, cm: 5 };
 
 /** The smallest usual jump on common equipment. Any other value can be typed. */
 const LOAD_STEP: Record<WeightUnit, number> = { lb: 5, kg: 2.5 };
@@ -56,6 +60,7 @@ export function AdjustDrawer({ title, target, movement, result, unit: defaultUni
   const [exercise, setExercise] = useState<ExerciseId>(start.exercise);
   const [load, setLoad] = useState(start.load ? String(start.load.value) : '');
   const [measure, setMeasure] = useState(String(startMeasure ?? ''));
+  const [box, setBox] = useState(start.boxHeight ? String(start.boxHeight.value) : '');
   const [effort, setEffort] = useState<Effort | null>(start.effort ?? null);
   const [flags, setFlags] = useState<readonly ResultFlag[]>(start.flags ?? []);
   const [feedback, setFeedback] = useState(start.feedback ?? '');
@@ -64,6 +69,10 @@ export function AdjustDrawer({ title, target, movement, result, unit: defaultUni
   const unit = start.load?.unit ?? target.load?.unit ?? defaultUnit;
   const swapped = exercise !== start.exercise;
   const options = [...new Set([target.exercise, ...(movement.substitutions ?? []), start.exercise])];
+  const usesBox = getExercise(exercise)?.equipment.includes('box') ?? false;
+  const boxUnit = start.boxHeight?.unit ?? target.boxHeight?.unit ?? (unit === 'kg' ? 'cm' : 'in');
+  const boxValue = usesBox ? toNumber(box) : undefined;
+  const boxError = boxValue !== undefined && !(boxValue > 0 && boxValue <= 300) ? 'Enter a height above zero' : undefined;
   const { label, step, max } = MEASURES[kind];
   const measureValue = toNumber(measure);
   const loadValue = toNumber(load);
@@ -80,13 +89,14 @@ export function AdjustDrawer({ title, target, movement, result, unit: defaultUni
     const actual: ActualSet = {};
     if (swapped) actual.exercise = exercise;
     const nextLoad: Load | undefined = basis === 'none' || loadValue === undefined ? undefined : { value: loadValue, unit, basis };
-    // Changing the exercise already clears the load.
+    // Changing the exercise already clears the load and the box.
     if (nextLoad ? swapped || !start.load || !isSameLoad(nextLoad, start.load) : start.load && !swapped) actual.load = nextLoad ?? null;
     if (measureValue !== startMeasure) {
       if (kind === 'reps') actual.reps = measureValue!;
       if (kind === 'duration') actual.durationSeconds = measureValue!;
       if (kind === 'distance') actual.distance = { value: measureValue!, unit: start.distance!.unit };
     }
+    if (boxValue !== (swapped ? undefined : start.boxHeight?.value)) actual.boxHeight = boxValue === undefined ? null : { value: boxValue, unit: boxUnit };
     if (effort !== (start.effort ?? null)) actual.effort = effort;
     if (flags.length !== (start.flags?.length ?? 0) || flags.some((flag) => !start.flags?.includes(flag))) {
       actual.flags = flags.length > 0 ? [...flags] : null;
@@ -101,7 +111,7 @@ export function AdjustDrawer({ title, target, movement, result, unit: defaultUni
         className="adjust"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!measureError && !loadError) onSave(changes());
+          if (!measureError && !loadError && !boxError) onSave(changes());
         }}
       >
         <p className="muted">
@@ -119,6 +129,7 @@ export function AdjustDrawer({ title, target, movement, result, unit: defaultUni
                   setExercise(option);
                   // The old load belongs to the other movement.
                   setLoad(option === start.exercise && start.load ? String(start.load.value) : '');
+                  setBox(option === start.exercise && start.boxHeight ? String(start.boxHeight.value) : '');
                 }}
               >
                 {exerciseName(option)}
@@ -149,6 +160,7 @@ export function AdjustDrawer({ title, target, movement, result, unit: defaultUni
             error={measureError}
             whole={kind === 'reps'}
           />
+          {usesBox && <Stepper label="Box height" unit={boxUnit} value={box} onChange={setBox} step={BOX_STEP[boxUnit]} min={0} error={boxError} />}
         </div>
         {result && <EffortChips legend="Effort" value={effort ?? undefined} onChange={setEffort} />}
         <fieldset className="chips">
@@ -169,7 +181,7 @@ export function AdjustDrawer({ title, target, movement, result, unit: defaultUni
           <input type="text" maxLength={1000} value={feedback} onChange={(event) => setFeedback(event.target.value)} autoComplete="off" />
         </label>
         <div className="dialog__actions adjust__actions">
-          <Button type="submit" block disabled={Boolean(measureError ?? loadError)}>
+          <Button type="submit" block disabled={Boolean(measureError ?? loadError ?? boxError)}>
             {result ? 'Save correction' : 'Save set'}
           </Button>
           <div className="row">

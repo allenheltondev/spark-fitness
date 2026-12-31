@@ -1,4 +1,4 @@
-import { comparabilityKey, formatLoad } from '@spark/domain';
+import { boxHeightCm, comparabilityKey, formatBoxHeight, formatLoad, isSameBox } from '@spark/domain';
 import type { Exercise, ExerciseId, Id, LocalDate } from '@spark/domain';
 import type { AnalyticsSource, Dataset, Observation } from './dataset';
 import { prepare } from './dataset';
@@ -29,7 +29,7 @@ export interface AthleteRecord {
   kind: 'lifted' | 'estimated';
   category: RecordCategory;
   exercise: { id: ExerciseId; name: string; comparabilityKey: string };
-  /** Such as `5 reps` or `Bodyweight`, or null when the category says it all. */
+  /** Such as `5 reps`, `Bodyweight` or `5 reps, 20 in box`, or null when the category says it all. */
   qualifier: string | null;
   localDate: LocalDate;
   /** The set that holds the record. */
@@ -100,28 +100,39 @@ function exerciseRecords(dataset: Dataset, exercise: Exercise): AthleteRecord[] 
     ];
   };
 
-  const repCounts = [...new Set(qualifying.map(({ result }) => result.reps ?? 0))];
-  const loads = new Map(qualifying.flatMap(({ load }) => (load ? [[loadKey(load), load] as const] : [])));
+  const boxes = new Map(qualifying.map(({ result: { boxHeight } }) => [boxHeight && boxHeightCm(boxHeight).toFixed(1).padStart(5, '0'), boxHeight]));
+  /** Each box height has its own records. A movement without a box has one group. */
+  const onEachBox = [...boxes].flatMap(([boxKey, box]) => {
+    const here = ({ result }: Observation) => isSameBox(result.boxHeight, box);
+    const own = qualifying.filter(here);
+    const id = (suffix: string) => (boxKey === undefined ? suffix : `${suffix}|box-${boxKey}`);
+    const named = (qualifier: string | null) => [qualifier, box && formatBoxHeight(box)].filter(Boolean).join(', ') || null;
+    const repCounts = [...new Set(own.map(({ result }) => result.reps ?? 0))];
+    const loads = new Map(own.flatMap(({ load }) => (load ? [[loadKey(load), load] as const] : [])));
+    return [
+      ...lifted('heaviest-load', id('1-heaviest-load'), named(null), heavier, here),
+      ...repCounts.flatMap((reps) =>
+        lifted(
+          'load-at-reps',
+          id(`2-load-at-reps|${String(reps).padStart(4, '0')}`),
+          named(formatReps(reps)),
+          heavier,
+          (observation) => here(observation) && observation.result.reps === reps,
+        ),
+      ),
+      ...(exercise.loadBasis === 'bodyweight' ? [...loads] : []).flatMap(([key, load]) =>
+        lifted(
+          'reps-at-load',
+          id(`3-reps-at-load|${key}`),
+          named(formatLoad(load)),
+          (a, b) => (a.result.reps ?? 0) - (b.result.reps ?? 0),
+          (observation) => here(observation) && observation.load !== null && loadKey(observation.load) === key,
+        ),
+      ),
+    ];
+  });
   return [
-    ...lifted('heaviest-load', '1-heaviest-load', null, heavier),
-    ...repCounts.flatMap((reps) =>
-      lifted(
-        'load-at-reps',
-        `2-load-at-reps|${String(reps).padStart(4, '0')}`,
-        formatReps(reps),
-        heavier,
-        ({ result }) => result.reps === reps,
-      ),
-    ),
-    ...(exercise.loadBasis === 'bodyweight' ? [...loads] : []).flatMap(([key, load]) =>
-      lifted(
-        'reps-at-load',
-        `3-reps-at-load|${key}`,
-        formatLoad(load),
-        (a, b) => (a.result.reps ?? 0) - (b.result.reps ?? 0),
-        (observation) => observation.load !== null && loadKey(observation.load) === key,
-      ),
-    ),
+    ...onEachBox,
     ...estimatedRecord(dataset, exercise, identity),
   ];
 }

@@ -1,4 +1,4 @@
-import { comparabilityKey, compareInstants, convertWeight, roundForDisplay, targetMeasure } from '@spark/domain';
+import { comparabilityKey, compareInstants, convertWeight, isSameBox, roundForDisplay, targetMeasure } from '@spark/domain';
 import type { ExerciseId, Id, Instant, Pause, WeightUnit } from '@spark/domain';
 import { isSameMeasure } from './comparable';
 import type { AnalyticsSource, DatasetSession } from './dataset';
@@ -160,6 +160,8 @@ export function ghostLead(
     return (
       other !== undefined &&
       other.target.exercise === step.target.exercise &&
+      other.intervalSeconds === step.intervalSeconds &&
+      isSameBox(other.target.boxHeight, step.target.boxHeight) &&
       isSameMeasure(targetMeasure(other.target), targetMeasure(step.target))
     );
   });
@@ -173,7 +175,7 @@ export function ghostLead(
       const exercise = id === undefined ? undefined : findExercise(dataset, id);
       return exercise && comparabilityKey(exercise);
     };
-    if (!done.every((o) => o?.performed && o.key === keyOf(o.step?.target.exercise))) return null;
+    if (!done.every((o) => o?.performed && o.key === keyOf(o.step?.target.exercise) && isSameBox(o.result.boxHeight, o.step?.target.boxHeight))) return null;
     const last = done.at(-1);
     return last?.result.completedAt === undefined
       ? null

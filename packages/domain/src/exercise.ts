@@ -28,6 +28,7 @@ export const EquipmentSchema = z.enum([
   'sled',
   'jump-rope',
   'box',
+  'tire',
 ]);
 export type Equipment = z.infer<typeof EquipmentSchema>;
 
