@@ -22,6 +22,8 @@ export type Command = 'play' | 'pause' | 'next';
 
 export interface Playback {
   playing: boolean;
+  /** ID of the playlist it plays from, if it is one. */
+  playlist: string | null;
   /** Null while something other than a song plays, such as an ad or a podcast. */
   track: Track | null;
   /** What the active device accepts right now. */

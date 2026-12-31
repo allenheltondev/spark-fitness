@@ -249,6 +249,52 @@ test('a playlist for how the workout opens starts from Today with one tap', asyn
   expect(await stored(page)).not.toMatch(/Slow Lantern|invented/i);
 });
 
+test('rest offers the playlist for the next effort, and only a tap changes music', async ({ page }) => {
+  await signIn(page, APP_URL);
+  await button(page, 'Connect Spotify').tap();
+  for (const [mood, name] of [['Easy', 'Slow Lantern Drift'], ['Working', 'Steady Cardboard Hours'], ['All out', 'Loudest Imaginary Garage']] as const) {
+    await card(page).getByRole('combobox', { name: new RegExp(`^${mood}`) }).selectOption(name);
+  }
+  await startWorkout(page);
+  const offers = page.locator('.train').getByRole('button', { name: /playlist$/ });
+  await expect(offers).toHaveCount(0);
+
+  // After the warm-up set come the heavy ones.
+  await button(page, 'Nailed it').tap();
+  const allOut = button(page, 'Switch to All out playlist');
+  await expect(allOut).toBeInViewport();
+  expect((await allOut.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await shot(page, 'rest-switch');
+  await allOut.tap();
+  await expect(page.getByText('All out playlist is on.')).toBeFocused();
+  await shot(page, 'rest-switched');
+  expect((await music(page)).commands).toEqual(['play inventedLoud']);
+  await button(page, 'Skip rest').tap();
+
+  // Between heavy sets nothing changes. Before the next block it does, and ignoring that is fine.
+  for (let set = 2; set <= 4; set += 1) {
+    await expect(button(page, 'Nailed it')).toBeVisible();
+    await expect(offers).toHaveCount(0);
+    await button(page, 'Nailed it').tap();
+    if (set < 4) {
+      await expect(button(page, 'Skip rest')).toBeVisible();
+      await expect(offers).toHaveCount(0);
+      await button(page, 'Skip rest').tap();
+    }
+  }
+  const working = button(page, 'Switch to Working playlist');
+  await expect(working).toBeVisible();
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  await working.scrollIntoViewIfNeeded();
+  expect(await fitsWidth(page)).toBe(true);
+  await shot(page, 'rest-switch-large-text');
+  await button(page, 'Skip rest').tap();
+  await expect(button(page, 'Nailed it')).toBeVisible();
+  await expect(offers).toHaveCount(0);
+  expect((await music(page)).commands).toEqual(['play inventedLoud']);
+  await expect.poll(() => logged(page)).toEqual(['squat-1', 'squat-2', 'squat-3', 'squat-4']);
+});
+
 test('an expired connection leaves training alone and waits for a tap to reconnect', async ({ page }) => {
   await trainWithMusic(page);
   await simulate(page, 'expired');

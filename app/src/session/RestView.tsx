@@ -1,8 +1,9 @@
 import { ENERGY_LABELS, REST_PREVIEW_MS } from '@spark/animations';
 import { isPerformed, timerRemainingMs, type Timer } from '@spark/domain';
 import { Button } from '@spark/ui';
-import { MusicSlot } from '../musicSlot';
+import { MusicSlot, MusicSwitchSlot } from '../musicSlot';
 import { exerciseName } from '../workout/format';
+import { moodChange } from '../workout/musicMood';
 import { blockTitle } from '../workout/WorkoutPreview';
 import { EffortChips, Heading, LastSet, MoveCards, TimerRing } from './parts';
 import { RestSpark } from './TrainingSpark';
@@ -17,6 +18,7 @@ export function RestView({ training, step: next, block, now, heading, celebratio
   const last = steps.find(({ targetId }) => targetId === state.lastTargetId);
   const result = last && state.results[last.targetId];
   const previewing = remainingMs <= REST_PREVIEW_MS && timer.state === 'running';
+  const mood = moodChange(steps, state.lastTargetId, next);
   const newBlock = last && last.blockId !== next.blockId;
   return (
     <>
@@ -51,6 +53,7 @@ export function RestView({ training, step: next, block, now, heading, celebratio
           Skip rest
         </Button>
       </div>
+      {mood && <MusicSwitchSlot key={next.targetId} mood={mood} />}
       {result && isPerformed(result) && (
         <EffortChips
           legend={next.blockType === 'solo' ? 'How was that set?' : `How was ${exerciseName(result.exercise)}?`}

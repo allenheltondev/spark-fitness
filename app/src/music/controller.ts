@@ -138,7 +138,7 @@ export class MusicController {
       if (era !== this.era || this.state.status !== 'connected') return false;
       const { playback } = this.state;
       // A wait that an older read was given still holds, so the controls stay closed for it.
-      this.set({ status: 'connected', playback: playback && { ...playback, playing: command !== 'pause' }, busy: false, ...(this.limited() && { notice: 'limited' as const }) });
+      this.set({ status: 'connected', playback: playback && { ...playback, playing: command !== 'pause', ...(playlist && { playlist }) }, busy: false, ...(this.limited() && { notice: 'limited' as const }) });
       return true;
     } catch (error) {
       if (era !== this.era) return false;

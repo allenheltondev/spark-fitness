@@ -149,6 +149,14 @@
   align-self: flex-start;
 }
 
+.music__switch:not(:has(button, p:not(:empty))) {
+  display: contents;
+}
+
+.music__switch p:focus {
+  outline: none;
+}
+
 .music__start .spark-btn {
   text-align: center;
 }

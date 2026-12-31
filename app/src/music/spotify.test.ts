@@ -12,6 +12,7 @@ const TOKENS = 'https://accounts.spotify.com/api/token';
 const granted = (n: number, extra: object = {}) => ({ access_token: `access-${n}`, refresh_token: `refresh-${n}`, expires_in: 3600, token_type: 'Bearer', ...extra });
 const PLAYING = {
   is_playing: true,
+  context: { uri: 'spotify:playlist:drift' },
   currently_playing_type: 'track',
   device: { is_restricted: false },
   actions: { disallows: { skipping_next: true } },
@@ -122,6 +123,7 @@ describe('reading', () => {
     answers = [{ body: PLAYING }];
     expect(await music.read()).toEqual({
       playing: true,
+      playlist: 'drift',
       track: {
         title: 'Paper Lantern Sprint',
         artist: 'The Made-Up Meteors, Fixture Five',
@@ -135,8 +137,8 @@ describe('reading', () => {
 
   it('accepts no commands for a restricted device, and no song for an ad', async () => {
     const music = await connected();
-    answers = [{ body: { ...PLAYING, device: { is_restricted: true }, item: null } }];
-    expect(await music.read()).toEqual({ playing: true, track: null, can: { play: false, pause: false, next: false } });
+    answers = [{ body: { ...PLAYING, context: { uri: 'spotify:album:drift' }, device: { is_restricted: true }, item: null } }];
+    expect(await music.read()).toEqual({ playing: true, playlist: null, track: null, can: { play: false, pause: false, next: false } });
   });
 
   it('follows no link and loads no art from an unexpected place', async () => {

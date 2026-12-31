@@ -268,6 +268,7 @@ const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
 
 interface PlayerBody {
   is_playing?: boolean;
+  context?: { uri?: string } | null;
   device?: { is_restricted?: boolean };
   actions?: { disallows?: { resuming?: boolean; pausing?: boolean; skipping_next?: boolean } };
   item?: {
@@ -281,11 +282,12 @@ interface PlayerBody {
 }
 
 function toPlayback(body: Json): Playback {
-  const { is_playing: playing = false, device, actions, item } = body as PlayerBody;
+  const { is_playing: playing = false, context, device, actions, item } = body as PlayerBody;
   const { resuming, pausing, skipping_next: skipping } = actions?.disallows ?? {};
   const open = device?.is_restricted !== true;
   return {
     playing,
+    playlist: /^spotify:playlist:(\w+)$/.exec(context?.uri ?? '')?.[1] ?? null,
     track: item?.type === 'track' && item.name ? toTrack(item, item.name) : null,
     can: { play: open && !resuming, pause: open && !pausing, next: open && !skipping },
   };

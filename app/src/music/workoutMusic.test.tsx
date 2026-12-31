@@ -6,6 +6,7 @@ import { MusicController } from './controller';
 import { createSimulatedMusic, INVENTED_TRACKS, type SimulatedMusic } from './simulated';
 import { MusicPlayer } from './MusicPlayer';
 import { StartMusic } from './StartMusic';
+import { SwitchMusic } from './SwitchMusic';
 import { MusicError } from './types';
 import { WorkoutPlaylists } from './WorkoutPlaylists';
 
@@ -120,7 +121,7 @@ describe('before a workout', () => {
 
   it('works while music plays on a device that then refuses to resume', async () => {
     controller.pick('easy', 'inventedDrift');
-    vi.spyOn(music, 'read').mockResolvedValue({ playing: true, track: null, can: { play: false, pause: true, next: true } });
+    vi.spyOn(music, 'read').mockResolvedValue({ playing: true, playlist: null, track: null, can: { play: false, pause: true, next: true } });
     await show(<StartMusic controller={controller} mood="easy" />);
     expect(play()).toBeEnabled();
   });
@@ -140,5 +141,72 @@ describe('before a workout', () => {
     await show(<StartMusic controller={controller} mood="easy" />);
     act(() => controller.disconnect());
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+});
+
+describe('when the effort changes', () => {
+  /** As in a rest, where the player is on screen too. */
+  const rest = () => (
+    <>
+      <SwitchMusic controller={controller} mood="all-out" />
+      <MusicPlayer controller={controller} />
+    </>
+  );
+  const offer = () => screen.queryByRole('button', { name: /All out playlist$/ });
+  beforeEach(() => controller.pick('all-out', 'inventedLoud'));
+
+  it('switches on one tap, says so where the button was, and changes nothing before', async () => {
+    await show(rest());
+    await pass(60);
+    expect(music.commands).toEqual([]);
+    expect(offer()).toHaveTextContent('Switch to All out playlist');
+    fireEvent.click(offer()!);
+    await pass(0);
+    expect(music.commands).toEqual(['play inventedLoud']);
+    expect(offer()).not.toBeInTheDocument();
+    expect(screen.getByText('All out playlist is on.')).toHaveFocus();
+  });
+
+  it('does not come back while Spotify still answers with the old playlist', async () => {
+    const old = await music.read();
+    await show(rest());
+    vi.spyOn(music, 'read').mockResolvedValue(old);
+    fireEvent.click(offer()!);
+    await pass(20);
+    expect(offer()).not.toBeInTheDocument();
+  });
+
+  it('is not needed when that playlist is on, and is when it is paused', async () => {
+    await controller.play('all-out');
+    await show(rest());
+    await pass(1);
+    expect(offer()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Pause music' }));
+    await pass(0);
+    expect(offer()).toHaveTextContent('Play All out playlist');
+  });
+
+  it.each(['no-device', 'restricted', 'premium', 'unavailable', 'limited'] as const)('leaves %s to the player', async (scenario) => {
+    music.simulate(scenario);
+    await show(rest());
+    expect(offer()).not.toBeInTheDocument();
+  });
+
+  it('offers nothing for a mood without a playlist, or while disconnected', async () => {
+    await show(rest());
+    act(() => controller.pick('all-out', undefined));
+    expect(offer()).not.toBeInTheDocument();
+    act(() => controller.pick('all-out', 'inventedLoud'));
+    act(() => controller.disconnect());
+    expect(offer()).not.toBeInTheDocument();
+  });
+
+  it('stays, with the reason, when the tap did not go through', async () => {
+    await show(rest());
+    vi.spyOn(music, 'send').mockRejectedValueOnce(new MusicError('restricted'));
+    fireEvent.click(offer()!);
+    await pass(0);
+    expect(offer()).toBeInTheDocument();
+    expect(screen.getByText('Spotify does not allow that right now.')).toBeInTheDocument();
   });
 });

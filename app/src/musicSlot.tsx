@@ -10,6 +10,8 @@ export interface MusicViews {
   settings: ReactNode;
   /** Offers music before a workout. Nothing plays until the athlete taps it. */
   start: (mood: MusicMood) => ReactNode;
+  /** Offers other music when the effort changes. What plays goes on until the athlete taps it. */
+  change: (mood: MusicMood) => ReactNode;
 }
 
 export const MusicContext = createContext<MusicViews | null>(null);
@@ -18,6 +20,7 @@ export const MusicContext = createContext<MusicViews | null>(null);
 export const MusicSlot = () => useContext(MusicContext)?.player ?? null;
 export const MusicSettingsSlot = () => useContext(MusicContext)?.settings ?? null;
 export const MusicStartSlot = ({ mood }: { mood: MusicMood }) => useContext(MusicContext)?.start(mood) ?? null;
+export const MusicSwitchSlot = ({ mood }: { mood: MusicMood }) => useContext(MusicContext)?.change(mood) ?? null;
 
 export const MUSIC_DATABASE = 'spark-music';
 /** Here, so that a signed-out app or a build without music can delete what an earlier one kept. */
