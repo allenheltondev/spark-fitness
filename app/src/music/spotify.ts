@@ -1,3 +1,4 @@
+import type { MusicMood } from '../musicSlot';
 import { clearPending, savePending, takeReturn } from './authorization';
 import { MusicError, SPOTIFY_HOME, type Command, type MusicPort, type Picks, type Playback, type Playlist, type Track } from './types';
 import { createVault, exclusive, type Vault } from './vault';
@@ -87,7 +88,8 @@ export function createSpotifyMusic({ clientId, redirectUri, navigate, now = Date
       forget();
       throw new MusicError('expired');
     }
-    const { access_token: access, refresh_token: refresh = tokens?.refresh, expires_in: seconds } = body;
+    // Without a new one, the one just sent still works. It may be newer than what this tab remembers.
+    const { access_token: access, refresh_token: refresh = fields.refresh_token, expires_in: seconds } = body;
     if (typeof access !== 'string' || typeof refresh !== 'string' || typeof seconds !== 'number') throw new MusicError('unavailable');
     tokens = { access, refresh, expiresAt: now() + seconds * 1000 };
     // Before anything uses it: with rotation, the one that is stored no longer works.
@@ -233,12 +235,16 @@ export function createSpotifyMusic({ clientId, redirectUri, navigate, now = Date
     },
 
     async pick(mood, playlist) {
-      const { [mood]: _, ...others } = picks;
-      picks = playlist ? { ...others, [mood]: playlist } : others;
-      const chosen = picks;
-      if (kept) await vault.change(subject, (before) => ({ ...before, picks: chosen })).catch(() => {});
+      picks = withPick(picks, mood, playlist);
+      // Only this mood, because another tab may have chosen for the others.
+      if (kept) await vault.change(subject, (before) => ({ ...before, picks: withPick(before.picks, mood, playlist) })).catch(() => {});
     },
   };
+}
+
+function withPick(picks: Picks, mood: MusicMood, playlist: string | undefined): Picks {
+  const { [mood]: _, ...others } = picks;
+  return playlist ? { ...others, [mood]: playlist } : others;
 }
 
 type Json = Record<string, unknown>;

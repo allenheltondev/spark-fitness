@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MusicController } from './controller';
 import { createSimulatedMusic, INVENTED_TRACKS, type SimulatedMusic } from './simulated';
+import { MusicPlayer } from './MusicPlayer';
 import { StartMusic } from './StartMusic';
 import { MusicError } from './types';
 import { WorkoutPlaylists } from './WorkoutPlaylists';
@@ -60,6 +61,29 @@ describe('choosing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await pass(0);
     expect(select(/^Easy/)).toBeEnabled();
+  });
+});
+
+describe('a playlist list that Spotify limits while the player watches', () => {
+  it.each(['before', 'after'] as const)('asks nothing until the wait is over when a read succeeds %s the limit', async (order) => {
+    await show(<MusicPlayer controller={controller} compact={false} />);
+    const playback = await music.read();
+    let answer!: () => void;
+    const read = vi.spyOn(music, 'read').mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve(playback))));
+    vi.spyOn(music, 'playlists').mockRejectedValueOnce(new MusicError('limited', 60_000));
+    // A poll is on its way when the list is asked for.
+    await pass(15);
+    expect(read).toHaveBeenCalledTimes(1);
+    if (order === 'before') answer();
+    await act(async () => void (await controller.playlists()));
+    if (order === 'after') answer();
+    await pass(59);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status')).toHaveTextContent('asked for a pause');
+    expect(screen.getByRole('button', { name: 'Next track' })).toBeDisabled();
+    await pass(2);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Next track' })).toBeEnabled();
   });
 });
 

@@ -193,7 +193,7 @@ export class MusicController {
     const { state } = this;
     // A press reads again when it is answered, so no new read starts under it.
     if (state.status !== 'connected' || state.busy || state.notice === 'premium' || !this.watchers || !navigator.onLine || document.visibilityState === 'hidden') return;
-    const wait = this.dueAt - Date.now();
+    const wait = Math.max(this.dueAt, this.limitedUntil) - Date.now();
     if (wait <= 0) void this.read();
     // Through here again, so that whatever changed while waiting is checked.
     else this.timer = setTimeout(this.schedule, wait);
@@ -207,10 +207,10 @@ export class MusicController {
       const playback = await this.port.read();
       // An answer that a command has overtaken says nothing about now: it keeps the wait a 429 asked for.
       if (era !== this.era || version !== this.version) return;
-      this.limitedUntil = 0;
       this.delay = POLL_MS;
       if (navigator.onLine && this.state.status === 'connected') {
-        const notice = playback === null ? 'no-device' : this.kept();
+        // Another request may have been limited while this one was on its way.
+        const notice = this.limited() ? 'limited' : playback === null ? 'no-device' : this.kept();
         this.set({ status: 'connected', playback, busy: this.state.busy, ...(notice && { notice }) });
       }
     } catch (error) {

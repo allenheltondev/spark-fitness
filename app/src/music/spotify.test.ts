@@ -360,6 +360,32 @@ describe('staying connected', () => {
     expect(form(0).refresh_token).toBe('refresh-2');
   });
 
+  it('keeps the token another tab rotated when a renewal answers without a new one', async () => {
+    const first = await connected();
+    const { music: second } = await reload();
+    answers = [{ body: granted(2) }, { status: 204 }];
+    await second.read();
+    now += 3_600_000;
+    answers = [{ body: granted(3, { refresh_token: undefined }) }, { status: 204 }];
+    await first.read();
+    expect(await kept()).toMatchObject({ refresh: 'refresh-2' });
+    now += 3_600_000;
+    request.mockClear();
+    answers = [{ body: granted(4) }, { status: 204 }];
+    await first.read();
+    expect(form(0).refresh_token).toBe('refresh-2');
+  });
+
+  it('keeps what each of two tabs chose, and cleared', async () => {
+    const first = await connected();
+    const { music: second } = await reload();
+    await first.pick('easy', 'drift');
+    await second.pick('working', 'steady');
+    expect((await kept())!.picks).toEqual({ easy: 'drift', working: 'steady' });
+    await first.pick('easy', undefined);
+    expect((await kept())!.picks).toEqual({ working: 'steady' });
+  });
+
   it('ends here once another tab has disconnected, and brings nothing back', async () => {
     const first = await connected();
     const { music: second } = await reload();
