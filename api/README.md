@@ -58,7 +58,7 @@ In tests, `startDevServer` accepts `table`, `issuer`, `clock` and `logger`, and 
 | Key | Holds |
 |---|---|
 | `PHASE#<phase>` | The phase without its workouts. Its revision guards every plan edit |
-| `DAY#<date>#<phase>#<occurrence>` | One planned day on its effective date: its own copy of the workout, its exceptions, and the latest session |
+| `DAY#<date>#<phase>#<occurrence>` | One planned day on its effective date: its own copy of the workout, its exceptions, and the latest session. If that session began offline from an older version, also what was trained: the day then shows that, and the plan keeps the newer workout |
 | `SESSION#<session>` | The session with its prescription snapshot |
 | `ACTIVE#<session>` | Exists while the session is unfinished |
 | `SET#<session>#<set>#<revision>` | One observation. Never changes |

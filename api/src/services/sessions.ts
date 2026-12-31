@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   applyActual,
   compareInstants,
@@ -119,8 +120,12 @@ export function startSession(store: TenantStore, input: StartSession, ctx: Servi
     tx.append(sessionRecord(session));
     tx.append({ key: keys.active(sessionId), type: 'active', data: { schemaVersion: SCHEMA_VERSION, sessionId } });
     if (found) {
-      const { revision: _, ...day } = found.day;
-      putDay(tx, found.day, { ...day, session: { id: sessionId, status: 'active', localDate: session.localDate } });
+      const { revision: _, trained: __, ...day } = found.day;
+      putDay(tx, found.day, {
+        ...day,
+        session: { id: sessionId, status: 'active', localDate: session.localDate },
+        ...(!isDeepStrictEqual(session.prescription, planned!.workout) && { trained: session.prescription }),
+      });
     }
     return { session, created: true };
   });

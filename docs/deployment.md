@@ -165,6 +165,8 @@ A key acts for the athlete who made it and no one else. It lasts 90 days unless 
 3. After revoking the key, its next request gets 401.
 4. Two test accounts see only their own data.
 
+[Acceptance](acceptance.md#by-hand-on-staging) has the exact steps for these, together with a workout on a real phone.
+
 ## Deploy by hand
 
 For emergencies. Needs credentials for the account, Node 22, the SAM and AWS CLIs, and `jq`. `stack.sh` shows the change set and asks first. Stop if it replaces or removes `Table`.

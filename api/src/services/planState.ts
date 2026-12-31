@@ -41,6 +41,8 @@ export const DayRecordSchema = z.strictObject({
   /** Phase revision that set `workout`. The highest is the current version of that workout ID. */
   workoutRevision: RevisionSchema,
   session: OccurrenceSessionSchema.optional(),
+  /** What `session` trains, when it began offline from another version than this day now holds. */
+  trained: WorkoutSchema.optional(),
 });
 export type DayRecord = z.infer<typeof DayRecordSchema>;
 export type DayContent = Omit<DayRecord, 'revision'>;
@@ -152,6 +154,8 @@ export function toDays({ workouts, ...header }: Phase): DayContent[] {
 export function toPlannedWorkout(header: PhaseHeader, day: DayContent, today: LocalDate): PlannedWorkout {
   const skipped = day.exceptions.some(({ type }) => type === 'skipped');
   const week = phaseWeekNumber(header, day.date) ?? null;
+  // A workout that was left can start again, and then follows the plan.
+  const trained = day.session && day.session.status !== 'abandoned' ? day.trained : undefined;
   return {
     phaseId: header.id,
     phaseName: header.name,
@@ -166,7 +170,7 @@ export function toPlannedWorkout(header: PhaseHeader, day: DayContent, today: Lo
     skipped,
     exceptions: day.exceptions,
     session: day.session ?? null,
-    workout: applySubstitutions(day.workout, day.exceptions),
+    workout: trained ?? applySubstitutions(day.workout, day.exceptions),
   };
 }
 

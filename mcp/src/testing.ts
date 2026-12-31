@@ -6,6 +6,7 @@ import {
   createTenantStore,
   keys,
   PERMISSIONS,
+  seedDemo,
   createMcpKey,
   type MemoryTable,
   type Permission,
@@ -104,6 +105,11 @@ export async function createWorld(now = SUNDAY) {
     keyFor,
     connect,
     post,
+    /** Starts over with these athletes in the middle of the demo phase, under the same record IDs. */
+    seed: async (athletes: readonly fixtures.SyntheticAthlete[]) => {
+      table.clear();
+      for (const athlete of athletes) await seedDemo((await app(athlete.subject)).store, athlete, state.now);
+    },
     close: async () => {
       await Promise.all(clients.map((client) => client.close()));
       await server.close();

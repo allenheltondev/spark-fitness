@@ -386,7 +386,7 @@ function editOccurrence(
     const { exceptions: edited, issues } = edit({ header, day, today });
     const exceptions = inOrder(edited);
     const date = effectiveDate(day.occurrence.date, exceptions);
-    const { session, ...rest } = day;
+    const { session, trained: _, ...rest } = day;
     // Moving a workout the athlete left plans it afresh. The earlier session keeps its own record.
     const after = { ...rest, exceptions, date, ...(session && date === day.date && { session }) };
     const next: PhaseHeader = {

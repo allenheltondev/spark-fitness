@@ -54,4 +54,4 @@ A session can also end without that dialog, for example when it is revoked. Dele
 
 `vite.config.ts` writes the list of built files and a digest of them into `sw.js`. A new build gets its own cache, waits in the background, and takes over at the next launch or return to Today. It then deletes the old cache. `/api`, `/mcp`, `/.well-known`, other origins, writes and anything with an `Authorization` header are left to the browser.
 
-`VITE_E2E_AUTH=dev` with `VITE_AUTH_MODE=local` puts fictional sign-in into a production build, for `e2e/issue-8-offline.spec.ts` only. It must be set in the build's own environment, and it is never set for a deployment.
+`VITE_E2E_AUTH=dev` with `VITE_AUTH_MODE=local` puts fictional sign-in into a production build, for the offline and acceptance specs in `e2e/` only. It must be set in the build's own environment, and it is never set for a deployment.
