@@ -65,12 +65,6 @@ function sprite(id: string, label: string, options: SpriteOptions): ClipDefiniti
   };
 }
 
-// Compact sheets retain the same 11:12 canvas and ground line at a smaller download size.
-function illustrated(id: string, label: string, options: Omit<SpriteOptions, 'frames'>, frames = 16): ClipDefinition {
-  const clip = sprite(id, label, { ...options, frames });
-  return { ...clip, atlas: { ...clip.atlas!, frameWidth: 165, frameHeight: 180 } };
-}
-
 const ALL: Energy[] = [...ENERGIES];
 const LIFTING = { states: ['determined'] as Energy[], emotions: ['neutral' as const, 'focused' as const] };
 const RARE = { weight: 1, cooldownMs: 90_000, loop: false };
@@ -79,22 +73,22 @@ const RARE = { weight: 1, cooldownMs: 90_000, loop: false };
 export const DEFAULT_MANIFEST: ClipManifest = {
   version: 1,
   clips: [
-    illustrated('idle', 'Waving hello', { states: ['chill'], emotions: ['neutral', 'happy'], fps: 8 }),
-    illustrated('excited', 'Bouncing', { states: ['excited'], emotions: ['neutral', 'happy'], fps: 15 }),
-    illustrated('determined', 'Bracing with golden Grit', { ...LIFTING, fps: 11 }),
-    illustrated('ember', 'Throwing fiery punches', { states: ['ember'], emotions: ['neutral', 'focused'], fps: 15 }),
-    illustrated('ignition', 'Blazing through cracked armor', { states: ['ignition'], emotions: ['neutral', 'focused'], fps: 13 }),
-    illustrated('ignition-barbell', 'Pressing a barbell overhead', {
-      states: ['ignition'], emotions: ['neutral', 'focused'], prop: 'barbell', fps: 10,
+    sprite('idle', 'Waving hello', { states: ['chill'], emotions: ['neutral', 'happy'], frames: 16, fps: 12 }),
+    sprite('excited', 'Bouncing', { states: ['excited'], emotions: ['neutral', 'happy'], frames: 16, fps: 18 }),
+    sprite('determined', 'Bracing with golden Grit', { ...LIFTING, frames: 16, fps: 15 }),
+    sprite('ember', 'Throwing fiery punches', { states: ['ember'], emotions: ['neutral', 'focused'], frames: 16, fps: 18 }),
+    sprite('ignition', 'Blazing through cracked armor', { states: ['ignition'], emotions: ['neutral', 'focused'], frames: 16, fps: 16 }),
+    sprite('ignition-barbell', 'Pressing a barbell overhead', {
+      states: ['ignition'], emotions: ['neutral', 'focused'], prop: 'barbell', frames: 16, fps: 14,
     }),
-    illustrated('ember-kettlebell', 'Lifting a kettlebell', {
-      states: ['ember'], emotions: ['neutral', 'focused'], prop: 'kettlebell', fps: 10,
+    sprite('ember-kettlebell', 'Lifting a kettlebell', {
+      states: ['ember'], emotions: ['neutral', 'focused'], prop: 'kettlebell', frames: 16, fps: 14,
     }),
     sprite('lift-barbell', 'Pulling a barbell', { ...LIFTING, prop: 'barbell', frames: 10, fps: 8 }),
     sprite('lift-dumbbell', 'Curling dumbbells', { ...LIFTING, prop: 'dumbbell', frames: 10, fps: 8 }),
     sprite('lift-kettlebell', 'Squatting with a kettlebell', { ...LIFTING, prop: 'kettlebell', frames: 8, fps: 7 }),
-    illustrated('water-break', 'Taking a water break', { moment: 'water-break', states: ALL, emotions: ['happy'], fps: 9 }),
-    illustrated('celebration', 'Celebrating', { moment: 'celebration', states: ALL, emotions: ['proud'], fps: 13, loop: false }),
+    sprite('water-break', 'Taking a water break', { moment: 'water-break', states: ALL, emotions: ['happy'], frames: 16, fps: 12 }),
+    sprite('celebration', 'Celebrating', { moment: 'celebration', states: ALL, emotions: ['proud'], frames: 16, fps: 16, loop: false }),
     sprite('record-sneeze', 'New record: Spark sneezes his armor off', {
       moment: 'record',
       states: ALL,
@@ -107,9 +101,9 @@ export const DEFAULT_MANIFEST: ClipManifest = {
     }),
     sprite('rest-hammock', 'Dozing in a hammock', { moment: 'rest-day', states: ['chill'], emotions: ['sleepy'], frames: 8, fps: 4 }),
     sprite('rest-coffee', 'Having a slow coffee', { moment: 'rest-day', states: ['chill'], emotions: ['happy'], frames: 12, fps: 5 }),
-    illustrated('rest-nap', 'Napping', { moment: 'rest-day', states: ['chill'], emotions: ['sleepy'], fps: 5 }, 20),
+    sprite('rest-nap', 'Napping', { moment: 'rest-day', states: ['chill'], emotions: ['sleepy'], frames: 20, fps: 8 }),
     sprite('rest-hammock-side-eye', 'A sleepy side-eye from the hammock', { moment: 'sleep-tap', states: ['chill'], emotions: ['neutral'], frames: 8, fps: 5, loop: false }),
-    illustrated('rest-nap-side-eye', 'A sleepy side-eye', { moment: 'sleep-tap', states: ['chill'], emotions: ['neutral'], fps: 11, loop: false }),
+    sprite('rest-nap-side-eye', 'A sleepy side-eye', { moment: 'sleep-tap', states: ['chill'], emotions: ['neutral'], frames: 16, fps: 14, loop: false }),
     sprite('rare-hiccup', 'Hiccuping up a tiny spark', { ...RARE, states: ['chill'], emotions: ['neutral', 'happy'], frames: 8, fps: 8, fallback: 'idle' }),
     sprite('rare-wink', 'Winking', { ...RARE, states: ['excited'], emotions: ['neutral', 'happy'], frames: 8, fps: 8, fallback: 'excited' }),
     sprite('rare-flex', 'Flexing', { ...RARE, states: ['determined'], emotions: ['neutral', 'focused'], frames: 8, fps: 8, fallback: 'determined' }),

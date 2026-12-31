@@ -1,6 +1,6 @@
 # Sprite art handoff
 
-All 21 clips use illustrated, indexed PNGs. The committed sheets are the source artwork.
+All 21 clips use illustrated, indexed PNGs. Use the original vector art in `packages/animations/src/art/SparkPose.tsx` or redraw from scratch. Render each frame on transparency at 968 × 1056 px or larger, then smoothly downsample to 242 × 264 px. Keep fills fully opaque and backgrounds fully transparent. Reserve partial alpha for antialiased edges and shadows. If indexing, reduce colours once at the end with at least 96 colours and no dithering.
 
 ## Character
 
@@ -21,16 +21,15 @@ It must read on midnight navy (about `#11153a`). Flat fills and rounded strokes.
 
 ## Canvas and atlas
 
-Check the clip in `packages/animations/src/clips.ts` before exporting. Both sizes use transparent cells with an 11:12 aspect ratio and a bottom-centre anchor (`{ x: 0.5, y: 1 }`).
+Check the clip in `packages/animations/src/clips.ts` before exporting. All sheets use transparent cells with an 11:12 aspect ratio and a bottom-centre anchor (`{ x: 0.5, y: 1 }`).
 
 | Sheet size | Cell size | Horizontal centre | Feet | Lowest shadow pixel |
 |---|---|---|---|---|
-| Compact (`illustrated()`, such as `idle`) | 165 × 180 px | x = 82.5 | y ≈ 172 | y ≈ 178 (177–179) |
 | Full size (`sprite()`, such as `lift-dumbbell`) | 242 × 264 px | x = 121 | y ≈ 252 | y ≈ 261 (259–263) |
 
-Include the ground shadow even in airborne frames. The alignment test scales the target floor and tolerance by `frameHeight / 264`. For a full-size cell, use a shadow centred at y = 253 with half-height 7, a body about 200 px wide and a star tip near y = 53. Scale these guides by the same factor for compact cells.
+Include the ground shadow even in airborne frames. The alignment test scales the target floor and tolerance by `frameHeight / 264`. For a full-size cell, use a shadow centred at y = 253 with half-height 7, a body about 200 px wide and a star tip near y = 53.
 
-Pack four columns in reading order with no gaps or margins. Leave unused cells transparent. The loader requires the exact grid dimensions. For example, the 16 frames of `idle.png` form a 660 × 720 px sheet. A mismatched size triggers fallback.
+Pack four columns in reading order with no gaps or margins. Leave unused cells transparent. The loader requires the exact grid dimensions. For example, the 16 frames of `idle.png` form a 968 × 1056 px sheet. A mismatched size triggers fallback.
 
 - Nothing may touch a frame edge.
 - Format: PNG, 8-bit, non-interlaced, RGBA or indexed with `tRNS`. Name `<clip-id>.png`.
@@ -46,24 +45,24 @@ Loops must join last frame to first. One-shots end on a resting pose. Duration i
 
 | Clip id | Frames | fps | ms | Plays | Content |
 |---|---|---|---|---|---|
-| `idle` | 16 | 8 | 2000 | loop | Wave and blink |
-| `excited` | 16 | 15 | 1067 | loop | Skipping bounce |
-| `determined` | 16 | 11 | 1455 | loop | Squat, strain and recover |
-| `ember` | 16 | 15 | 1067 | loop | Flaming boxing combination |
-| `ignition` | 16 | 13 | 1231 | loop | Cracked armor, rising fists and flame burst |
-| `ignition-barbell` | 16 | 10 | 1600 | loop | Ignition overhead press |
-| `ember-kettlebell` | 16 | 10 | 1600 | loop | Ember kettlebell lift |
+| `idle` | 16 | 12 | 1333 | loop | Wave and blink |
+| `excited` | 16 | 18 | 889 | loop | Skipping bounce |
+| `determined` | 16 | 15 | 1067 | loop | Squat, strain and recover |
+| `ember` | 16 | 18 | 889 | loop | Flaming boxing combination |
+| `ignition` | 16 | 16 | 1000 | loop | Cracked armor, rising fists and flame burst |
+| `ignition-barbell` | 16 | 14 | 1143 | loop | Ignition overhead press |
+| `ember-kettlebell` | 16 | 14 | 1143 | loop | Ember kettlebell lift |
 | `lift-barbell` | 10 | 8 | 1250 | loop | Golden Grit, one barbell rep |
 | `lift-dumbbell` | 10 | 8 | 1250 | loop | Golden Grit, alternating dumbbells |
 | `lift-kettlebell` | 8 | 7 | 1143 | loop | Golden Grit, goblet squat |
-| `water-break` | 16 | 9 | 1778 | loop | Seated sip and swallow |
-| `celebration` | 16 | 13 | 1231 | once | Leap, confetti and proud landing |
+| `water-break` | 16 | 12 | 1333 | loop | Seated sip and swallow |
+| `celebration` | 16 | 16 | 1000 | once | Leap, confetti and proud landing |
 | `record-sneeze` | 16 | 8 | 2000 | once | "Ah… ah… CHOO": armor flies off, shiny Spark beneath, proud |
 | `rest-hammock` | 8 | 4 | 2000 | loop | Asleep in a swaying hammock |
 | `rest-coffee` | 12 | 5 | 2400 | loop | Sitting with a mug: steam, sip, content |
-| `rest-nap` | 20 | 5 | 4000 | loop | Dozing on a mint pillow, with four return frames to ease into the next breath |
+| `rest-nap` | 20 | 8 | 2500 | loop | Dozing on a mint pillow, with four return frames to ease into the next breath |
 | `rest-hammock-side-eye` | 8 | 5 | 1600 | once | Tapped: unimpressed glance. First and last frames match `rest-hammock` frame 1 |
-| `rest-nap-side-eye` | 16 | 11 | 1455 | once | Sleepy glance and yawn |
+| `rest-nap-side-eye` | 16 | 14 | 1143 | once | Sleepy glance and yawn |
 | `rare-hiccup` | 8 | 8 | 1000 | once | Chill: hiccups up a tiny spark |
 | `rare-wink` | 8 | 8 | 1000 | once | Excited: wink and fist pump |
 | `rare-flex` | 8 | 8 | 1000 | once | Determined: double-bicep flex |
