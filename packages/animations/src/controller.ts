@@ -2,12 +2,18 @@ import type { Atlas, ClipDefinition, ClipManifest, Motion } from './manifest';
 
 export type AtlasLoader = (atlas: Atlas, frames: number) => Promise<void>;
 
+/** Playback is relative to the grid, so a device may hold the same sheet at another resolution, from before or after an update. */
+function fitsGrid({ naturalWidth, naturalHeight }: HTMLImageElement, atlas: Atlas, frames: number) {
+  const width = atlas.frameWidth * atlas.columns;
+  const height = atlas.frameHeight * Math.ceil(frames / atlas.columns);
+  return naturalWidth > 0 && Math.abs((naturalWidth * height) / width - naturalHeight) < 1;
+}
+
 export const loadImageAtlas: AtlasLoader = (atlas, frames) =>
   new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () =>
-      image.naturalWidth === atlas.frameWidth * atlas.columns &&
-      image.naturalHeight === atlas.frameHeight * Math.ceil(frames / atlas.columns)
+      fitsGrid(image, atlas, frames)
         ? resolve()
         : reject(new Error(`Sprite atlas dimensions do not match the frame grid`));
     image.onerror = () => reject(new Error(`Sprite atlas failed to load: ${atlas.src}`));

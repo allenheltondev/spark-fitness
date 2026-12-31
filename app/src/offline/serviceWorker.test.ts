@@ -25,9 +25,11 @@ class FakeCache {
 const stores = new Map<string, FakeCache>();
 let network: (url: string) => Promise<Response>;
 let requested: string[];
-const load = (request: string | Request) => {
+let revalidated: string[];
+const load = (request: string | Request, init?: RequestInit) => {
   const url = typeof request === 'string' ? request : request.url;
   requested.push(new URL(url).pathname);
+  if (init?.cache === 'no-cache') revalidated.push(new URL(url).pathname);
   return network(url);
 };
 const caches = {
@@ -77,6 +79,7 @@ function worker(version: string, shell = ['/index.html', `/assets/app-${version}
 beforeEach(() => {
   stores.clear();
   requested = [];
+  revalidated = [];
   network = (url) => Promise.resolve(new Response(`network ${new URL(url).pathname}`));
 });
 const offline = () => Promise.reject(new TypeError('Failed to fetch'));
@@ -97,6 +100,7 @@ describe('service worker', () => {
     const { fire, fetch } = worker('1');
     await fire('install');
     requested = [];
+    revalidated = [];
     for (const path of ['/api', '/api/today', '/mcp', '/.well-known/oauth-protected-resource', 'https://cognito-idp.us-east-1.amazonaws.com/']) {
       expect(await fetch(path)).toBeUndefined();
       expect(await fetch(path, { mode: 'navigate' })).toBeUndefined();
@@ -128,6 +132,18 @@ describe('service worker', () => {
   it('does not install a build with a missing file', async () => {
     network = (url) => Promise.resolve(new Response('', { status: url.endsWith('.js') ? 404 : 200 }));
     await expect(worker('1').fire('install')).rejects.toThrow('missing');
+  });
+
+  it('shows a kept sprite at once, and its replacement the next time', async () => {
+    const { fetch } = worker('1');
+    network = () => Promise.resolve(new Response('old'));
+    await fetch('/sprites/idle.png');
+    network = () => Promise.resolve(new Response('new'));
+    revalidated = [];
+    expect(await fetch('/sprites/idle.png')).toBe('old');
+    // Past the hour that the HTTP cache would keep the old one.
+    expect(revalidated).toEqual(['/sprites/idle.png']);
+    expect(await fetch('/sprites/idle.png')).toBe('new');
   });
 
   it('keeps sprites that were used, up to a limit', async () => {

@@ -29,7 +29,7 @@ Check the clip in `packages/animations/src/clips.ts` before exporting. All sheet
 
 Include the ground shadow even in airborne frames. The alignment test scales the target floor and tolerance by `frameHeight / 264`. For a full-size cell, use a shadow centred at y = 253 with half-height 7, a body about 200 px wide and a star tip near y = 53.
 
-Pack four columns in reading order with no gaps or margins. Leave unused cells transparent. The loader requires the exact grid dimensions. For example, the 16 frames of `idle.png` form a 968 × 1056 px sheet. A mismatched size triggers fallback.
+Pack four columns in reading order with no gaps or margins. Leave unused cells transparent. The loader requires the grid's proportions, and `atlases.test.ts` requires its exact dimensions. For example, the 16 frames of `idle.png` form a 968 × 1056 px sheet. A sheet with other proportions triggers fallback. After an update a device can briefly pair a kept sheet with a newer app, so give a clip a new id if its number of rows changes.
 
 - Nothing may touch a frame edge.
 - Format: PNG, 8-bit, non-interlaced, RGBA or indexed with `tRNS`. Name `<clip-id>.png`.

@@ -59,11 +59,11 @@ async function fromShell(path, request) {
   return (await cache.match(path)) ?? fetch(request);
 }
 
-/** Shows the kept sheet at once and refreshes it in the background, because its name carries no hash. */
+/** Shows the kept sheet at once and asks the server for a newer one in the background, because its name carries no hash. */
 async function sprite(event) {
   const cache = await caches.open(SPRITE_CACHE);
   const kept = await cache.match(event.request.url);
-  const fresh = fetch(event.request).then(async (response) => {
+  const fresh = fetch(event.request, { cache: 'no-cache' }).then(async (response) => {
     if (response.status === 200) {
       await cache.put(event.request.url, response.clone());
       const keys = await cache.keys();

@@ -23,7 +23,9 @@ done
 # Content-hashed files first, then what refers to them, and removals last. A visitor never gets an index.html
 # whose scripts are missing.
 aws s3 sync $dist/assets "$bucket/assets" --only-show-errors --cache-control 'public, max-age=31536000, immutable'
-aws s3 sync $dist "$bucket" --only-show-errors --exclude 'assets/*' "${exclude[@]}" --cache-control 'public, max-age=3600'
+aws s3 sync $dist "$bucket" --only-show-errors --exclude 'assets/*' --exclude 'sprites/*' "${exclude[@]}" --cache-control 'public, max-age=3600'
+# Sprites keep their names too. Copied, not synced, so that unchanged ones also get the header.
+aws s3 cp $dist/sprites "$bucket/sprites" --recursive --only-show-errors --cache-control no-cache
 aws s3 cp $dist "$bucket" --recursive --only-show-errors --exclude '*' "${include[@]}" --cache-control no-cache
 # Sizes already match, so this only deletes.
 aws s3 sync $dist "$bucket" --only-show-errors --size-only --delete
