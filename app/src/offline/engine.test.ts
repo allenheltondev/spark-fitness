@@ -32,14 +32,18 @@ afterEach(() => {
 
 /** The app starting on this phone: new objects over whatever the database holds. */
 async function launch(subject = 'aurora', { api = server, ...options }: Partial<EngineOptions> & { api?: FakeRemote } = {}) {
+  const store = options.store ?? createIdbStore(subject);
+  let closed = () => {};
+  const isClosed = new Promise<void>((resolve) => (closed = resolve));
   const engine = new OfflineEngine({
     remote: api.remote,
-    store: createIdbStore(subject),
     newId: () => `op-${++ids}`,
     now,
     isOnline: () => online,
     getToken: () => Promise.resolve('token'),
     ...options,
+    // The engine closes its store after its last write, which can take a while on a busy machine.
+    store: { ...store, close: () => (store.close(), closed()) },
   });
   const stop = engine.start();
   stops.push(stop);
@@ -48,7 +52,7 @@ async function launch(subject = 'aurora', { api = server, ...options }: Partial<
   const source = createOfflineSource(api.remote, engine, now);
   const terminate = async () => {
     stop();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await isClosed;
   };
   return { engine, source, terminate };
 }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { POSED_MANIFEST } from './clips';
-import { AnimationController, atlasKeyframes } from './controller';
+import { AnimationController, atlasKeyframes, loadImageAtlas } from './controller';
 import type { ClipDefinition, ClipManifest } from './manifest';
 import { mockAnimate, type FakeAnimation } from './testing';
 
@@ -22,6 +22,32 @@ const targets = () => ({ sprite: document.createElement('div'), pose: document.c
 let animations: FakeAnimation[];
 beforeEach(() => {
   animations = mockAnimate();
+});
+
+describe('loadImageAtlas', () => {
+  const load = (naturalWidth: number, naturalHeight: number) => {
+    class FakeImage {
+      naturalWidth = naturalWidth;
+      naturalHeight = naturalHeight;
+      onload = () => {};
+      set src(_: string) {
+        queueMicrotask(() => this.onload());
+      }
+    }
+    vi.stubGlobal('Image', FakeImage);
+    return loadImageAtlas({ src: 'x.png', frameWidth: 242, frameHeight: 264, columns: 4 }, 16).finally(() => vi.unstubAllGlobals());
+  };
+
+  it('plays the same grid at another resolution, such as a sheet kept from an earlier release', async () => {
+    await expect(load(968, 1056)).resolves.toBeUndefined();
+    await expect(load(660, 720)).resolves.toBeUndefined();
+  });
+
+  it('refuses another grid and an image without a size', async () => {
+    await expect(load(660, 540)).rejects.toThrow('frame grid');
+    await expect(load(968, 1320)).rejects.toThrow('frame grid');
+    await expect(load(0, 0)).rejects.toThrow('frame grid');
+  });
 });
 
 describe('AnimationController', () => {

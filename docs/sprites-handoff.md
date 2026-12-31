@@ -29,7 +29,7 @@ Check the clip in `packages/animations/src/clips.ts` before exporting. All sheet
 
 Include the ground shadow even in airborne frames. The alignment test scales the target floor and tolerance by `frameHeight / 264`. For a full-size cell, use a shadow centred at y = 253 with half-height 7, a body about 200 px wide and a star tip near y = 53.
 
-Pack four columns in reading order with no gaps or margins. Leave unused cells transparent. The loader requires the exact grid dimensions. For example, the 16 frames of `idle.png` form a 968 × 1056 px sheet. A mismatched size triggers fallback.
+Pack four columns in reading order with no gaps or margins. Leave unused cells transparent. The loader requires the grid's proportions, and `atlases.test.ts` requires its exact dimensions. For example, the 16 frames of `idle.png` form a 968 × 1056 px sheet. A sheet with other proportions triggers fallback. After an update a device can briefly pair a kept sheet with a newer app, so give a clip a new id if its number of rows changes.
 
 - Nothing may touch a frame edge.
 - Format: PNG, 8-bit, non-interlaced, RGBA or indexed with `tRNS`. Name `<clip-id>.png`.
@@ -52,20 +52,20 @@ Loops must join last frame to first. One-shots end on a resting pose. Duration i
 | `ignition` | 16 | 16 | 1000 | loop | Cracked armor, rising fists and flame burst |
 | `ignition-barbell` | 16 | 14 | 1143 | loop | Ignition overhead press |
 | `ember-kettlebell` | 16 | 14 | 1143 | loop | Ember kettlebell lift |
-| `lift-barbell` | 10 | 8 | 1250 | loop | Golden Grit, one barbell rep |
-| `lift-dumbbell` | 10 | 8 | 1250 | loop | Golden Grit, alternating dumbbells |
-| `lift-kettlebell` | 8 | 7 | 1143 | loop | Golden Grit, goblet squat |
+| `lift-barbell` | 10 | 12 | 833 | loop | Golden Grit, one barbell rep |
+| `lift-dumbbell` | 10 | 12 | 833 | loop | Golden Grit, alternating dumbbells |
+| `lift-kettlebell` | 8 | 11 | 727 | loop | Golden Grit, goblet squat |
 | `water-break` | 16 | 12 | 1333 | loop | Seated sip and swallow |
 | `celebration` | 16 | 16 | 1000 | once | Leap, confetti and proud landing |
-| `record-sneeze` | 16 | 8 | 2000 | once | "Ah… ah… CHOO": armor flies off, shiny Spark beneath, proud |
-| `rest-hammock` | 8 | 4 | 2000 | loop | Asleep in a swaying hammock |
-| `rest-coffee` | 12 | 5 | 2400 | loop | Sitting with a mug: steam, sip, content |
+| `record-sneeze` | 16 | 12 | 1333 | once | "Ah… ah… CHOO": armor flies off, shiny Spark beneath, proud |
+| `rest-hammock` | 8 | 6 | 1333 | loop | Asleep in a swaying hammock |
+| `rest-coffee` | 12 | 8 | 1500 | loop | Sitting with a mug: steam, sip, content |
 | `rest-nap` | 20 | 8 | 2500 | loop | Dozing on a mint pillow, with four return frames to ease into the next breath |
-| `rest-hammock-side-eye` | 8 | 5 | 1600 | once | Tapped: unimpressed glance. First and last frames match `rest-hammock` frame 1 |
+| `rest-hammock-side-eye` | 8 | 8 | 1000 | once | Tapped: unimpressed glance. First and last frames match `rest-hammock` frame 1 |
 | `rest-nap-side-eye` | 16 | 14 | 1143 | once | Sleepy glance and yawn |
-| `rare-hiccup` | 8 | 8 | 1000 | once | Chill: hiccups up a tiny spark |
-| `rare-wink` | 8 | 8 | 1000 | once | Excited: wink and fist pump |
-| `rare-flex` | 8 | 8 | 1000 | once | Determined: double-bicep flex |
+| `rare-hiccup` | 8 | 12 | 667 | once | Chill: hiccups up a tiny spark |
+| `rare-wink` | 8 | 12 | 667 | once | Excited: wink and fist pump |
+| `rare-flex` | 8 | 12 | 667 | once | Determined: double-bicep flex |
 
 States, weights, cooldowns, interruptibility and fallbacks live in `DEFAULT_MANIFEST` in `packages/animations/src/clips.ts`.
 
