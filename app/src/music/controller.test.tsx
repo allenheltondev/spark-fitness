@@ -5,6 +5,7 @@ import { MusicBoundary } from '../musicSlot';
 import { MusicController } from './controller';
 import { MusicPlayer } from './MusicPlayer';
 import { createSimulatedMusic, INVENTED_TRACKS, type SimulatedMusic } from './simulated';
+import { MusicError } from './types';
 
 let music: SimulatedMusic;
 let controller: MusicController;
@@ -186,6 +187,140 @@ describe('player', () => {
     answer();
     await pass(0);
     expect(button('Play music')).toBeInTheDocument();
+  });
+});
+
+describe('a read that a tap overtakes', () => {
+  /** Holds one call until the test answers it. */
+  function defer<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((yes, no) => ((resolve = yes), (reject = no)));
+    return { promise, resolve, reject };
+  }
+  type Read = Awaited<ReturnType<SimulatedMusic['read']>>;
+
+  /** A poll that is on its way, and the playback it would have answered with. */
+  async function pendingRead() {
+    await show();
+    const before = await music.read();
+    const read = defer<Read>();
+    const spy = vi.spyOn(music, 'read').mockImplementationOnce(() => read.promise);
+    await pass(15);
+    expect(spy).toHaveBeenCalledTimes(1);
+    return { before, read, spy };
+  }
+  const limited = () => new MusicError('limited', 60_000);
+
+  it('keeps the wait a 429 asked for when the older read then succeeds', async () => {
+    const { before, read, spy } = await pendingRead();
+    vi.spyOn(music, 'send').mockRejectedValueOnce(limited());
+    await click('Next track');
+    expect(status()).toContain('asked for a pause');
+
+    read.resolve(before);
+    await pass(59);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(button('Next track')).toBeDisabled();
+    await pass(2);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(button('Next track')).toBeEnabled();
+  });
+
+  it('keeps the wait a 429 asked for when the older read succeeds first', async () => {
+    const { before, read, spy } = await pendingRead();
+    const send = defer<void>();
+    vi.spyOn(music, 'send').mockImplementationOnce(() => send.promise);
+    await click('Next track');
+
+    read.resolve(before);
+    await pass(0);
+    expect(button('Next track')).toHaveAttribute('aria-busy', 'true');
+    send.reject(limited());
+    await pass(59);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(status()).toContain('asked for a pause');
+    await pass(2);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps what a tap confirmed when the older read then fails', async () => {
+    const { read } = await pendingRead();
+    await click('Pause music');
+    expect(button('Play music')).toBeEnabled();
+
+    read.reject(new TypeError('Failed to fetch'));
+    await pass(0);
+    expect(button('Play music')).toBeEnabled();
+    expect(screen.getByRole('link')).toHaveTextContent(INVENTED_TRACKS[0]!.title);
+    expect(screen.queryByText('Spotify is not answering.')).not.toBeInTheDocument();
+  });
+
+  it('keeps a tap waiting when the older read fails first', async () => {
+    const { read, spy } = await pendingRead();
+    const send = defer<void>();
+    const sent = vi.spyOn(music, 'send').mockImplementationOnce(() => send.promise);
+    await click('Pause music');
+
+    read.reject(new TypeError('Failed to fetch'));
+    await pass(0);
+    expect(button('Pause music')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('link')).toHaveTextContent(INVENTED_TRACKS[0]!.title);
+    expect(screen.queryByText('Spotify is not answering.')).not.toBeInTheDocument();
+    fireEvent.click(button('Pause music'));
+    // No new read starts under the tap, however long it takes.
+    await pass(30);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveBeenCalledTimes(1);
+
+    send.resolve();
+    await pass(0);
+    expect(button('Play music')).toBeEnabled();
+    await pass(1);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('still honours a 429 on the older read', async () => {
+    const { read, spy } = await pendingRead();
+    await click('Pause music');
+    read.reject(limited());
+    await pass(59);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(status()).toContain('asked for a pause');
+    expect(button('Play music')).toBeDisabled();
+    expect(screen.getByRole('link')).toHaveTextContent(INVENTED_TRACKS[0]!.title);
+    await pass(2);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('holds a 429 on the older read until a waiting tap is answered, and after', async () => {
+    const { read, spy } = await pendingRead();
+    const send = defer<void>();
+    vi.spyOn(music, 'send').mockImplementationOnce(() => send.promise);
+    await click('Pause music');
+    read.reject(limited());
+    await pass(0);
+    expect(button('Pause music')).toHaveAttribute('aria-busy', 'true');
+
+    send.resolve();
+    await pass(0);
+    expect(button('Play music')).toBeDisabled();
+    expect(status()).toContain('asked for a pause');
+    await pass(58);
+    expect(spy).toHaveBeenCalledTimes(1);
+    await pass(3);
+    expect(spy).toHaveBeenCalledTimes(2);
+    // The held `send` never reached the simulated device, so the fresh read shows it still playing.
+    expect(button('Pause music')).toBeEnabled();
+    expect(screen.queryByText(/asked for a pause/)).not.toBeInTheDocument();
+  });
+
+  it('still disconnects when the older read says the connection ended', async () => {
+    const { read } = await pendingRead();
+    await click('Pause music');
+    read.reject(new MusicError('expired'));
+    await pass(0);
+    expect(controller.getState()).toMatchObject({ status: 'disconnected', notice: 'expired' });
   });
 });
 

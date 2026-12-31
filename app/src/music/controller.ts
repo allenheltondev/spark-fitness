@@ -108,7 +108,8 @@ export class MusicController {
       await this.port.send(command);
       if (era !== this.era || this.state.status !== 'connected') return;
       const { playback } = this.state;
-      this.set({ status: 'connected', playback: playback && { ...playback, playing: command !== 'pause' }, busy: false });
+      // A wait that an older read was given still holds, so the controls stay closed for it.
+      this.set({ status: 'connected', playback: playback && { ...playback, playing: command !== 'pause' }, busy: false, ...(this.limited() && { notice: 'limited' as const }) });
     } catch (error) {
       if (era !== this.era) return;
       this.keepNoticeUntil = Date.now() + NOTICE_MS;
@@ -159,7 +160,8 @@ export class MusicController {
   private schedule = () => {
     clearTimeout(this.timer);
     const { state } = this;
-    if (state.status !== 'connected' || state.notice === 'premium' || !this.watchers || !navigator.onLine || document.visibilityState === 'hidden') return;
+    // A press reads again when it is answered, so no new read starts under it.
+    if (state.status !== 'connected' || state.busy || state.notice === 'premium' || !this.watchers || !navigator.onLine || document.visibilityState === 'hidden') return;
     const wait = this.dueAt - Date.now();
     if (wait <= 0) void this.read();
     else this.timer = setTimeout(() => void this.read(), wait);
@@ -171,18 +173,20 @@ export class MusicController {
     const { era, version } = this;
     try {
       const playback = await this.port.read();
-      if (era !== this.era) return;
+      // An answer that a command has overtaken says nothing about now: it keeps the wait a 429 asked for.
+      if (era !== this.era || version !== this.version) return;
       this.limitedUntil = 0;
       this.delay = POLL_MS;
-      if (version === this.version && navigator.onLine && this.state.status === 'connected') {
+      if (navigator.onLine && this.state.status === 'connected') {
         const notice = playback === null ? 'no-device' : this.kept();
         this.set({ status: 'connected', playback, busy: this.state.busy, ...(notice && { notice }) });
       }
     } catch (error) {
-      if (era === this.era) {
+      if (era !== this.era) return;
+      if (version === this.version) {
         this.delay = Math.min(this.delay * 2, MAX_POLL_MS);
         this.fail(error);
-      }
+      } else this.failStale(error);
     } finally {
       if (era === this.era) {
         this.reading = false;
@@ -191,11 +195,23 @@ export class MusicController {
     }
   }
 
+  /**
+   * A read that a command has overtaken. Its failure must not replace the playback the command confirmed
+   * or end a command that is still waiting. A rate limit and a dead credential still hold.
+   */
+  private failStale(error: unknown) {
+    const { problem, retryAfterMs = 0 } = error instanceof MusicError ? error : new MusicError('unavailable');
+    if (problem === 'expired' || problem === 'no-access') return this.drop(problem);
+    if (problem !== 'limited') return;
+    this.limitedUntil = Math.max(this.limitedUntil, Date.now() + retryAfterMs);
+    if (this.state.status === 'connected') this.set({ ...this.state, notice: 'limited' });
+  }
+
   private fail(error: unknown) {
     const { problem, retryAfterMs = 0 } = error instanceof MusicError ? error : new MusicError('unavailable');
     if (problem === 'expired' || problem === 'no-access') return this.drop(problem);
     if (this.state.status !== 'connected' || !navigator.onLine) return;
-    if (problem === 'limited') this.limitedUntil = Date.now() + retryAfterMs;
+    if (problem === 'limited') this.limitedUntil = Math.max(this.limitedUntil, Date.now() + retryAfterMs);
     const known = problem === 'restricted' || problem === 'retry' || problem === 'limited';
     this.set({ status: 'connected', playback: problem === 'no-device' ? null : known ? this.state.playback : undefined, notice: problem, busy: false });
   }
