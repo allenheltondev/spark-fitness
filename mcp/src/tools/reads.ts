@@ -22,6 +22,7 @@ import {
 import {
   EXERCISE_CATALOG,
   ExerciseIdSchema,
+  formatBoxHeight,
   formatLoad,
   IdSchema,
   LoadSchema,
@@ -62,12 +63,13 @@ function checkWindow({ from, to }: DateWindow): void {
 const now = ({ service }: ToolContext) => service.now;
 const pageScope = ({ principal }: ToolContext, tool: string, query: object) => ({ subject: principal.subject, tool, query });
 
-const describeTarget = ({ load, reps, durationSeconds, distance }: SetTarget) =>
+const describeTarget = ({ load, reps, durationSeconds, distance, boxHeight }: SetTarget) =>
   [
     load && formatLoad(load),
     reps !== undefined && plural(reps, 'rep'),
     durationSeconds !== undefined && `${durationSeconds} s`,
     distance && `${distance.value} ${distance.unit}`,
+    boxHeight && formatBoxHeight(boxHeight),
   ]
     .filter(Boolean)
     .join(' × ');
@@ -113,6 +115,7 @@ const describeExceptions = ({ session, exceptions, unloggedTargetIds }: WorkoutE
           const [planned, actual] = [difference.planned, difference.actual].map((load) => (load ? formatLoad(load) : 'none'));
           return `target load ${planned}, actual ${actual}`;
         }
+        if (difference.kind === 'box-height') return `target ${formatBoxHeight(difference.planned)}, actual ${difference.actual ? formatBoxHeight(difference.actual) : 'unknown'}`;
         return `${difference.kind} differed`;
       });
       return `- ${targetId} ${target.exercise}: ${parts.join('; ')}`;

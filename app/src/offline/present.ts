@@ -103,7 +103,7 @@ function withPause(session: Session, kind: 'pause' | 'resume', at: Instant): Ses
 /** The same performance, whoever recorded it and when. */
 export function sameResult(a: SetResult | null, b: SetResult | null): boolean {
   if (!a || !b) return a === b;
-  const facts = ({ status, exercise, load, reps, durationSeconds, distance, effort, flags, feedback }: SetResult) =>
+  const facts = ({ status, exercise, load, reps, durationSeconds, distance, boxHeight, effort, flags, feedback }: SetResult) =>
     JSON.stringify([
       status,
       exercise,
@@ -111,6 +111,7 @@ export function sameResult(a: SetResult | null, b: SetResult | null): boolean {
       reps,
       durationSeconds,
       distance && [distance.value, distance.unit],
+      boxHeight && [boxHeight.value, boxHeight.unit],
       effort,
       [...(flags ?? [])].sort(),
       feedback,
@@ -120,7 +121,7 @@ export function sameResult(a: SetResult | null, b: SetResult | null): boolean {
 
 /** Every field, so that logging it over any version gives exactly this result. */
 export function actualOf(result: SetResult): ActualSet {
-  const { status, exercise, load, reps, durationSeconds, distance, effort, flags, feedback } = result;
+  const { status, exercise, load, reps, durationSeconds, distance, boxHeight, effort, flags, feedback } = result;
   return {
     status: status === 'partial' ? 'partial' : 'completed',
     exercise,
@@ -128,6 +129,7 @@ export function actualOf(result: SetResult): ActualSet {
     reps: reps ?? null,
     durationSeconds: durationSeconds ?? null,
     distance: distance ?? null,
+    boxHeight: boxHeight ?? null,
     effort: effort ?? null,
     flags: flags ?? null,
     feedback: feedback ?? null,

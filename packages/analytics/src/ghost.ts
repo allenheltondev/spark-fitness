@@ -74,6 +74,7 @@ const blockSteps = (workout: Workout, blockId: Id) => flattenWorkout(workout).fi
 function notRaced(steps: readonly WorkoutStep[]): string | null {
   if (steps.every(({ target }) => setRole(target) === 'warmup')) return 'Warm-ups are not raced.';
   if (steps.some(({ target }) => movementFamily(target.exercise) === 'jump')) return 'Jumps are not raced. Land each one well.';
+  if (steps.some(({ intervalSeconds }) => intervalSeconds !== undefined)) return 'Rounds start on the clock, so there is nothing to race.';
   if (steps.every(({ target }) => target.durationSeconds !== undefined)) return 'Timed work runs on the clock, so there is nothing to race.';
   if (steps.some(({ target }) => setRole(target) !== 'warmup' && (target.reps === 1 || (target.targetRpe ?? 0) >= GHOST_MAX_RPE))) {
     return 'Near-limit work is not raced. Take the rest you need.';
@@ -143,6 +144,7 @@ function problemWith(target: SetTarget, result: SetResult): Problem | null {
     planned !== undefined && (actual === undefined || actual < planned - 1e-6);
   if (under(result.reps, target.reps) || under(result.durationSeconds, target.durationSeconds)) return 'short';
   if (target.distance && under(result.distance && toMeters(result.distance), toMeters(target.distance))) return 'short';
+  if (target.boxHeight && under(result.boxHeight && boxHeightCm(result.boxHeight), boxHeightCm(target.boxHeight) - 0.05)) return 'short';
   const { load } = target;
   if (load && !(load.basis === 'bodyweight' && load.value === 0 && !result.load)) {
     const actual = result.load;

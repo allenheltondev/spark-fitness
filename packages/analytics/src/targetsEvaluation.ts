@@ -123,6 +123,15 @@ class WorkoutCheck {
       this.add([...path, 'exercise'], 'info', 'increments_unknown', `The loads the athlete’s ${implement} can make are not recorded`, 'Ask which weights exist and add them to the profile');
     }
 
+    // Holds whether or not the plan names a load, since the athlete could not choose one either.
+    const none = missing.length === 0 && item?.loading && feasibleLoads(item.loading, exercise).length === 0;
+    if (none) {
+      const [message, remediation] = isBallSlam(exercise)
+        ? ['None of the athlete’s medicine balls is rated for slams', 'Choose a throw instead']
+        : [`This needs two of the same ${item.equipment}, and the athlete has one of each`, 'Choose a movement that uses one'];
+      this.add([...path, 'exercise'], 'error', 'equipment_unavailable', message, remediation);
+    }
+
     const work = movement.sets.filter((target) => setRole(target) === 'work');
     const once = new Set<string>();
     /** Facts about the movement rather than one set. */
@@ -143,7 +152,7 @@ class WorkoutCheck {
         if (!target.boxHeight) note('info', 'box_height_unspecified', 'The box height is not prescribed', 'Add boxHeight, so that the athlete knows and later sessions compare');
         else this.checkHeight(target.boxHeight, heights, [...at, 'boxHeight']);
       }
-      if (target.load && item?.loading) this.checkIncrement(target.load, item, item.loading, exercise, [...at, 'load']);
+      if (target.load && item?.loading && !none) this.checkIncrement(target.load, item, item.loading, exercise, [...at, 'load']);
       if (setRole(target) !== 'work') return;
       this.checkEffort(target, at);
       if (exercise.loadBasis === 'none') return;
@@ -167,14 +176,6 @@ class WorkoutCheck {
     const nearest = roundDownToIncrement({ value: load.value + DISPLAY_ERROR, unit: load.unit }, item, exercise);
     if (nearest.feasible && Math.abs(convertWeight(nearest.load.value, loading.unit, load.unit) - load.value) <= DISPLAY_ERROR) return;
     const below = roundDownToIncrement(load, item, exercise);
-    if (!below.feasible && below.reason === 'not_slam_rated') {
-      this.add(path, 'error', 'load_not_feasible', 'None of the athlete’s medicine balls is rated for slams', 'Choose a throw instead');
-      return;
-    }
-    if (!below.feasible && below.reason === 'pair_unavailable') {
-      this.add(path, 'error', 'load_not_feasible', `This needs two of the same ${item.equipment}, and the athlete has one of each`, 'Choose a movement that uses one');
-      return;
-    }
     if (below.feasible) {
       const suggested = { ...load, value: inUnit(below.load.value) };
       this.add(path, 'error', 'load_not_feasible', `The athlete’s ${item.equipment} cannot make ${formatLoad(load)}${loading.type !== 'fixed' ? '' : isBallSlam(exercise) && loading.slamRated ? ' for slams' : exercise.implementCount === 2 && loading.singles?.length ? ' with two' : ''}`, `Use ${formatLoad(suggested)}, the nearest load below`, suggested);

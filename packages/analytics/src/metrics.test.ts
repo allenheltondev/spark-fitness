@@ -423,6 +423,34 @@ describe('last comparable performance', () => {
     expect(findComparable(solo, { ...query, blockType: 'superset' }).status).toBe('insufficient');
   });
 
+  it('compares the box actually used, not the one planned', () => {
+    const JUMP = 'jump.box.bodyweight';
+    const inches = (value: number) => ({ value, unit: 'in' as const });
+    /** Planned on `planned`, done on `used`. */
+    const jumps = (id: string, date: string, planned: number, used: number | undefined, reps = 3) => {
+      const { session: s, results } = session(id, date, [{ exercise: JUMP, reps }]);
+      const blocks = s.prescription.blocks.map((b) => ({
+        ...b,
+        movements: b.movements.map((m) => ({ ...m, sets: m.sets.map((t) => ({ ...t, boxHeight: inches(planned) })) })),
+      }));
+      return {
+        session: { ...s, prescription: { ...s.prescription, blocks } },
+        results: results.map((r) => ({ ...r, ...(used !== undefined && { boxHeight: inches(used) }) })),
+      };
+    };
+    const on = (value: number): ComparableQuery => ({ exercise: JUMP, target: { kind: 'reps', reps: 3 }, role: 'work', blockType: 'solo', boxHeight: inches(value) });
+    const lower = input([jumps('lower', '2026-03-02', 24, 20)]);
+    const none = findComparable(lower, on(24));
+    expect(none).toMatchObject({ value: null, missing: { code: 'no_comparable' } });
+    expect(reasons(none)).toEqual(['lower/t1@1 different_box']);
+    expect(findComparable(lower, on(20))).toMatchObject({ value: { performance: { boxHeight: inches(20) } }, display: { text: 'Bodyweight × 3 on a 20 in box on 2026-03-02' } });
+    // An unknown height is never taken for the planned one.
+    expect(findComparable(input([jumps('unknown', '2026-03-02', 24, undefined)]), on(24)).status).toBe('insufficient');
+
+    const reps = computeRecords(input([jumps('low', '2026-03-02', 20, 20, 8), jumps('high', '2026-03-04', 24, 24, 4)])).filter(({ category }) => category === 'reps-at-load');
+    expect(reps.map(({ qualifier, metric, previous }) => [qualifier, metric.value, previous])).toEqual([['Bodyweight, 20 in box', 8, null], ['Bodyweight, 24 in box', 4, null]]);
+  });
+
   it('builds its query from the slot on screen', () => {
     const { record } = fixtures.ATHLETE_AURORA;
     const steps = flattenWorkout(record.session.prescription);

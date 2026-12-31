@@ -458,7 +458,7 @@ describe('evaluateWorkoutTargets', () => {
     };
     expect(carry('carry.suitcase.kettlebell')).toEqual([]);
     expect(carry('carry.farmer.kettlebell')).toMatchObject([{ code: 'load_not_feasible', suggestedLoad: { value: 30, basis: 'per-hand' } }]);
-    expect(carry('carry.farmer.kettlebell', [55])).toMatchObject([{ code: 'load_not_feasible', remediation: 'Choose a movement that uses one' }]);
+    expect(carry('carry.farmer.kettlebell', [55])).toMatchObject([{ code: 'equipment_unavailable', remediation: 'Choose a movement that uses one' }]);
   });
 
   describe('equipment in a circuit', () => {
@@ -502,7 +502,17 @@ describe('evaluateWorkoutTargets', () => {
       expect(about(slams, balls(), 'slam_rating_unknown')).toHaveLength(1);
       expect(about(slams, balls([10]), 'slam_rating_unknown')).toEqual([]);
       expect(about(slams, balls([10]), 'load_not_feasible')).toMatchObject([{ suggestedLoad: lb(10) }, { suggestedLoad: lb(10) }]);
-      expect(about(slams, balls([]), 'load_not_feasible')[0]).toMatchObject({ remediation: 'Choose a throw instead' });
+      // Also when the plan leaves the weight to the athlete.
+      const FLOOR = 'push-up.standard.bodyweight';
+      const timed = circuit([[SLAM, { reps: undefined, durationSeconds: 20 }], [FLOOR, {}]]);
+      for (const workout of [circuit([[SLAM, { load: lb(25) }], [FLOOR, {}]]), timed]) {
+        expect(about(workout, balls([]), 'equipment_unavailable')).toMatchObject([{ severity: 'error', remediation: 'Choose a throw instead' }]);
+        expect(about(workout, balls([10]), 'equipment_unavailable')).toEqual([]);
+      }
+      const bells = (singles: number[]): EquipmentItem[] => [{ equipment: 'kettlebell', loading: { type: 'fixed', unit: 'lb', loads: [15, 30], singles } }];
+      const cleans = circuit([['clean.double.kettlebell', {}], [FLOOR, {}]]);
+      expect(about(cleans, bells([15, 30]), 'equipment_unavailable')).toMatchObject([{ severity: 'error', remediation: 'Choose a movement that uses one' }]);
+      expect(about(cleans, bells([30]), 'equipment_unavailable')).toEqual([]);
       expect(about(slams, balls([25]), 'load_not_feasible')).toEqual([]);
       expect(about(circuit([['throw.scoop.medicine-ball', { load: lb(25) }], [JUMP, {}]]), balls([10]), 'load_not_feasible')).toEqual([]);
     });

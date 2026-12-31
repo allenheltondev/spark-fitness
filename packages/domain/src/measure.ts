@@ -19,6 +19,10 @@ export type BoxHeight = z.infer<typeof BoxHeightSchema>;
 
 export const boxHeightCm = ({ value, unit }: BoxHeight): number => (unit === 'in' ? value * 2.54 : value);
 
+/** The same box in either unit. Two unknown heights match, and an unknown one never matches a known one. */
+export const isSameBox = (a: BoxHeight | undefined, b: BoxHeight | undefined): boolean =>
+  a && b ? Math.abs(boxHeightCm(a) - boxHeightCm(b)) < 0.05 : a === b;
+
 /** `20 in box`. */
 export const formatBoxHeight = ({ value, unit }: BoxHeight): string => `${value} ${unit} box`;
 

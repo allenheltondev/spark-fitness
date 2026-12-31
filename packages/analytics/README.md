@@ -95,9 +95,9 @@ Birth year and height feed no calculation. The rep-to-max formula is not adjuste
 `ghostBenchmarks(source, { workout, excludeSessionId?, before? })` gives each block of a workout the run to race. `ghostRace({ session, results, blockId, now, ghost })` compares a session with it, and is the only place a lead is computed. Mood is never read.
 
 - **Block time** runs from the block's start in `session.blockStarts` to the `completedAt` of its last performed set, less pauses. A correction keeps a set's own time.
-- **Same course:** the same movements, set roles, rounds, reps, durations, distances, loads and prescribed rest, in order. Otherwise `course_changed`.
+- **Same course:** the same movements, set roles, rounds, reps, durations, distances, loads, box heights and prescribed rest, in order. Otherwise `course_changed`.
 - **A rest counts in full**, so cutting one short gains nothing.
-- **Not raced:** warm-up blocks, blocks of timed work only, blocks with a jump, and any working set prescribed as a single or at RPE 9 or more (`not_raced`).
+- **Not raced:** warm-up blocks, blocks of timed work only, blocks whose rounds start on an interval, blocks with a jump, and any working set prescribed as a single or at RPE 9 or more (`not_raced`).
 - **A clean run** does every set as prescribed, in order, at no less than the load, reps, duration and distance asked. Discomfort, form breakdown, assistance, a substitution or a skip disqualifies it and calls a live race off.
 - **The best** is the fastest clean run, in whole seconds. A tie keeps the earlier one. If the latest attempt had discomfort or form breakdown there is no race (`review_required`). The same flag earlier today on a movement calls off later blocks that use it.
 - **No start time** on any earlier attempt is `no_block_timing`.
@@ -221,7 +221,7 @@ Mood is private. Pass `mood: false` for a caller without `spark/sensitive`: the 
 
 | Severity | Code | When |
 |---|---|---|
-| error | `equipment_unavailable` | The profile lists equipment, but not all the movement needs |
+| error | `equipment_unavailable` | The profile lists equipment, but not all the movement needs: also a pair, or a ball rated for slams, even when the plan names no load |
 | error | `load_not_feasible`, `load_below_minimum` | The implement cannot make the load. Suggests the nearest below |
 | error or warning | `load_above_evidence` | Over 15% (error) or 5% (warning) above the unrounded candidate. Always a warning for a fallback. Without `targetRpe` it allows for no reserve |
 | warning | `effort_above_energy` | RPE above what the energy goes with: Chill 6, Excited 8, Determined 9, Ember and Ignition 9.5 |

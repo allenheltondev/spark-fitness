@@ -176,4 +176,17 @@ test('an EMOM shows its clock, and rest is what is left of the minute', async ({
   // Jumps are for landing well, not for the clock.
   await expect(page.getByText(/set the mark/)).toHaveCount(0);
   await shot(page, 'box-height');
+
+  // A lower box is recorded as what it was.
+  await button(page, 'Adjust').tap();
+  const height = page.getByLabel('Box height', { exact: false }).and(page.locator('input'));
+  await expect(height).toHaveValue('12');
+  await button(page, 'Box height: 2 less').tap();
+  await expect(height).toHaveValue('10');
+  await height.scrollIntoViewIfNeeded();
+  expect(await fitsWidth(page)).toBe(true);
+  await shot(page, 'box-height-adjust');
+  await button(page, 'Save set').tap();
+  await synced(page);
+  await expect(page.getByText('10 in box, planned 12 in box')).toBeVisible();
 });

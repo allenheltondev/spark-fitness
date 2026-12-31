@@ -1,4 +1,4 @@
-import { comparabilityKey, formatLoad } from '@spark/domain';
+import { boxHeightCm, comparabilityKey, formatBoxHeight, formatLoad, isSameBox } from '@spark/domain';
 import type { Exercise, ExerciseId, Id, LocalDate } from '@spark/domain';
 import type { AnalyticsSource, Dataset, Observation } from './dataset';
 import { prepare } from './dataset';
@@ -17,7 +17,7 @@ export type RecordCategory =
   | 'heaviest-load'
   /** Heaviest load at one exact rep count. */
   | 'load-at-reps'
-  /** Most reps at one exact load. Bodyweight movements only. */
+  /** Most reps at one exact load, and on one box height. Bodyweight movements only. */
   | 'reps-at-load'
   /** Highest Epley estimate. Never a lifted record. */
   | 'estimated-max';
@@ -101,7 +101,11 @@ function exerciseRecords(dataset: Dataset, exercise: Exercise): AthleteRecord[] 
   };
 
   const repCounts = [...new Set(qualifying.map(({ result }) => result.reps ?? 0))];
-  const loads = new Map(qualifying.flatMap(({ load }) => (load ? [[loadKey(load), load] as const] : [])));
+  const loads = new Map(
+    qualifying.flatMap(({ load, result: { boxHeight } }) =>
+      load ? [[loadKey(load) + (boxHeight ? `|${boxHeightCm(boxHeight).toFixed(1).padStart(5, '0')}` : ''), { load, boxHeight }] as const] : [],
+    ),
+  );
   return [
     ...lifted('heaviest-load', '1-heaviest-load', null, heavier),
     ...repCounts.flatMap((reps) =>
@@ -113,13 +117,13 @@ function exerciseRecords(dataset: Dataset, exercise: Exercise): AthleteRecord[] 
         ({ result }) => result.reps === reps,
       ),
     ),
-    ...(exercise.loadBasis === 'bodyweight' ? [...loads] : []).flatMap(([key, load]) =>
+    ...(exercise.loadBasis === 'bodyweight' ? [...loads] : []).flatMap(([key, { load, boxHeight }]) =>
       lifted(
         'reps-at-load',
         `3-reps-at-load|${key}`,
-        formatLoad(load),
+        formatLoad(load) + (boxHeight ? `, ${formatBoxHeight(boxHeight)}` : ''),
         (a, b) => (a.result.reps ?? 0) - (b.result.reps ?? 0),
-        (observation) => observation.load !== null && loadKey(observation.load) === key,
+        (observation) => observation.load !== null && loadKey(observation.load) === loadKey(load) && isSameBox(observation.result.boxHeight, boxHeight),
       ),
     ),
     ...estimatedRecord(dataset, exercise, identity),
