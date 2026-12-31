@@ -39,7 +39,7 @@ rsc-core must already be deployed there. CloudFormation reads the pool ID from i
 | `DOMAIN_NAME` | Variable | Optional | Replaces `spark.<zone>` |
 | `AWS_REGION` | Variable | Optional | `us-east-1` by default |
 | `APP_CLIENT_ID` | Variable | Optional | Uses an existing Spark client instead of creating one |
-| `SPOTIFY_CLIENT_ID` | Variable | Staging, optional | Turns on the [Spotify prototype](spotify.md#turn-it-on), in the app and its security policy. Public, and ignored for production |
+| `SPOTIFY_CLIENT_ID` | Variable | Both, optional | Turns on [Spotify](spotify.md#turn-it-on), in the app and its security policy. Public |
 
 Limit the `Production` environment to the `main` branch. The workflow also refuses production commits that are not on `main`.
 

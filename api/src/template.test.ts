@@ -255,7 +255,7 @@ describe('template.yaml', () => {
       expect(withSpotify).not.toMatch(/unsafe|\*/);
       expect(condition).toBe('AllowsSpotify');
       expect(template.Conditions.AllowsSpotify).toEqual({
-        And: [{ Equals: [{ Ref: 'Stage' }, 'staging'] }, { Not: [{ Equals: [{ Ref: 'SpotifyClientId' }, ''] }] }],
+        Not: [{ Equals: [{ Ref: 'SpotifyClientId' }, ''] }],
       });
       // Nothing else in the stack depends on it.
       expect(source.match(/AllowsSpotify/g)).toHaveLength(2);
