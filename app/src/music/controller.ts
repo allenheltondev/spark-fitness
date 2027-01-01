@@ -22,6 +22,15 @@ const SETTLE_MS = 1_000;
 /** Why a tap did nothing stays readable, although a read follows at once. */
 const NOTICE_MS = 6_000;
 
+/** An automatic switch later than this after the change could come in the middle of a set, or over a newer choice. */
+const FOLLOW_MS = 10_000;
+
+interface Coming {
+  change: MusicChange;
+  switched: () => void;
+  until: number;
+}
+
 /**
  * One athlete's music while they are signed in. Commands come only from `press`. A button calls it, and
  * `follow` does once per change of effort if the athlete turned that on. Reads run only while a player is on screen.
@@ -33,7 +42,7 @@ export class MusicController {
   private names: ReadonlyMap<string, string> | undefined;
   private namesAsked = false;
   /** The change of effort that automatic switching waits to act on, and the last one it is done with. */
-  private coming: { change: MusicChange; switched: () => void; sent?: boolean } | undefined;
+  private coming: Coming | undefined;
   private handled: string | undefined;
   private watchers = 0;
   private running = false;
@@ -131,7 +140,7 @@ export class MusicController {
    */
   expect = (change: MusicChange, switched: () => void) => {
     if (!this.isAutomatic(change)) return () => {};
-    const coming = { change, switched };
+    const coming = { change, switched, until: Date.now() + FOLLOW_MS };
     this.coming = coming;
     // The last answer may be old, and the music may have been paused elsewhere since.
     this.readIn(0);
@@ -200,19 +209,21 @@ export class MusicController {
     }
   };
 
-  /** Right after an answer from Spotify, so that it never acts on an old one. */
-  private follow(playback: Playback | null) {
-    const { coming } = this;
-    if (!coming || coming.sent || !this.port.auto || this.state.status !== 'connected' || this.state.busy || this.state.notice) return;
-    const { change, switched } = coming;
-    const pick = this.port.picks[change.mood];
-    if (!pick || !playback?.playing || !(playback.can.play || playback.can.pause)) return;
-    coming.sent = true;
+  /**
+   * Decides a change once, on the first answer that was asked for after it. Whatever that says, the change is
+   * the athlete's from then on, because what plays later may be what they chose. No answer counts as one too.
+   */
+  private follow(coming: Coming | undefined, playback?: Playback | null) {
+    if (!coming || coming !== this.coming) return;
+    this.coming = undefined;
+    const { change, switched, until } = coming;
     const done = () => {
       this.handled = change.key;
       this.notify();
     };
-    if (playback.playlist === pick) return done();
+    const pick = this.port.picks[change.mood];
+    const ready = playback?.playing && (playback.can.play || playback.can.pause) && !this.state.notice && Date.now() <= until;
+    if (!ready || !this.port.auto || !pick || playback.playlist === pick) return done();
     void this.play(change.mood).then((played) => {
       done();
       if (played) switched();
@@ -271,7 +282,8 @@ export class MusicController {
   private async read() {
     if (this.reading) return;
     this.reading = true;
-    const { era, version } = this;
+    // A change that arrives while this is on its way needs an answer of its own.
+    const { era, version, coming } = this;
     let songEnd = Infinity;
     try {
       const playback = await this.port.read();
@@ -283,18 +295,20 @@ export class MusicController {
         // Another request may have been limited while this one was on its way.
         const notice = this.limited() ? 'limited' : playback === null ? 'no-device' : this.kept();
         this.set({ status: 'connected', playback, busy: this.state.busy, ...(notice && { notice }) });
-        this.follow(playback);
+        this.follow(coming, playback);
       }
     } catch (error) {
       if (era !== this.era) return;
       if (version === this.version) {
         this.delay = Math.min(this.delay * 2, MAX_POLL_MS);
         this.fail(error);
+        this.follow(coming);
       } else this.failStale(error);
     } finally {
       if (era === this.era) {
         this.reading = false;
-        this.readIn(version === this.version ? Math.min(this.delay, songEnd) : SETTLE_MS);
+        const asked = this.coming && this.coming !== coming;
+        this.readIn(version !== this.version ? SETTLE_MS : asked ? 0 : Math.min(this.delay, songEnd));
       }
     }
   }

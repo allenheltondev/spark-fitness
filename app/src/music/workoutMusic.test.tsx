@@ -291,6 +291,52 @@ describe('switching automatically', () => {
     expect(screen.getByRole('button', { name: 'Play Loudest Imaginary Garage' })).toBeInTheDocument();
   });
 
+  it.each([
+    ['paused', true],
+    ['paused', false],
+    ['no device', true],
+    ['a failure', true],
+  ] as const)('leaves alone what the athlete starts after an answer of %s (resting: %s)', async (answer, resting) => {
+    const on = { ...(await music.read())!, playlist: 'inventedSteady' };
+    const read = vi.spyOn(music, 'read').mockResolvedValue(on);
+    if (answer === 'a failure') read.mockRejectedValueOnce(new MusicError('unavailable'));
+    else read.mockResolvedValueOnce(answer === 'paused' ? { ...on, playing: false } : null);
+    render(draw('change-1', resting));
+    await pass(0);
+    await pass(60);
+    expect(read.mock.calls.length).toBeGreaterThan(1);
+    expect(music.commands).toEqual([]);
+    if (resting) expect(screen.getByRole('button', { name: 'Switch to Loudest Imaginary Garage' })).toBeInTheDocument();
+  });
+
+  it.each([[false, []], [true, ['play inventedLoud']]] as const)('does not trust a poll that began before the change (still playing: %s)', async (playing, commands) => {
+    const { rerender } = render(<MemoryRouter><MusicPlayer controller={controller} /></MemoryRouter>);
+    await pass(0);
+    const on = (await music.read())!;
+    let answer!: () => void;
+    const read = vi.spyOn(music, 'read').mockResolvedValue({ ...on, playing }).mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve(on))));
+    await pass(15);
+    expect(read).toHaveBeenCalledTimes(1);
+    rerender(draw());
+    await pass(1);
+    answer();
+    await pass(0);
+    expect(read.mock.calls.length).toBeGreaterThan(1);
+    await pass(1);
+    expect(music.commands).toEqual(commands);
+  });
+
+  it('is too late once the first answer had to wait', async () => {
+    music.simulate('limited');
+    const { rerender } = render(<MemoryRouter><MusicPlayer controller={controller} /></MemoryRouter>);
+    await pass(0);
+    music.simulate('playing');
+    rerender(draw());
+    await pass(60);
+    expect(music.commands).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Switch to Your All out playlist' })).toBeInTheDocument();
+  });
+
   it('sends nothing when that playlist is on, none was chosen, or it is off', async () => {
     await controller.play('all-out');
     const { rerender } = render(draw());
