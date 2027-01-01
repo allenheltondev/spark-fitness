@@ -1,5 +1,5 @@
 import { flattenWorkout, type SetTarget, type Workout, type WorkoutStep } from '@spark/domain';
-import type { MusicMood } from '../musicSlot';
+import type { MusicChange, MusicMood } from '../musicSlot';
 
 const MOODS: Record<SetTarget['energy'], MusicMood> = {
   chill: 'easy',
@@ -34,4 +34,20 @@ export function moodChange(steps: readonly Step[], lastTargetId: string | undefi
   if (!last) return undefined;
   const mood = musicMood(steps, next);
   return mood === musicMood(steps, last) ? undefined : mood;
+}
+
+/**
+ * The same as something to act on once. Without a rest the change comes with the set itself. After a rest it
+ * is not repeated there, so that music never jumps in the middle of a set.
+ */
+export function musicChange(
+  sessionId: string,
+  steps: readonly (Step & Pick<WorkoutStep, 'restAfter'>)[],
+  lastTargetId: string | undefined,
+  next: Step,
+  resting: boolean,
+): MusicChange | undefined {
+  const mood = moodChange(steps, lastTargetId, next);
+  if (!mood || (!resting && steps.find(({ targetId }) => targetId === lastTargetId)!.restAfter.seconds > 0)) return undefined;
+  return { key: `${sessionId} ${lastTargetId} ${next.targetId}`, mood, resting };
 }

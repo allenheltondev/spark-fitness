@@ -45,6 +45,7 @@ export function createSpotifyMusic({ clientId, redirectUri, navigate, now = Date
   const request = options.fetch ?? ((input, init) => fetch(input, init));
   let tokens: Tokens | undefined;
   let picks: Picks = {};
+  let auto = false;
   let subject = '';
   /** Whether this connection is on the device. Without storage it lasts as long as the page. */
   let kept = false;
@@ -58,6 +59,7 @@ export function createSpotifyMusic({ clientId, redirectUri, navigate, now = Date
     tokens = undefined;
     refreshing = undefined;
     picks = {};
+    auto = false;
     kept = false;
     clearPending();
     vault.clear().catch(() => {});
@@ -167,6 +169,7 @@ export function createSpotifyMusic({ clientId, redirectUri, navigate, now = Date
         // The first request renews it, so returning works without a connection too.
         tokens = { access: '', refresh: stored.refresh, expiresAt: 0 };
         picks = stored.picks;
+        auto = stored.auto === true;
         kept = true;
         return 'connected';
       }
@@ -174,7 +177,7 @@ export function createSpotifyMusic({ clientId, redirectUri, navigate, now = Date
       try {
         await requestTokens({ grant_type: 'authorization_code', code: answer.code, redirect_uri: redirectUri, code_verifier: answer.verifier });
         const { refresh } = tokens!;
-        kept = await vault.save(athlete, { refresh, picks }).then(() => !signal.aborted, () => false);
+        kept = await vault.save(athlete, { refresh, picks, auto }).then(() => !signal.aborted, () => false);
         if (signal.aborted) return 'failed';
         return 'connected';
       } catch {
@@ -238,6 +241,15 @@ export function createSpotifyMusic({ clientId, redirectUri, navigate, now = Date
       picks = withPick(picks, mood, playlist);
       // Only this mood, because another tab may have chosen for the others.
       if (kept) await vault.change(subject, (before) => ({ ...before, picks: withPick(before.picks, mood, playlist) })).catch(() => {});
+    },
+
+    get auto() {
+      return auto;
+    },
+
+    async setAuto(next) {
+      auto = next;
+      if (kept) await vault.change(subject, (before) => ({ ...before, auto: next })).catch(() => {});
     },
   };
 }

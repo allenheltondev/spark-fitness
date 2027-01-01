@@ -3,7 +3,7 @@ import { isPerformed, timerRemainingMs, type Timer } from '@spark/domain';
 import { Button } from '@spark/ui';
 import { MusicSlot } from '../musicSlot';
 import { exerciseName } from '../workout/format';
-import { moodChange } from '../workout/musicMood';
+import { musicChange } from '../workout/musicMood';
 import { blockTitle } from '../workout/WorkoutPreview';
 import { EffortChips, Heading, LastSet, MoveCards, TimerRing } from './parts';
 import { RestSpark } from './TrainingSpark';
@@ -18,7 +18,7 @@ export function RestView({ training, step: next, block, now, heading, celebratio
   const last = steps.find(({ targetId }) => targetId === state.lastTargetId);
   const result = last && state.results[last.targetId];
   const previewing = remainingMs <= REST_PREVIEW_MS && timer.state === 'running';
-  const mood = moodChange(steps, state.lastTargetId, next);
+  const change = musicChange(training.view.session.id, steps, state.lastTargetId, next, true);
   const newBlock = last && last.blockId !== next.blockId;
   return (
     <>
@@ -66,7 +66,7 @@ export function RestView({ training, step: next, block, now, heading, celebratio
         <UpNext next={next} block={block} />
       )}
       <LastSet state={state} onUndo={(targetId) => dispatch({ type: 'undo', targetId })} />
-      <MusicSlot next={mood} />
+      <MusicSlot next={change} />
     </>
   );
 }

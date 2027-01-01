@@ -1,6 +1,6 @@
 import { fixtures, flattenWorkout } from '@spark/domain';
 import { expect, it } from 'vitest';
-import { moodChange, musicMood, openingMood } from './musicMood';
+import { moodChange, musicChange, musicMood, openingMood } from './musicMood';
 
 it.each([
   ['chill', undefined, 'easy'],
@@ -32,4 +32,14 @@ it('compares with the set just done, in whatever order', () => {
   const step = (id: string) => strength.find(({ targetId }) => targetId === id)!;
   expect(moodChange(strength, 'bench-1', step('squat-3'))).toBe('all-out');
   expect(moodChange(strength, undefined, step('squat-2'))).toBeUndefined();
+});
+
+it('names a change the same each time, and during a set only when no rest came before it', () => {
+  const step = (id: string) => strength.find(({ targetId }) => targetId === id)!;
+  const change = (resting: boolean, steps = strength) => musicChange('s', steps, 'squat-1', step('squat-2'), resting);
+  expect(change(true)).toEqual({ key: 's squat-1 squat-2', mood: 'all-out', resting: true });
+  expect(change(false)).toBeUndefined();
+  const restless = strength.map((each) => ({ ...each, restAfter: { kind: 'none' as const, seconds: 0 } }));
+  expect(change(false, restless)).toEqual({ key: 's squat-1 squat-2', mood: 'all-out', resting: false });
+  expect(musicChange('s', strength, 'squat-2', step('squat-3'), true)).toBeUndefined();
 });

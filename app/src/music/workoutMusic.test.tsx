@@ -146,7 +146,7 @@ describe('before a workout', () => {
 describe('when the effort changes', () => {
   /** As in a rest, where the player is on screen too. */
   const rest = () => (
-    <MusicPlayer controller={controller} next="all-out" />
+    <MusicPlayer controller={controller} next={{ key: 'change-1', mood: 'all-out', resting: true }} />
   );
   const offer = () => screen.queryByRole('button', { name: /^(Switch to|Play) (Loudest|Your)/ });
   beforeEach(() => controller.pick('all-out', 'inventedLoud'));
@@ -224,5 +224,121 @@ describe('when the effort changes', () => {
     expect(controller.getNames()?.size).toBe(3);
     act(() => controller.disconnect());
     expect(controller.getNames()).toBeUndefined();
+  });
+});
+
+describe('switching automatically', () => {
+  const draw = (key = 'change-1', resting = true) => (
+    <MemoryRouter>
+      <MusicPlayer controller={controller} next={{ key, mood: 'all-out', resting }} />
+    </MemoryRouter>
+  );
+  beforeEach(() => {
+    controller.pick('all-out', 'inventedLoud');
+    controller.setAuto(true);
+  });
+
+  it('is off until the athlete turns it on', async () => {
+    controller.disconnect();
+    await controller.connect();
+    await show(<WorkoutPlaylists controller={controller} />);
+    const box = screen.getByRole('checkbox', { name: 'Switch automatically' });
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+    expect(music.auto).toBe(true);
+    expect(music.commands).toEqual([]);
+  });
+
+  it('switches once, says so, and leaves the focus alone', async () => {
+    render(draw());
+    expect(screen.queryByRole('button', { name: /^Switch to/ })).not.toBeInTheDocument();
+    await pass(0);
+    expect(music.commands).toEqual(['play inventedLoud']);
+    expect(screen.getByText('Switched to Loudest Imaginary Garage.')).not.toHaveFocus();
+    await pass(60);
+    expect(music.commands).toHaveLength(1);
+  });
+
+  it('does not undo what the athlete plays after it, when the same rest is drawn again', async () => {
+    const { unmount } = render(draw());
+    await pass(1);
+    await act(async () => void (await controller.press('play', 'inventedSteady')));
+    unmount();
+    render(draw());
+    await pass(30);
+    expect(music.commands).toEqual(['play inventedLoud', 'play inventedSteady']);
+    expect(screen.getByRole('button', { name: 'Switch to Loudest Imaginary Garage' })).toBeInTheDocument();
+  });
+
+  it('acts again on the next change', async () => {
+    const { rerender } = render(draw());
+    await pass(1);
+    await act(async () => void (await controller.press('play', 'inventedSteady')));
+    rerender(draw('change-2'));
+    await pass(1);
+    expect(music.commands).toEqual(['play inventedLoud', 'play inventedSteady', 'play inventedLoud']);
+  });
+
+  it('asks what is on first, and never starts music that was paused elsewhere', async () => {
+    const { rerender } = render(<MemoryRouter><MusicPlayer controller={controller} /></MemoryRouter>);
+    await pass(0);
+    const on = (await music.read())!;
+    vi.spyOn(music, 'read').mockResolvedValue({ ...on, playing: false });
+    rerender(draw());
+    await pass(30);
+    expect(music.commands).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Play Loudest Imaginary Garage' })).toBeInTheDocument();
+  });
+
+  it('sends nothing when that playlist is on, none was chosen, or it is off', async () => {
+    await controller.play('all-out');
+    const { rerender } = render(draw());
+    await pass(2);
+    expect(music.commands).toHaveLength(1);
+    await act(async () => void (await controller.press('play', 'inventedSteady')));
+    act(() => controller.pick('all-out', undefined));
+    rerender(draw('change-2'));
+    await pass(2);
+    act(() => controller.pick('all-out', 'inventedLoud'));
+    act(() => controller.setAuto(false));
+    rerender(draw('change-3'));
+    await pass(30);
+    expect(music.commands).toHaveLength(2);
+  });
+
+  it('tries once, then leaves the offer and the reason', async () => {
+    const send = vi.spyOn(music, 'send').mockRejectedValue(new MusicError('restricted'));
+    render(draw());
+    await pass(0);
+    expect(screen.getByRole('button', { name: 'Switch to Loudest Imaginary Garage' })).toBeInTheDocument();
+    expect(screen.getByText('Spotify does not allow that right now.')).toBeInTheDocument();
+    await pass(60);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up when the rest is over before Spotify answers', async () => {
+    const on = await music.read();
+    let answer!: () => void;
+    vi.spyOn(music, 'read').mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve(on))));
+    const { rerender } = render(draw());
+    await pass(0);
+    rerender(<MemoryRouter><MusicPlayer controller={controller} /></MemoryRouter>);
+    answer();
+    await pass(30);
+    expect(music.commands).toEqual([]);
+  });
+
+  it('switches without a rest too, where it offers and says nothing', async () => {
+    render(draw('change-1', false));
+    await pass(1);
+    expect(music.commands).toEqual(['play inventedLoud']);
+    expect(screen.queryByText(/Loudest/)).not.toBeInTheDocument();
+    act(() => controller.setAuto(false));
+    cleanup();
+    await controller.press('play', 'inventedSteady');
+    render(draw('change-2', false));
+    await pass(1);
+    expect(screen.queryByRole('button', { name: /^Switch to/ })).not.toBeInTheDocument();
   });
 });

@@ -8,7 +8,9 @@ Issue [#17](https://github.com/allenheltondev/spark-fitness/issues/17). Research
 
 **Owner's decision, 2026-12-31:** "Spotify is good. It's not a game." The owner accepts the risk below. Spotify has not confirmed it. Later the same day the owner asked for it in production, which replaces the earlier rule that kept it out. Spotify's rules limit who may use it and forbid commercial use. They do not depend on the environment.
 
-**Owner's decision, 2026-12-31, second round:** the audience is the owner and two people close to them. The owner asked for a connection that survives a reload, and for playlists chosen by how hard the work is. This replaces two earlier rules: that tokens stay in memory only, and that the module knows nothing about the workout. It now learns one word at a time, the mood of the coming work: first when a workout opens, and since the third round also when the effort changes in a rest. It still never acts without a tap.
+**Owner's decision, 2026-12-31, second round:** the audience is the owner and two people close to them. The owner asked for a connection that survives a reload, and for playlists chosen by how hard the work is. This replaces two earlier rules: that tokens stay in memory only, and that the module knows nothing about the workout. It now learns one word at a time, the mood of the coming work: first when a workout opens, and since the third round also when the effort changes in a rest. It still never acts without a tap, apart from the next decision.
+
+**Owner's decision, 2027-01-01:** the owner asked for a mode they can turn on that switches playlists by itself when the effort changes. This replaces the rule that every command needs its own tap, for athletes who turn it on. It is off by default. Nothing in the terms listed below names this case. It does bring Spark closer to what they restrict, such as control by "biological output" and synchronizing sound with visuals, so it follows the coach's plan only, and nothing measured or animated.
 
 The Developer Policy says "Do not create a game". It does not define a game or mention fitness. Spark has a reactive character, ghost races and records. Spotify could read that as a game.
 
@@ -18,7 +20,7 @@ The prototype may exist only while all of these hold:
 2. Use is personal and non-commercial. The owner and at most five allowlisted users. The owner has Premium.
 3. It is off by default, behind a build flag that each environment sets for itself.
 4. It remote-controls the athlete's own Spotify player. Spark streams no audio.
-5. Every control is an explicit tap. Nothing in the workout touches playback.
+5. Every control is an explicit tap. The one exception is automatic switching, which each athlete turns on for themselves.
 6. It meets every constraint below.
 
 Go no further than the allowlist without written confirmation from Spotify that Spark is not a game. Drop the integration if Spotify says it is, or if Spark becomes commercial.
@@ -32,6 +34,7 @@ Code: `app/src/music`. Evidence: [`evidence/issue-17`](evidence/issue-17), with 
 - `MusicPort` is the one door to Spotify. `spotify.ts` implements it with PKCE. `simulated.ts` is an invented player for tests and the playground.
 - **Workout playlists.** In Settings the athlete picks one of their playlists for each mood: Easy, Working and All out. Today offers the one the workout opens with. One tap plays it on the active device. Without a device, without Premium or while Spotify is failing, the same place is a link that opens the playlist in Spotify.
 - **Changing effort.** A rest before a set with another mood than the last one offers that mood's playlist, once, as a quiet row inside the player with the reason and the playlist's name. One tap switches to it. Ignored, the music plays on. Without rest between the two sets there is no offer. It is also absent when that playlist is already playing, when none was chosen, and when no device takes commands.
+- **Automatic switching.** A checkbox in Settings → Music, off by default and kept encrypted with the playlist choices, so disconnecting turns it off. When on, a change of effort plays that mood's playlist without a tap, and the player says so. Spark first asks Spotify what is on, then sends at most one command per change. It never starts paused music, never repeats a command, and never undoes what the athlete plays afterwards. If the command fails, the offer and the reason are there instead. Without a rest between two sets it switches as the next one begins. After a rest it never switches during the set.
 - The mood comes from the energy the coach programmed (`app/src/workout/musicMood.ts`), never from how a set went. A warm-up set is Easy. Every other set takes the hardest energy among its block's working sets: `chill` is Easy, `excited` and `determined` are Working, `ember` and `ignition` are All out. So a block changes music at most once after its warm-up.
 - **Staying connected.** The refresh token and the chosen playlist IDs are kept in the IndexedDB database `spark-music`, encrypted with AES-GCM under a key that scripts cannot export (`vault.ts`). The record opens only for the athlete who saved it. Access tokens, names, covers and what played stay in memory. This protects a copied file, not a phone someone else has unlocked or a script running in Spark's own origin.
 - That database is deleted on disconnect, sign-out, a session that ended, an athlete change, a revoked or expired refresh token, and by the next launch of a build without a client ID. Where nothing can be stored, a connection lasts as long as the page.
@@ -141,10 +144,10 @@ These come from background knowledge. Check them before relying on them.
 
 **Playback**
 
-- Only play, pause, next, play a chosen playlist and "Open Spotify". Each runs from its own button tap.
+- Only play, pause, next, play a chosen playlist and "Open Spotify". Each runs from its own button tap, except a switch the athlete made automatic.
 - No swipe, shake, voice, heart rate or other input.
-- Workout start, sets, rest, timers, energy states, records and ghost races never start, stop, change, queue or time music.
-- The playback module takes one thing from training, the mood of the coming work, and only to decide which playlist to offer. Workout code does not import it.
+- Workout start, set results, timers, records and ghost races never start, stop, change, queue or time music. A change in the programmed effort does so only with automatic switching on.
+- The playback module takes one thing from training, the mood of the coming work, and only to decide which playlist to offer or, with automatic switching on, to play. Workout code does not import it.
 - Track position is used for one thing, to ask again when a song should be over.
 - No visual follows track position, tempo or beat. Spark's motion is independent of music.
 - Spark plays no sound while the integration is enabled.
@@ -204,7 +207,9 @@ Covered by `app/src/music/*.test.ts*`, `app/src/workout/musicMood.test.ts` and `
 | Case | Expect |
 |---|---|
 | Play, pause, next by tap | One command per tap. No device transfer. |
-| Workout events, records, energy and ghost changes | Zero Spotify commands. |
+| Workout events, records, energy and ghost changes | Zero Spotify commands while automatic switching is off. |
+| Automatic switching on, effort changes | One command, after a fresh read. None if paused, already on, or nothing chosen. None again for the same change. |
+| Automatic switch fails | No retry. The offer and the reason appear. |
 | Missing device, then device appears | Guidance shown. No automatic replay. Next tap works. |
 | Restricted device | Control disabled. |
 | Non-Premium | Controls hidden. Link remains. |

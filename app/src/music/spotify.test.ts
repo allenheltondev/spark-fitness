@@ -299,7 +299,28 @@ describe('staying connected', () => {
     answers = [{ body: granted(2) }, { status: 204 }];
     await music.read();
     expect(form(0)).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'refresh-1' });
-    expect(await kept()).toEqual({ refresh: 'refresh-2', picks: { easy: 'drift' } });
+    expect(await kept()).toEqual({ refresh: 'refresh-2', picks: { easy: 'drift' }, auto: false });
+  });
+
+  it('keeps automatic switching for this athlete only, until they disconnect', async () => {
+    const first = await connected();
+    expect(first.auto).toBe(false);
+    await first.setAuto(true);
+    const { music } = await reload();
+    expect(music.auto).toBe(true);
+    await music.pick('easy', 'drift');
+    expect((await reload()).music.auto).toBe(true);
+    music.disconnect();
+    expect(music.auto).toBe(false);
+    expect((await reload('sub-b')).music.auto).toBe(false);
+    expect((await reload()).music.auto).toBe(false);
+  });
+
+  it('is off in what was kept before the choice existed', async () => {
+    await createVault().save('sub-a', { refresh: 'refresh-1', picks: { easy: 'drift' } });
+    const { music, outcome } = await reload();
+    expect(outcome).toBe('connected');
+    expect(music.auto).toBe(false);
   });
 
   it('opens nothing for another athlete, and deletes it', async () => {

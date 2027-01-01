@@ -8,6 +8,7 @@ import { playlistUrl, type Playlist } from './types';
 /** One playlist per mood. Spark keeps the choice and never the names, so it asks for them each time. */
 export function WorkoutPlaylists({ controller }: { controller: MusicController }) {
   const picks = useSyncExternalStore(controller.subscribe, controller.getPicks);
+  const auto = useSyncExternalStore(controller.subscribe, controller.getAuto);
   const [answer, setAnswer] = useState<Playlist[] | MusicNotice>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -21,7 +22,7 @@ export function WorkoutPlaylists({ controller }: { controller: MusicController }
   return (
     <section className="music__picks" aria-labelledby="music-picks">
       <h3 id="music-picks">Workout playlists</h3>
-      <p className="settings__hint">Today offers the one that fits how your workout starts. Nothing plays until you tap.</p>
+      <p className="settings__hint">Today offers the one that fits how your workout starts.</p>
       <p role="status" className="music__notice">
         {failed ? NOTICES[answer] : !playlists ? 'Loading your playlists…' : playlists.length === 0 ? 'Spotify shows no playlists for you yet. Make one there first.' : ''}
       </p>
@@ -65,6 +66,15 @@ export function WorkoutPlaylists({ controller }: { controller: MusicController }
           </div>
         );
       })}
+      <div>
+        <label className="settings__check">
+          <input type="checkbox" checked={auto} aria-describedby="music-auto" onChange={(event) => controller.setAuto(event.target.checked)} />
+          Switch automatically
+        </label>
+        <p id="music-auto" className="settings__hint">
+          {auto ? 'Spark changes to the next playlist by itself when the effort changes. Paused music stays paused.' : 'Off: when the effort changes, a rest offers the next playlist and you tap to switch.'}
+        </p>
+      </div>
     </section>
   );
 }

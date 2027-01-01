@@ -1,4 +1,4 @@
-import type { MusicMood } from '../musicSlot';
+import type { MusicChange, MusicMood } from '../musicSlot';
 import { MusicError, type Playlist, type Command, type MusicPort, type MusicProblem, type Playback } from './types';
 
 export type MusicNotice = MusicProblem | 'offline' | 'denied' | 'failed';
@@ -23,8 +23,8 @@ const SETTLE_MS = 1_000;
 const NOTICE_MS = 6_000;
 
 /**
- * One athlete's music while they are signed in. It knows nothing about the workout: commands come
- * only from `press`, which only a button calls. Reads run only while a player is on screen.
+ * One athlete's music while they are signed in. Commands come only from `press`. A button calls it, and
+ * `follow` does once per change of effort if the athlete turned that on. Reads run only while a player is on screen.
  */
 export class MusicController {
   private state: MusicState = { status: 'disconnected' };
@@ -32,6 +32,9 @@ export class MusicController {
   /** Playlist names by ID, in memory only and gone with the connection. */
   private names: ReadonlyMap<string, string> | undefined;
   private namesAsked = false;
+  /** The change of effort that automatic switching waits to act on, and the last one it is done with. */
+  private coming: { change: MusicChange; switched: () => void; sent?: boolean } | undefined;
+  private handled: string | undefined;
   private watchers = 0;
   private running = false;
   /** Goes up with every start, stop, connection and disconnection. Older answers are dropped. */
@@ -53,6 +56,7 @@ export class MusicController {
   getState = (): MusicState => this.state;
   getPicks = () => this.port.picks;
   getNames = () => this.names;
+  getAuto = () => this.port.auto;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
@@ -111,6 +115,29 @@ export class MusicController {
   pick = (mood: MusicMood, playlist: string | undefined) => {
     void this.port.pick(mood, playlist);
     this.notify();
+  };
+
+  setAuto = (auto: boolean) => {
+    void this.port.setAuto(auto);
+    this.notify();
+  };
+
+  /** Whether a change is still automatic switching's to make. After one try, it is the athlete's. */
+  isAutomatic = (change: MusicChange) => this.port.auto && this.handled !== change.key;
+
+  /**
+   * With automatic switching on, plays the playlist for a change once Spotify has said what is on now. It
+   * tries once. Music that is paused stays paused. Returns the function that gives up waiting.
+   */
+  expect = (change: MusicChange, switched: () => void) => {
+    if (!this.isAutomatic(change)) return () => {};
+    const coming = { change, switched };
+    this.coming = coming;
+    // The last answer may be old, and the music may have been paused elsewhere since.
+    this.readIn(0);
+    return () => {
+      if (this.coming === coming) this.coming = undefined;
+    };
   };
 
   /** Starts the playlist chosen for a mood. False when nothing started. */
@@ -173,6 +200,25 @@ export class MusicController {
     }
   };
 
+  /** Right after an answer from Spotify, so that it never acts on an old one. */
+  private follow(playback: Playback | null) {
+    const { coming } = this;
+    if (!coming || coming.sent || !this.port.auto || this.state.status !== 'connected' || this.state.busy || this.state.notice) return;
+    const { change, switched } = coming;
+    const pick = this.port.picks[change.mood];
+    if (!pick || !playback?.playing || !(playback.can.play || playback.can.pause)) return;
+    coming.sent = true;
+    const done = () => {
+      this.handled = change.key;
+      this.notify();
+    };
+    if (playback.playlist === pick) return done();
+    void this.play(change.mood).then((played) => {
+      done();
+      if (played) switched();
+    });
+  }
+
   private async resume(era: number) {
     const outcome = await this.port.resume(this.subject);
     if (era !== this.era || outcome === 'none') return;
@@ -190,6 +236,7 @@ export class MusicController {
     this.era += 1;
     this.names = undefined;
     this.namesAsked = false;
+    this.coming = undefined;
     this.reading = false;
     this.limitedUntil = 0;
     clearTimeout(this.timer);
@@ -236,6 +283,7 @@ export class MusicController {
         // Another request may have been limited while this one was on its way.
         const notice = this.limited() ? 'limited' : playback === null ? 'no-device' : this.kept();
         this.set({ status: 'connected', playback, busy: this.state.busy, ...(notice && { notice }) });
+        this.follow(playback);
       }
     } catch (error) {
       if (era !== this.era) return;

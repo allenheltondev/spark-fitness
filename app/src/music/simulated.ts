@@ -42,6 +42,7 @@ export interface SimulatedMusic extends MusicPort {
 export function createSimulatedMusic(): SimulatedMusic {
   const commands: string[] = [];
   let picks: Picks = {};
+  let auto = false;
   let connected = false;
   let playing = true;
   let index = 0;
@@ -71,6 +72,7 @@ export function createSimulatedMusic(): SimulatedMusic {
     disconnect() {
       connected = false;
       picks = {};
+      auto = false;
     },
     // Async functions, so that a failure rejects as it would over the network.
     // eslint-disable-next-line @typescript-eslint/require-await
@@ -105,6 +107,13 @@ export function createSimulatedMusic(): SimulatedMusic {
     pick(mood, playlist) {
       const { [mood]: _, ...others } = picks;
       picks = playlist ? { ...others, [mood]: playlist } : others;
+      return Promise.resolve();
+    },
+    get auto() {
+      return auto;
+    },
+    setAuto(next) {
+      auto = next;
       return Promise.resolve();
     },
   };

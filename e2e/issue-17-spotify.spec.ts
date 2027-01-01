@@ -297,6 +297,43 @@ test('rest offers the playlist for the next effort, and only a tap changes music
   await expect.poll(() => logged(page)).toEqual(['squat-1', 'squat-2', 'squat-3', 'squat-4']);
 });
 
+test('with automatic switching on, music follows the effort without a tap', async ({ page }) => {
+  await signIn(page, APP_URL);
+  await button(page, 'Connect Spotify').tap();
+  for (const [mood, name] of [['Working', 'Steady Cardboard Hours'], ['All out', 'Loudest Imaginary Garage']] as const) {
+    await card(page).getByRole('combobox', { name: new RegExp(`^${mood}`) }).selectOption(name);
+  }
+  const box = card(page).getByRole('checkbox', { name: 'Switch automatically' });
+  await expect(box).not.toBeChecked();
+  await card(page).getByText('Switch automatically').tap();
+  await expect(box).toBeChecked();
+  expect((await card(page).getByText('Switch automatically').boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await box.scrollIntoViewIfNeeded();
+  await shot(page, 'settings-automatic');
+  await startWorkout(page);
+  expect((await music(page)).commands).toEqual([]);
+
+  await button(page, 'Nailed it').tap();
+  await expect(player(page).getByText('Switched to Loudest Imaginary Garage.')).toBeVisible();
+  await player(page).scrollIntoViewIfNeeded();
+  await shot(page, 'rest-automatic');
+  // Pausing draws the same rest again. That is not another change.
+  await button(page, 'Pause').tap();
+  await button(page, 'Resume').tap();
+  await button(page, 'Skip rest').tap();
+  for (let set = 2; set <= 4; set += 1) {
+    await button(page, 'Nailed it').tap();
+    await expect(button(page, 'Skip rest')).toBeVisible();
+    if (set < 4) {
+      expect((await music(page)).commands).toEqual(['play inventedLoud']);
+      await button(page, 'Skip rest').tap();
+    }
+  }
+  await expect(player(page).getByText('Switched to Steady Cardboard Hours.')).toBeVisible();
+  expect((await music(page)).commands).toEqual(['play inventedLoud', 'play inventedSteady']);
+  await expect.poll(() => logged(page)).toEqual(['squat-1', 'squat-2', 'squat-3', 'squat-4']);
+});
+
 test('an expired connection leaves training alone and waits for a tap to reconnect', async ({ page }) => {
   await trainWithMusic(page);
   await simulate(page, 'expired');

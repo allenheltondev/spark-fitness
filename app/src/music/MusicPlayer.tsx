@@ -2,7 +2,7 @@ import { Button } from '@spark/ui';
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { MUSIC_PATH } from './authorization';
-import type { MusicMood } from '../musicSlot';
+import type { MusicChange } from '../musicSlot';
 import type { MusicController, MusicNotice } from './controller';
 import './music.css';
 import { SwitchMusic } from './SwitchMusic';
@@ -33,7 +33,7 @@ export const OpenSpotify = () => (
 );
 
 /** `compact` cuts long names to keep the dock low. Settings shows them whole. */
-export function MusicPlayer({ controller, compact = true, next }: { controller: MusicController; compact?: boolean; next?: MusicMood }) {
+export function MusicPlayer({ controller, compact = true, next }: { controller: MusicController; compact?: boolean; next?: MusicChange }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState);
   useEffect(() => controller.watch(), [controller]);
 
@@ -103,7 +103,7 @@ export function MusicPlayer({ controller, compact = true, next }: { controller: 
       <p role="status" className="music__notice">
         {text}
       </p>
-      {next && <SwitchMusic key={next} controller={controller} mood={next} />}
+      {next && <SwitchMusic key={next.key} controller={controller} change={next} />}
     </Frame>
   );
 }

@@ -6,6 +6,8 @@ import type { Picks } from './types';
 export interface Kept {
   refresh: string;
   picks: Picks;
+  /** Absent in what was kept before this could be chosen. */
+  auto?: boolean;
 }
 
 /** One athlete's connection on this device. A method that rejects means that nothing can be kept here. */

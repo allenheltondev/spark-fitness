@@ -72,6 +72,9 @@ export interface MusicPort {
   readonly picks: Picks;
   /** Known at once. Settles when it is kept, if this device can keep it. */
   pick(mood: MusicMood, playlist: string | undefined): Promise<void>;
+  /** Whether the athlete asked Spark to switch playlists by itself. Off until they do. Kept like a pick. */
+  readonly auto: boolean;
+  setAuto(auto: boolean): Promise<void>;
 }
 
 export const SPOTIFY_HOME = 'https://open.spotify.com';
