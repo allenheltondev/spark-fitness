@@ -326,6 +326,26 @@ describe('switching automatically', () => {
     expect(music.commands).toEqual(commands);
   });
 
+  it('sends once when the rest is drawn again while the command is on its way', async () => {
+    const old = (await music.read())!;
+    vi.spyOn(music, 'read').mockResolvedValue(old);
+    let sent!: () => void;
+    const send = vi.spyOn(music, 'send').mockImplementation(() => new Promise((resolve) => (sent = resolve)));
+    const { unmount } = render(draw());
+    await pass(0);
+    expect(send).toHaveBeenCalledTimes(1);
+    unmount();
+    render(draw());
+    await pass(0);
+    // Nothing to tap while Spark is already doing it.
+    expect(screen.queryByRole('button', { name: /^Switch to/ })).not.toBeInTheDocument();
+    sent();
+    // Spotify still answers with the old playlist, at the settle read and after it.
+    await pass(1);
+    await pass(30);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('is too late once the first answer had to wait', async () => {
     music.simulate('limited');
     const { rerender } = render(<MemoryRouter><MusicPlayer controller={controller} /></MemoryRouter>);

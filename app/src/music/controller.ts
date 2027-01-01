@@ -44,6 +44,8 @@ export class MusicController {
   /** The change of effort that automatic switching waits to act on, and the last one it is done with. */
   private coming: Coming | undefined;
   private handled: string | undefined;
+  /** The change whose command is on its way. */
+  private sending: string | undefined;
   private watchers = 0;
   private running = false;
   /** Goes up with every start, stop, connection and disconnection. Older answers are dropped. */
@@ -132,14 +134,14 @@ export class MusicController {
   };
 
   /** Whether a change is still automatic switching's to make. After one try, it is the athlete's. */
-  isAutomatic = (change: MusicChange) => this.port.auto && this.handled !== change.key;
+  isAutomatic = (change: MusicChange) => this.sending === change.key || (this.port.auto && this.handled !== change.key);
 
   /**
    * With automatic switching on, plays the playlist for a change once Spotify has said what is on now. It
    * tries once. Music that is paused stays paused. Returns the function that gives up waiting.
    */
   expect = (change: MusicChange, switched: () => void) => {
-    if (!this.isAutomatic(change)) return () => {};
+    if (!this.port.auto || this.handled === change.key) return () => {};
     const coming = { change, switched, until: Date.now() + FOLLOW_MS };
     this.coming = coming;
     // The last answer may be old, and the music may have been paused elsewhere since.
@@ -217,15 +219,15 @@ export class MusicController {
     if (!coming || coming !== this.coming) return;
     this.coming = undefined;
     const { change, switched, until } = coming;
-    const done = () => {
-      this.handled = change.key;
-      this.notify();
-    };
+    // Before anything is sent, so that the same change drawn again meanwhile does not send it twice.
+    this.handled = change.key;
     const pick = this.port.picks[change.mood];
     const ready = playback?.playing && (playback.can.play || playback.can.pause) && !this.state.notice && Date.now() <= until;
-    if (!ready || !this.port.auto || !pick || playback.playlist === pick) return done();
+    if (!ready || !this.port.auto || !pick || playback.playlist === pick) return this.notify();
+    this.sending = change.key;
     void this.play(change.mood).then((played) => {
-      done();
+      if (this.sending === change.key) this.sending = undefined;
+      this.notify();
       if (played) switched();
     });
   }
