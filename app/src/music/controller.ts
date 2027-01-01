@@ -1,4 +1,4 @@
-import type { MusicMood } from '../musicSlot';
+import type { MusicChange, MusicMood } from '../musicSlot';
 import { MusicError, type Playlist, type Command, type MusicPort, type MusicProblem, type Playback } from './types';
 
 export type MusicNotice = MusicProblem | 'offline' | 'denied' | 'failed';
@@ -15,18 +15,37 @@ export type MusicState =
 
 const POLL_MS = 15_000;
 const MAX_POLL_MS = 60_000;
+/** After a song should be over, and the least between two reads because of it. */
+const SONG_END_MS = 1_500;
 /** Spotify needs a moment before its answer shows what a command did. */
 const SETTLE_MS = 1_000;
 /** Why a tap did nothing stays readable, although a read follows at once. */
 const NOTICE_MS = 6_000;
 
+/** An automatic switch later than this after the change could come in the middle of a set, or over a newer choice. */
+const FOLLOW_MS = 10_000;
+
+interface Coming {
+  change: MusicChange;
+  switched: () => void;
+  until: number;
+}
+
 /**
- * One athlete's music while they are signed in. It knows nothing about the workout: commands come
- * only from `press`, which only a button calls. Reads run only while a player is on screen.
+ * One athlete's music while they are signed in. Commands come only from `press`. A button calls it, and
+ * `follow` does once per change of effort if the athlete turned that on. Reads run only while a player is on screen.
  */
 export class MusicController {
   private state: MusicState = { status: 'disconnected' };
   private readonly listeners = new Set<() => void>();
+  /** Playlist names by ID, in memory only and gone with the connection. */
+  private names: ReadonlyMap<string, string> | undefined;
+  private namesAsked = false;
+  /** The change of effort that automatic switching waits to act on, and the last one it is done with. */
+  private coming: Coming | undefined;
+  private handled: string | undefined;
+  /** The change whose command is on its way. */
+  private sending: string | undefined;
   private watchers = 0;
   private running = false;
   /** Goes up with every start, stop, connection and disconnection. Older answers are dropped. */
@@ -47,6 +66,8 @@ export class MusicController {
 
   getState = (): MusicState => this.state;
   getPicks = () => this.port.picks;
+  getNames = () => this.names;
+  getAuto = () => this.port.auto;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
@@ -66,6 +87,8 @@ export class MusicController {
     return () => {
       this.running = false;
       this.era += 1;
+      this.names = undefined;
+      this.namesAsked = false;
       clearTimeout(this.timer);
       window.removeEventListener('online', this.onConnection);
       window.removeEventListener('offline', this.onConnection);
@@ -105,10 +128,40 @@ export class MusicController {
     this.notify();
   };
 
+  setAuto = (auto: boolean) => {
+    void this.port.setAuto(auto);
+    this.notify();
+  };
+
+  /** Whether a change is still automatic switching's to make. After one try, it is the athlete's. */
+  isAutomatic = (change: MusicChange) => this.sending === change.key || (this.port.auto && this.handled !== change.key);
+
+  /**
+   * With automatic switching on, plays the playlist for a change once Spotify has said what is on now. It
+   * tries once. Music that is paused stays paused. Returns the function that gives up waiting.
+   */
+  expect = (change: MusicChange, switched: () => void) => {
+    if (!this.port.auto || this.handled === change.key) return () => {};
+    const coming = { change, switched, until: Date.now() + FOLLOW_MS };
+    this.coming = coming;
+    // The last answer may be old, and the music may have been paused elsewhere since.
+    this.readIn(0);
+    return () => {
+      if (this.coming === coming) this.coming = undefined;
+    };
+  };
+
   /** Starts the playlist chosen for a mood. False when nothing started. */
   play = (mood: MusicMood): Promise<boolean> => {
     const playlist = this.port.picks[mood];
     return playlist ? this.press('play', playlist) : Promise.resolve(false);
+  };
+
+  /** One try per connection. A name is a nicety, and every request counts against a shared quota. */
+  askNames = () => {
+    if (this.names || this.namesAsked || !navigator.onLine || this.limited()) return;
+    this.namesAsked = true;
+    void this.playlists();
   };
 
   /** The athlete's playlists, or why they cannot be shown. */
@@ -117,7 +170,12 @@ export class MusicController {
     if (this.limited()) return 'limited';
     const { era } = this;
     try {
-      return await this.port.playlists();
+      const playlists = await this.port.playlists();
+      if (era === this.era) {
+        this.names = new Map(playlists.map(({ id, name }) => [id, name]));
+        this.notify();
+      }
+      return playlists;
     } catch (error) {
       const problem = error instanceof MusicError ? error.problem : 'unavailable';
       if (era === this.era) this.failStale(error);
@@ -138,7 +196,7 @@ export class MusicController {
       if (era !== this.era || this.state.status !== 'connected') return false;
       const { playback } = this.state;
       // A wait that an older read was given still holds, so the controls stay closed for it.
-      this.set({ status: 'connected', playback: playback && { ...playback, playing: command !== 'pause' }, busy: false, ...(this.limited() && { notice: 'limited' as const }) });
+      this.set({ status: 'connected', playback: playback && { ...playback, playing: command !== 'pause', ...(playlist && { playlist }) }, busy: false, ...(this.limited() && { notice: 'limited' as const }) });
       return true;
     } catch (error) {
       if (era !== this.era) return false;
@@ -152,6 +210,27 @@ export class MusicController {
       }
     }
   };
+
+  /**
+   * Decides a change once, on the first answer that was asked for after it. Whatever that says, the change is
+   * the athlete's from then on, because what plays later may be what they chose. No answer counts as one too.
+   */
+  private follow(coming: Coming | undefined, playback?: Playback | null) {
+    if (!coming || coming !== this.coming) return;
+    this.coming = undefined;
+    const { change, switched, until } = coming;
+    // Before anything is sent, so that the same change drawn again meanwhile does not send it twice.
+    this.handled = change.key;
+    const pick = this.port.picks[change.mood];
+    const ready = playback?.playing && (playback.can.play || playback.can.pause) && !this.state.notice && Date.now() <= until;
+    if (!ready || !this.port.auto || !pick || playback.playlist === pick) return this.notify();
+    this.sending = change.key;
+    void this.play(change.mood).then((played) => {
+      if (this.sending === change.key) this.sending = undefined;
+      this.notify();
+      if (played) switched();
+    });
+  }
 
   private async resume(era: number) {
     const outcome = await this.port.resume(this.subject);
@@ -168,6 +247,9 @@ export class MusicController {
 
   private drop(notice?: MusicNotice) {
     this.era += 1;
+    this.names = undefined;
+    this.namesAsked = false;
+    this.coming = undefined;
     this.reading = false;
     this.limitedUntil = 0;
     clearTimeout(this.timer);
@@ -202,27 +284,33 @@ export class MusicController {
   private async read() {
     if (this.reading) return;
     this.reading = true;
-    const { era, version } = this;
+    // A change that arrives while this is on its way needs an answer of its own.
+    const { era, version, coming } = this;
+    let songEnd = Infinity;
     try {
       const playback = await this.port.read();
       // An answer that a command has overtaken says nothing about now: it keeps the wait a 429 asked for.
       if (era !== this.era || version !== this.version) return;
       this.delay = POLL_MS;
+      songEnd = (playback?.endsInMs ?? Infinity) + SONG_END_MS;
       if (navigator.onLine && this.state.status === 'connected') {
         // Another request may have been limited while this one was on its way.
         const notice = this.limited() ? 'limited' : playback === null ? 'no-device' : this.kept();
         this.set({ status: 'connected', playback, busy: this.state.busy, ...(notice && { notice }) });
+        this.follow(coming, playback);
       }
     } catch (error) {
       if (era !== this.era) return;
       if (version === this.version) {
         this.delay = Math.min(this.delay * 2, MAX_POLL_MS);
         this.fail(error);
+        this.follow(coming);
       } else this.failStale(error);
     } finally {
       if (era === this.era) {
         this.reading = false;
-        this.readIn(version === this.version ? this.delay : SETTLE_MS);
+        const asked = this.coming && this.coming !== coming;
+        this.readIn(version !== this.version ? SETTLE_MS : asked ? 0 : Math.min(this.delay, songEnd));
       }
     }
   }

@@ -22,6 +22,10 @@ export type Command = 'play' | 'pause' | 'next';
 
 export interface Playback {
   playing: boolean;
+  /** Until this song is over. Only for asking again in time, never for anything on screen. */
+  endsInMs?: number;
+  /** ID of the playlist it plays from, if it is one. */
+  playlist: string | null;
   /** Null while something other than a song plays, such as an ad or a podcast. */
   track: Track | null;
   /** What the active device accepts right now. */
@@ -68,6 +72,9 @@ export interface MusicPort {
   readonly picks: Picks;
   /** Known at once. Settles when it is kept, if this device can keep it. */
   pick(mood: MusicMood, playlist: string | undefined): Promise<void>;
+  /** Whether the athlete asked Spark to switch playlists by itself. Off until they do. Kept like a pick. */
+  readonly auto: boolean;
+  setAuto(auto: boolean): Promise<void>;
 }
 
 export const SPOTIFY_HOME = 'https://open.spotify.com';

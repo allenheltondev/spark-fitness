@@ -42,9 +42,11 @@ export interface SimulatedMusic extends MusicPort {
 export function createSimulatedMusic(): SimulatedMusic {
   const commands: string[] = [];
   let picks: Picks = {};
+  let auto = false;
   let connected = false;
   let playing = true;
   let index = 0;
+  let current: string | null = null;
   let scenario: Scenario = 'playing';
 
   function check() {
@@ -70,6 +72,7 @@ export function createSimulatedMusic(): SimulatedMusic {
     disconnect() {
       connected = false;
       picks = {};
+      auto = false;
     },
     // Async functions, so that a failure rejects as it would over the network.
     // eslint-disable-next-line @typescript-eslint/require-await
@@ -79,6 +82,7 @@ export function createSimulatedMusic(): SimulatedMusic {
       const open = scenario !== 'restricted';
       return {
         playing,
+        playlist: current,
         track: scenario === 'podcast' ? null : INVENTED_TRACKS[index % INVENTED_TRACKS.length]!,
         can: { play: open, pause: open, next: open },
       };
@@ -89,6 +93,7 @@ export function createSimulatedMusic(): SimulatedMusic {
       check();
       if (scenario === 'no-device' || scenario === 'restricted') throw new MusicError(scenario);
       if (command === 'next' || playlist) index += 1;
+      if (playlist) current = playlist;
       playing = command !== 'pause';
     },
     // eslint-disable-next-line @typescript-eslint/require-await
@@ -102,6 +107,13 @@ export function createSimulatedMusic(): SimulatedMusic {
     pick(mood, playlist) {
       const { [mood]: _, ...others } = picks;
       picks = playlist ? { ...others, [mood]: playlist } : others;
+      return Promise.resolve();
+    },
+    get auto() {
+      return auto;
+    },
+    setAuto(next) {
+      auto = next;
       return Promise.resolve();
     },
   };

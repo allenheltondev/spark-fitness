@@ -12,12 +12,15 @@ const TOKENS = 'https://accounts.spotify.com/api/token';
 const granted = (n: number, extra: object = {}) => ({ access_token: `access-${n}`, refresh_token: `refresh-${n}`, expires_in: 3600, token_type: 'Bearer', ...extra });
 const PLAYING = {
   is_playing: true,
+  progress_ms: 170_000,
+  context: { uri: 'spotify:playlist:drift' },
   currently_playing_type: 'track',
   device: { is_restricted: false },
   actions: { disallows: { skipping_next: true } },
   item: {
     type: 'track',
     name: 'Paper Lantern Sprint',
+    duration_ms: 180_000,
     explicit: true,
     artists: [{ name: 'The Made-Up Meteors' }, { name: 'Fixture Five' }],
     external_urls: { spotify: 'https://open.spotify.com/track/invented' },
@@ -122,6 +125,8 @@ describe('reading', () => {
     answers = [{ body: PLAYING }];
     expect(await music.read()).toEqual({
       playing: true,
+      endsInMs: 10_000,
+      playlist: 'drift',
       track: {
         title: 'Paper Lantern Sprint',
         artist: 'The Made-Up Meteors, Fixture Five',
@@ -135,8 +140,8 @@ describe('reading', () => {
 
   it('accepts no commands for a restricted device, and no song for an ad', async () => {
     const music = await connected();
-    answers = [{ body: { ...PLAYING, device: { is_restricted: true }, item: null } }];
-    expect(await music.read()).toEqual({ playing: true, track: null, can: { play: false, pause: false, next: false } });
+    answers = [{ body: { ...PLAYING, context: { uri: 'spotify:album:drift' }, device: { is_restricted: true }, item: null } }];
+    expect(await music.read()).toEqual({ playing: true, playlist: null, track: null, can: { play: false, pause: false, next: false } });
   });
 
   it('follows no link and loads no art from an unexpected place', async () => {
@@ -294,7 +299,28 @@ describe('staying connected', () => {
     answers = [{ body: granted(2) }, { status: 204 }];
     await music.read();
     expect(form(0)).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'refresh-1' });
-    expect(await kept()).toEqual({ refresh: 'refresh-2', picks: { easy: 'drift' } });
+    expect(await kept()).toEqual({ refresh: 'refresh-2', picks: { easy: 'drift' }, auto: false });
+  });
+
+  it('keeps automatic switching for this athlete only, until they disconnect', async () => {
+    const first = await connected();
+    expect(first.auto).toBe(false);
+    await first.setAuto(true);
+    const { music } = await reload();
+    expect(music.auto).toBe(true);
+    await music.pick('easy', 'drift');
+    expect((await reload()).music.auto).toBe(true);
+    music.disconnect();
+    expect(music.auto).toBe(false);
+    expect((await reload('sub-b')).music.auto).toBe(false);
+    expect((await reload()).music.auto).toBe(false);
+  });
+
+  it('is off in what was kept before the choice existed', async () => {
+    await createVault().save('sub-a', { refresh: 'refresh-1', picks: { easy: 'drift' } });
+    const { music, outcome } = await reload();
+    expect(outcome).toBe('connected');
+    expect(music.auto).toBe(false);
   });
 
   it('opens nothing for another athlete, and deletes it', async () => {

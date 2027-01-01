@@ -42,9 +42,9 @@ export default function Music({ clientId, subject, onReady }: { clientId: string
   }, [clientId, port]);
   useEffect(() => {
     onReady({
-      player: (
+      player: (next) => (
         <MusicBoundary>
-          <MusicPlayer controller={controller} />
+          <MusicPlayer controller={controller} {...(next && { next })} />
         </MusicBoundary>
       ),
       settings: (

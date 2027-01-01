@@ -5,6 +5,7 @@ import { shortDate } from '../dates';
 import { MusicSlot } from '../musicSlot';
 import { requiredEquipment } from '../workout/estimate';
 import { equipmentLabel, exerciseName, formatSeconds } from '../workout/format';
+import { musicChange } from '../workout/musicMood';
 import { blockTitle } from '../workout/WorkoutPreview';
 import { describeWork } from './format';
 import { BigTarget, EnergyLine, Heading, LastSet, MoveCards, SetDots, TimerRing } from './parts';
@@ -100,7 +101,7 @@ export function WorkView({ training, step, block, now, heading, celebration, dis
         </Button>
       </div>
       <div className="dock">
-        <MusicSlot />
+        <MusicSlot next={musicChange(training.view.session.id, steps, state.lastTargetId, step, false)} />
         <div className="dock__actions">
           <Button className="dock__main" onClick={() => dispatch({ type: 'log' })}>
             <span aria-hidden="true">✓</span> Nailed it

@@ -8,10 +8,7 @@
 }
 
 .music--compact {
-  padding: var(--spark-space-2);
-  border: 1px solid var(--spark-border);
-  border-radius: var(--spark-radius-md);
-  background: var(--spark-surface);
+  color: var(--spark-muted);
 }
 
 .dock .music {
@@ -54,6 +51,12 @@
   overflow-wrap: anywhere;
 }
 
+.music__song {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .music__title {
   font-weight: 800;
 }
@@ -72,6 +75,68 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* While training it is a quiet strip: no card, no outlines, one line for the song. */
+.music--compact .music__song {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.music--compact .music__track,
+.music--compact .music__title,
+.music--compact .music__artist,
+.music--compact .music__notice,
+.music--compact .music__link {
+  color: var(--spark-muted);
+  font-weight: 500;
+}
+
+.music--compact .music__title {
+  font-weight: 650;
+}
+
+.music--compact .music__song .music__title,
+.music--compact .music__song .music__artist {
+  overflow: visible;
+}
+
+.music--compact .music__song .music__artist::before {
+  content: '· ';
+}
+
+.music--compact .music__art {
+  width: 40px;
+  height: 40px;
+}
+
+.music--compact .music__brand {
+  font-size: min(0.75rem, 3.6vw);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.music--compact .spark-btn {
+  border-color: transparent;
+  background: none;
+  color: var(--spark-muted);
+  font-weight: 650;
+}
+
+.music--compact .music__offer .spark-btn {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.music--compact .music__controls {
+  gap: 0;
+}
+
+.music--compact .music__controls svg {
+  width: 20px;
+  height: 20px;
 }
 
 .music__explicit {
@@ -149,6 +214,38 @@
   align-self: flex-start;
 }
 
-.music__start .spark-btn {
-  text-align: center;
+.music__offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spark-space-2);
+}
+
+.music__offer .music__text {
+  flex: 1 1 8rem;
+}
+
+/* Part of the player, and quieter than its controls. */
+.music__notice + .music__offer {
+  margin-top: 0;
+}
+
+.music__offer .spark-btn {
+  min-height: 48px;
+  padding: 0 var(--spark-space-3);
+  font-size: min(0.9375rem, 4.8vw);
+}
+
+.music__mark {
+  flex: none;
+  /* Half its height, as Spotify asks. */
+  margin: 0 4px 0 12px;
+}
+
+.music__switched:not(:empty) {
+  margin-top: var(--spark-space-2);
+}
+
+.music__switched:focus {
+  outline: none;
 }
